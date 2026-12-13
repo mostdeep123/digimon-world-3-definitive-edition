@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dw3-multiplayer-dev",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-04-05",
+  "workers_dev": true,
+  "vars": {
+    "ENVIRONMENT": "development"
+  }
+}

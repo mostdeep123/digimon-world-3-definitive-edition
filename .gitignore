@@ -115,3 +115,10 @@ android/app/.cxx/
 .plan/
 .agents/
 .mcp.json
+
+# Ghost Multiplayer PoC local dependencies and runtime data
+multiplayer/node_modules/
+multiplayer/.dev.vars
+multiplayer/*.sqlite
+multiplayer/*.sqlite-shm
+multiplayer/*.sqlite-wal
