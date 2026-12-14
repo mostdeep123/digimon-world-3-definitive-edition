@@ -20,6 +20,10 @@
 #include "fieldstg.h"
 #ifdef PC_PORT
 #include "fieldstg_ghost.h"
+#include "port.h"
+#ifdef PSXSTACK_SDL
+#include "../../psxstack/runtime/render_gpu.h"
+#endif
 #endif
 
 #ifdef PC_PORT
@@ -30,6 +34,32 @@
 
 #ifdef PC_PORT
 static FieldstgGhostConfig fieldstg_ghost_config;
+#ifdef PSXSTACK_SDL
+typedef struct FieldstgGhostAnimState {
+    s32 anim;
+    u32 sprite_file;
+    s32 dir_index;
+    s32 anim_pos;
+    s32 anim_time;
+    s32 anim_done;
+    u32 anim_scripts[5];
+    u32 frame_file;
+    u32 loaded_frame_file;
+    s32 frame_x;
+    s32 frame_y;
+    s16 frame_w;
+    u16 frame_h;
+    s32 initialized;
+    u8 *rgba;
+    size_t rgba_capacity;
+    u8 *flipped_rgba;
+    size_t flipped_capacity;
+} FieldstgGhostAnimState;
+
+static FieldstgGhostAnimState fieldstg_ghost_anim[FIELDSTG_GHOST_MAX_COUNT];
+static s32 fieldstg_ghost_offset_x = 0;
+static s32 fieldstg_ghost_offset_y = 0;
+#endif
 
 #define FIELDSTG_GHOST_RECORD_MAX_SAMPLES 1800
 #define FIELDSTG_GHOST_MAX_MAPS 320
@@ -41,6 +71,9 @@ typedef struct FieldstgGhostMapStorage {
     s32 track_count[FIELDSTG_GHOST_MAX_COUNT];
     s32 playback_index[FIELDSTG_GHOST_MAX_COUNT];
     s32 playback_active[FIELDSTG_GHOST_MAX_COUNT];
+    s32 playback_wait_frames[FIELDSTG_GHOST_MAX_COUNT];
+    u32 track_duration[FIELDSTG_GHOST_MAX_COUNT];
+    u32 playback_elapsed[FIELDSTG_GHOST_MAX_COUNT];
     FieldstgGhostSample *tracks;
 } FieldstgGhostMapStorage;
 
@@ -48,11 +81,16 @@ static FieldstgGhostMapStorage fieldstg_ghost_maps[FIELDSTG_GHOST_MAX_MAPS];
 static FieldstgGhostSample fieldstg_ghost_recording[FIELDSTG_GHOST_RECORD_MAX_SAMPLES];
 
 static s32 fieldstg_ghost_recording_count;
+static u32 fieldstg_ghost_recording_elapsed;
 static s32 fieldstg_ghost_current_map_id;
 static s32 fieldstg_ghost_has_current_map;
 static s32 fieldstg_ghost_last_x;
 static s32 fieldstg_ghost_last_y;
 static s32 fieldstg_ghost_last_dir;
+static s32 fieldstg_ghost_last_anim;
+static s32 fieldstg_ghost_last_anim_slow;
+static u32 fieldstg_ghost_last_sprite_file;
+static u32 fieldstg_ghost_last_anim_scripts[5];
 static s32 fieldstg_ghost_has_last_sample;
 
 static FieldstgGhostMapStorage *fieldstg_ghost_find_map(s32 map_id, s32 create) {
@@ -90,6 +128,9 @@ static FieldstgGhostMapStorage *fieldstg_ghost_find_map(s32 map_id, s32 create) 
     memset(free_slot->track_count, 0, sizeof(free_slot->track_count));
     memset(free_slot->playback_index, 0, sizeof(free_slot->playback_index));
     memset(free_slot->playback_active, 0, sizeof(free_slot->playback_active));
+    memset(free_slot->playback_wait_frames, 0, sizeof(free_slot->playback_wait_frames));
+    memset(free_slot->track_duration, 0, sizeof(free_slot->track_duration));
+    memset(free_slot->playback_elapsed, 0, sizeof(free_slot->playback_elapsed));
 
     return free_slot;
 }
@@ -113,7 +154,11 @@ static void fieldstg_ghost_playback_start_for_map(s32 map_id) {
 
     for (i = 0; i < FIELDSTG_GHOST_MAX_COUNT; i++) {
         map->playback_index[i] = 0;
+        map->playback_elapsed[i] = 0;
         map->playback_active[i] = map->track_count[i] > 0;
+        map->playback_wait_frames[i] = 0;
+        port_log("ghost playback start: map=%d slot=%d count=%d active=%d",
+                 map_id, i, map->track_count[i], map->playback_active[i]);
     }
 }
 
@@ -145,9 +190,17 @@ static void fieldstg_ghost_finalize_recording(void) {
     );
 
     map->track_count[track] = fieldstg_ghost_recording_count;
+    map->track_duration[track] = fieldstg_ghost_recording_elapsed +
+        (u32)gfx_module.funcs.get_frame_ticks();
     map->playback_index[track] = 0;
+    map->playback_elapsed[track] = 0;
     map->playback_active[track] = 0;
+    map->playback_wait_frames[track] = 0;
     map->next_track = (track + 1) % FIELDSTG_GHOST_MAX_COUNT;
+
+    port_log("ghost finalize: map=%d slot=%d count=%d duration=%u",
+             fieldstg_ghost_current_map_id, track,
+             map->track_count[track], map->track_duration[track]);
 
     fieldstg_ghost_recording_count = 0;
 }
@@ -171,16 +224,34 @@ static void fieldstg_ghost_record_local_sample(FieldstgActor *player) {
         fieldstg_ghost_current_map_id = map_id;
         fieldstg_ghost_has_current_map = 1;
         fieldstg_ghost_has_last_sample = 0;
+        fieldstg_ghost_recording_elapsed = 0;
 
         fieldstg_ghost_playback_start_for_map(map_id);
     }
 
 
-    dx = player->pos.x - fieldstg_ghost_last_x;
-    dy = player->pos.y - fieldstg_ghost_last_y;
+    if (fieldstg_ghost_has_last_sample) {
+        s32 ticks = gfx_module.funcs.get_frame_ticks();
+        fieldstg_ghost_recording_elapsed += (u32)(ticks > 0 ? ticks : 1);
+    }
+
+    dx = (player->pixel_pos.x << 8) - fieldstg_ghost_last_x;
+    dy = (player->pixel_pos.y << 8) - fieldstg_ghost_last_y;
 
     if (fieldstg_ghost_has_last_sample &&
         player->dir == fieldstg_ghost_last_dir &&
+        player->anim == fieldstg_ghost_last_anim &&
+        ((player->base.step == 0x4D || player->base.step == 0x4E) ? 1 : 0) ==
+            fieldstg_ghost_last_anim_slow &&
+        (u32)player->sprite_file == fieldstg_ghost_last_sprite_file &&
+        memcmp(player->anim_scripts, fieldstg_ghost_last_anim_scripts,
+               sizeof(fieldstg_ghost_last_anim_scripts)) == 0 &&
+        player->frame_file ==
+            fieldstg_ghost_recording[fieldstg_ghost_recording_count - 1].frame_file &&
+        player->frame_x ==
+            fieldstg_ghost_recording[fieldstg_ghost_recording_count - 1].frame_x &&
+        player->frame_y ==
+            fieldstg_ghost_recording[fieldstg_ghost_recording_count - 1].frame_y &&
         dx > -FIELDSTG_GHOST_RECORD_MIN_DISTANCE &&
         dx < FIELDSTG_GHOST_RECORD_MIN_DISTANCE &&
         dy > -FIELDSTG_GHOST_RECORD_MIN_DISTANCE &&
@@ -193,14 +264,36 @@ static void fieldstg_ghost_record_local_sample(FieldstgActor *player) {
     }
 
     sample = &fieldstg_ghost_recording[fieldstg_ghost_recording_count++];
-    sample->x = player->pos.x;
-    sample->y = player->pos.y;
+    sample->x = player->pixel_pos.x << 8;
+    sample->y = player->pixel_pos.y << 8;
     sample->dir = player->dir;
     sample->map_id = map_id;
+    sample->timestamp = fieldstg_ghost_recording_elapsed;
+    sample->frame_file = (u32)player->frame_file;
+    sample->frame_x = player->frame_x;
+    sample->frame_y = player->frame_y;
+    sample->anim = player->anim;
+    sample->step =
+        (player->base.step == 0x4D || player->base.step == 0x4E) ? 1 : 0;
+    sample->sprite_file = (u32)player->sprite_file;
+    memcpy(sample->anim_scripts, player->anim_scripts,
+           sizeof(sample->anim_scripts));
 
-    fieldstg_ghost_last_x = player->pos.x;
-    fieldstg_ghost_last_y = player->pos.y;
+    if ((fieldstg_ghost_recording_count % 60) == 1) {
+        port_log("ghost record: map=%d sample=%d dir=%d anim=%d frame=%08X pos=(%d,%d) time=%u",
+                 map_id, fieldstg_ghost_recording_count,
+                 sample->dir, sample->anim, sample->frame_file,
+                 sample->x, sample->y, sample->timestamp);
+    }
+
+    fieldstg_ghost_last_x = player->pixel_pos.x << 8;
+    fieldstg_ghost_last_y = player->pixel_pos.y << 8;
     fieldstg_ghost_last_dir = player->dir;
+    fieldstg_ghost_last_anim = player->anim;
+    fieldstg_ghost_last_anim_slow = sample->step;
+    fieldstg_ghost_last_sprite_file = (u32)player->sprite_file;
+    memcpy(fieldstg_ghost_last_anim_scripts, player->anim_scripts,
+           sizeof(fieldstg_ghost_last_anim_scripts));
     fieldstg_ghost_has_last_sample = 1;
 }
 
@@ -214,12 +307,26 @@ void fieldstg_ghost_reset(void) {
     }
 
     memset(fieldstg_ghost_maps, 0, sizeof(fieldstg_ghost_maps));
+#ifdef PSXSTACK_SDL
+    for (i = 0; i < FIELDSTG_GHOST_MAX_COUNT; i++) {
+        free(fieldstg_ghost_anim[i].rgba);
+        free(fieldstg_ghost_anim[i].flipped_rgba);
+        render_gpu_ghost_clear(i);
+    }
+    memset(fieldstg_ghost_anim, 0, sizeof(fieldstg_ghost_anim));
+#endif
     fieldstg_ghost_recording_count = 0;
+    fieldstg_ghost_recording_elapsed = 0;
     fieldstg_ghost_current_map_id = 0;
     fieldstg_ghost_has_current_map = 0;
     fieldstg_ghost_last_x = 0;
     fieldstg_ghost_last_y = 0;
     fieldstg_ghost_last_dir = 0;
+    fieldstg_ghost_last_anim = 0;
+    fieldstg_ghost_last_anim_slow = 0;
+    fieldstg_ghost_last_sprite_file = 0;
+    memset(fieldstg_ghost_last_anim_scripts, 0,
+           sizeof(fieldstg_ghost_last_anim_scripts));
     fieldstg_ghost_has_last_sample = 0;
 
     fieldstg_ghost_config.enabled = 0;
@@ -305,6 +412,8 @@ void fieldstg_ghost_playback_stop(void) {
 
         memset(map->playback_active, 0, sizeof(map->playback_active));
         memset(map->playback_index, 0, sizeof(map->playback_index));
+        memset(map->playback_wait_frames, 0, sizeof(map->playback_wait_frames));
+        memset(map->playback_elapsed, 0, sizeof(map->playback_elapsed));
     }
 }
 
@@ -325,14 +434,30 @@ void fieldstg_ghost_playback_update(void) {
     }
 
     for (i = 0; i < FIELDSTG_GHOST_MAX_COUNT; i++) {
-        if (!map->playback_active[i]) {
-            continue;
-        }
+        if (map->playback_active[i]) {
+            FieldstgGhostSample *samples = fieldstg_ghost_track_samples(map, i);
+            s32 ticks = gfx_module.funcs.get_frame_ticks();
 
-        map->playback_index[i]++;
+            map->playback_elapsed[i] += (u32)(ticks > 0 ? ticks : 1);
 
-        if (map->playback_index[i] >= map->track_count[i]) {
-            map->playback_active[i] = 0;
+            while (map->playback_index[i] + 1 < map->track_count[i] &&
+                   samples[map->playback_index[i] + 1].timestamp <=
+                       map->playback_elapsed[i]) {
+                map->playback_index[i]++;
+            }
+
+            if (map->playback_elapsed[i] >= map->track_duration[i]) {
+                map->playback_active[i] = 0;
+                map->playback_wait_frames[i] = 300 + (pad_random.next() % 301);
+            }
+        } else if (map->playback_wait_frames[i] > 0) {
+            map->playback_wait_frames[i]--;
+
+            if (map->playback_wait_frames[i] == 0 && map->track_count[i] > 0) {
+                map->playback_index[i] = 0;
+                map->playback_elapsed[i] = 0;
+                map->playback_active[i] = 1;
+            }
         }
     }
 }
@@ -365,7 +490,8 @@ int fieldstg_ghost_get_playback_count(void) {
 
 int fieldstg_ghost_get_playback_sample_at(
     int ghost_index,
-    FieldstgGhostSample *sample
+    FieldstgGhostSample *sample,
+    int *track_slot
 ) {
     FieldstgGhostMapStorage *map;
     FieldstgGhostSample *track_samples;
@@ -396,6 +522,9 @@ int fieldstg_ghost_get_playback_sample_at(
         if (active_index == ghost_index) {
             track_samples = fieldstg_ghost_track_samples(map, i);
             *sample = track_samples[map->playback_index[i]];
+            if (track_slot != NULL) {
+                *track_slot = i;
+            }
             return 1;
         }
 
@@ -408,7 +537,7 @@ int fieldstg_ghost_get_playback_sample(FieldstgGhostSample *sample) {
     s32 i;
 
     for (i = 0; i < FIELDSTG_GHOST_MAX_COUNT; i++) {
-        if (fieldstg_ghost_get_playback_sample_at(i, sample)) {
+        if (fieldstg_ghost_get_playback_sample_at(i, sample, NULL)) {
             return 1;
         }
     }
@@ -4320,6 +4449,216 @@ s32 fieldstg_actor_is_anim_done(FieldstgActor *obj) {
 }
 
 /* A layer draw callback (gfx_add_callback): obj and layer come in as void * (the form the US decomp found). */
+
+#ifdef PC_PORT
+#ifdef PSXSTACK_SDL
+static u16 fieldstg_ghost_read_u16(const u8 *p) {
+    return (u16)(p[0] | ((u16)p[1] << 8));
+}
+
+static u32 fieldstg_ghost_read_u32(const u8 *p) {
+    return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
+}
+
+static u8 fieldstg_ghost_expand_5bit(u32 value) {
+    return (u8)((value << 3) | (value >> 2));
+}
+
+static void fieldstg_ghost_decode_color(u16 color, u8 *rgba) {
+    rgba[0] = fieldstg_ghost_expand_5bit(color & 31);
+    rgba[1] = fieldstg_ghost_expand_5bit((color >> 5) & 31);
+    rgba[2] = fieldstg_ghost_expand_5bit((color >> 10) & 31);
+    rgba[3] = color == 0 ? 0 : ((color & 0x8000) ? 160 : 255);
+}
+
+static int fieldstg_ghost_reserve_rgba(FieldstgGhostAnimState *state, size_t bytes, int flipped) {
+    u8 **buffer = flipped ? &state->flipped_rgba : &state->rgba;
+    size_t *capacity = flipped ? &state->flipped_capacity : &state->rgba_capacity;
+    u8 *next;
+
+    if (bytes == 0 || bytes > 512u * 512u * 4u) {
+        return 0;
+    }
+    if (*capacity >= bytes) {
+        return 1;
+    }
+    next = (u8 *)realloc(*buffer, bytes);
+    if (next == NULL) {
+        return 0;
+    }
+    *buffer = next;
+    *capacity = bytes;
+    return 1;
+}
+
+/* Decode the actor's raw TIM subfile without loading it into the shared PS1 VRAM. */
+static int fieldstg_ghost_decode_tim(FieldstgGhostAnimState *state, u32 frame_file) {
+    const u8 *tim = (const u8 *)cdload_module.get_subfile_by_id(frame_file);
+    const u8 *clut_data = NULL;
+    const u8 *image_data;
+    const u8 *block;
+    u32 flags;
+    u32 clut_size = 0;
+    u32 image_size;
+    u16 clut_w = 0;
+    u16 clut_h = 0;
+    u16 image_w;
+    u16 image_h;
+    u32 mode;
+    u32 width;
+    u32 height;
+    u32 x, y;
+    size_t bytes;
+    size_t row_bytes;
+
+    if (tim == NULL || fieldstg_ghost_read_u32(tim) != 0x10) {
+        return 0;
+    }
+
+    flags = fieldstg_ghost_read_u32(tim + 4);
+    mode = flags & 7;
+    block = tim + 8;
+
+    if (flags & 8) {
+        clut_size = fieldstg_ghost_read_u32(block);
+        if (clut_size < 12 || clut_size > 1024u * 1024u) {
+            return 0;
+        }
+        clut_w = fieldstg_ghost_read_u16(block + 8);
+        clut_h = fieldstg_ghost_read_u16(block + 10);
+        if (clut_w == 0 || clut_h == 0 || (u32)clut_w * clut_h > 4096 ||
+            (size_t)clut_w * clut_h * 2 > clut_size - 12) {
+            return 0;
+        }
+        clut_data = block + 12;
+        block += clut_size;
+    }
+
+    image_size = fieldstg_ghost_read_u32(block);
+    image_w = fieldstg_ghost_read_u16(block + 8);
+    image_h = fieldstg_ghost_read_u16(block + 10);
+    image_data = block + 12;
+
+    if (image_size < 12 || image_size > 1024u * 1024u ||
+        image_w == 0 || image_h == 0 || image_h > 512) {
+        return 0;
+    }
+
+    if (mode == 0) {
+        width = (u32)image_w * 4;
+        row_bytes = (size_t)image_w * 2;
+    } else if (mode == 1) {
+        width = (u32)image_w * 2;
+        row_bytes = (size_t)image_w * 2;
+    } else if (mode == 2) {
+        width = image_w;
+        row_bytes = (size_t)image_w * 2;
+    } else {
+        return 0;
+    }
+
+    height = image_h;
+    if (width == 0 || width > 512 || height > 512 ||
+        row_bytes > (size_t)-1 / height ||
+        row_bytes * height > image_size - 12) {
+        return 0;
+    }
+
+    bytes = (size_t)width * height * 4;
+    if (!fieldstg_ghost_reserve_rgba(state, bytes, 0)) {
+        return 0;
+    }
+
+    if ((mode == 0 || mode == 1) && clut_data == NULL) {
+        return 0;
+    }
+
+    for (y = 0; y < height; y++) {
+        const u8 *row = image_data + (size_t)y * row_bytes;
+        for (x = 0; x < width; x++) {
+            u8 *dst = state->rgba + ((size_t)y * width + x) * 4;
+            u16 color;
+
+            if (mode == 0) {
+                u8 packed = row[x >> 1];
+                u32 index = (packed >> ((x & 1) * 4)) & 15;
+                if (index >= clut_w || clut_h == 0) {
+                    memset(dst, 0, 4);
+                    continue;
+                }
+                color = fieldstg_ghost_read_u16(clut_data + index * 2);
+            } else if (mode == 1) {
+                u32 index = row[x];
+                if (index >= clut_w || clut_h == 0) {
+                    memset(dst, 0, 4);
+                    continue;
+                }
+                color = fieldstg_ghost_read_u16(clut_data + index * 2);
+            } else {
+                color = fieldstg_ghost_read_u16(row + x * 2);
+            }
+
+            fieldstg_ghost_decode_color(color, dst);
+        }
+    }
+
+    state->frame_w = (s16)width;
+    state->frame_h = (u16)height;
+    state->loaded_frame_file = frame_file;
+    return 1;
+}
+
+static int fieldstg_ghost_update_animation(
+    FieldstgGhostAnimState *state,
+    const FieldstgGhostSample *sample,
+    const u8 **pixels,
+    int *width,
+    int *height
+) {
+    size_t row, col;
+    size_t bytes;
+
+    if (sample->dir < 0 || sample->dir > 8 || sample->frame_file == 0) {
+        return 0;
+    }
+
+    state->frame_file = sample->frame_file;
+    state->frame_x = sample->frame_x;
+    state->frame_y = sample->frame_y;
+
+    if (state->loaded_frame_file != state->frame_file &&
+        !fieldstg_ghost_decode_tim(state, state->frame_file)) {
+        return 0;
+    }
+
+    *pixels = state->rgba;
+    *width = state->frame_w;
+    *height = state->frame_h;
+
+    if (sample->dir >= 5) {
+        bytes = (size_t)*width * (size_t)*height * 4;
+        if (!fieldstg_ghost_reserve_rgba(state, bytes, 1)) {
+            return 0;
+        }
+
+        for (row = 0; row < (size_t)*height; row++) {
+            for (col = 0; col < (size_t)*width; col++) {
+                memcpy(
+                    state->flipped_rgba + (row * (size_t)*width + col) * 4,
+                    state->rgba + (row * (size_t)*width +
+                                   ((size_t)*width - 1 - col)) * 4,
+                    4
+                );
+            }
+        }
+        *pixels = state->flipped_rgba;
+    }
+
+    return 1;
+}
+#endif
+#endif
+
 void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
     FieldstgActor *obj = arg0;
     GfxLayer *layer = arg1;
@@ -4410,6 +4749,70 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
                 }
             }
 
+#ifdef PSXSTACK_SDL
+            if (obj->base.key2 == 0) {
+                static u32 ghost_debug_draw_count;
+                FieldstgGhostSample ghost_sample;
+                s32 ghost_index;
+                s32 track_slot;
+
+                ghost_debug_draw_count++;
+                render_gpu_ghost_begin();
+                for (ghost_index = 0; ghost_index < FIELDSTG_GHOST_MAX_COUNT; ghost_index++) {
+                    FieldstgGhostAnimState *ghost_state;
+                    const u8 *ghost_pixels;
+                    int ghost_width;
+                    int ghost_height;
+                    s32 gx;
+                    s32 gy;
+                    s32 ghost_dx;
+
+                    if (!fieldstg_ghost_get_playback_sample_at(ghost_index, &ghost_sample, &track_slot)) {
+                        break;
+                    }
+
+                    ghost_state = &fieldstg_ghost_anim[track_slot];
+
+                    if ((ghost_debug_draw_count % 120) == 1) {
+                        port_log("ghost playback: slot=%d dir=%d player_dir=%d anim=%d player_anim=%d frame=%08X player_frame=%08X",
+                                 track_slot, ghost_sample.dir, obj->dir,
+                                 ghost_sample.anim, obj->anim,
+                                 ghost_sample.frame_file, (u32)obj->frame_file);
+                    }
+
+                    if (!fieldstg_ghost_update_animation(
+                            ghost_state, &ghost_sample,
+                            &ghost_pixels, &ghost_width, &ghost_height)) {
+                        continue;
+                    }
+
+                    gx = (ghost_sample.x >> 8) - obj->pixel_pos.x;
+                    gy = (ghost_sample.y >> 8) - obj->pixel_pos.y;
+                    ghost_dx = ghost_sample.dir >= 5
+                        ? -(ghost_width + ghost_state->frame_x)
+                        : ghost_state->frame_x;
+
+                    if ((ghost_debug_draw_count % 120) == 1) {
+                        port_log("ghost render input: slot=%d pixels=%p size=%dx%d screen=(%d,%d) sample=(%d,%d) player=(%d,%d)",
+                                 track_slot, (const void *)ghost_pixels,
+                                 ghost_width, ghost_height,
+                                 pos.x + gx + ghost_dx + fieldstg_ghost_offset_x,
+                                 pos.y + gy + ghost_state->frame_y + fieldstg_ghost_offset_y,
+                                 ghost_sample.x >> 8, ghost_sample.y >> 8,
+                                 obj->pixel_pos.x, obj->pixel_pos.y);
+                    }
+
+                    render_gpu_ghost_set(
+                        track_slot,
+                        ghost_pixels,
+                        ghost_width,
+                        ghost_height,
+                        pos.x + gx + ghost_dx + fieldstg_ghost_offset_x,
+                        pos.y + gy + ghost_state->frame_y + fieldstg_ghost_offset_y
+                    );
+                }
+            }
+#else
             if (obj->base.key2 == 0) {
                 static const u8 local_ghost_rgb[FIELDSTG_GHOST_MAX_COUNT][3] = {
                     { 0x70, 0xA0, 0xD0 },
@@ -4420,13 +4823,14 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
                 };
                 FieldstgGhostSample ghost_sample;
                 s32 ghost_index;
+                s32 track_slot;
 
                 for (ghost_index = 0; ghost_index < FIELDSTG_GHOST_MAX_COUNT; ghost_index++) {
                     s32 gx;
                     s32 gy;
                     u8 temp_u;
 
-                    if (!fieldstg_ghost_get_playback_sample_at(ghost_index, &ghost_sample)) {
+                    if (!fieldstg_ghost_get_playback_sample_at(ghost_index, &ghost_sample, &track_slot)) {
                         break;
                     }
 
@@ -4471,6 +4875,7 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
                     poly++;
                 }
             }
+#endif
         } else {
             poly++;
         }
@@ -5345,11 +5750,6 @@ void fieldstg_actor_update(FieldstgActor *obj, void **data) {
         fieldstg_actor_run_state(obj, data);
         obj->pixel_pos.x = obj->pos.x >> 8;
         obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
-#ifdef PC_PORT
-        if (obj->base.key2 == 0) {
-            fieldstg_ghost_record_local_sample(obj);
-        }
-#endif
         if (obj->sprite_file != 0) {
             fieldstg_actor_update_sprite(obj);
             if (obj->pixel_pos.x + obj->pixel_pos.y != 0) {
@@ -5357,6 +5757,11 @@ void fieldstg_actor_update(FieldstgActor *obj, void **data) {
                 layer->add_callback(layer, (void (*)(void *, GfxLayer *, s32))fieldstg_actor_draw, obj, obj->pixel_pos.y, 0);
             }
         }
+#ifdef PC_PORT
+        if (obj->base.key2 == 0) {
+            fieldstg_ghost_record_local_sample(obj);
+        }
+#endif
         break;
     case OBJECT_STATE_END:
         gamestate_data.player_height = obj->height;

@@ -8,6 +8,14 @@ typedef struct FieldstgGhostSample {
     int y;
     int dir;
     int map_id;
+    unsigned int timestamp;
+    unsigned int frame_file;
+    int frame_x;
+    int frame_y;
+    int anim;
+    int step;
+    unsigned int sprite_file;
+    unsigned int anim_scripts[5];
 } FieldstgGhostSample;
 typedef struct FieldstgGhostConfig {
     int enabled;
@@ -28,7 +36,7 @@ int fieldstg_ghost_playback_start(void);
 void fieldstg_ghost_playback_stop(void);
 void fieldstg_ghost_playback_update(void);
 int fieldstg_ghost_get_playback_count(void);
-int fieldstg_ghost_get_playback_sample_at(int ghost_index, FieldstgGhostSample *sample);
+int fieldstg_ghost_get_playback_sample_at(int ghost_index, FieldstgGhostSample *sample, int *track_slot);
 int fieldstg_ghost_get_playback_sample(FieldstgGhostSample *sample);
 #endif
 
