@@ -448,9 +448,11 @@ void pad_update_actuators(u8 id) {
 
 /* Read through a word-returning slot: a bare 8/16-bit return leaves the register's upper bits undefined on the host (the
  * PS1 sign-extended them), so the slot gets this word-returning wrapper (the title's black screen was one such). */
+#ifdef PC_PORT
 static s32 pad_get_button_map_word(s32 port, s32 button) {
     return pad_get_button_map(port, button);
 }
+#endif
 
 /* The table's callers pass full words where some of these functions take u8/s16 (casts below). */
 PadState pad_state = {
@@ -464,7 +466,11 @@ PadState pad_state = {
     .get_repeat = pad_get_repeat,
     .reset_button_map = pad_reset_button_map,
     .swap_buttons = pad_swap_buttons,
+#ifdef PC_PORT
     .get_button_map = pad_get_button_map_word,
+#else
+    .get_button_map = (s32 (*)(s32, s32))pad_get_button_map,
+#endif
     .start_recording = pad_start_recording,
     .stop_recording = pad_stop_recording,
     .is_recording_port = pad_is_recording_port,
@@ -834,8 +840,12 @@ u16 pad_random_next(void) {
 
 /* Read through a word-returning slot: a bare 8/16-bit return leaves the register's upper bits undefined on the host (the
  * PS1 sign-extended them), so the slot gets this word-returning wrapper (the title's black screen was one such). */
+#ifdef PC_PORT
 static s32 pad_random_next_word(void) {
     return pad_random_next();
 }
 
 PadRandom pad_random = { 0, pad_random_seed, pad_random_next_word };
+#else
+PadRandom pad_random = { 0, pad_random_seed, (s32 (*)(void))pad_random_next };
+#endif

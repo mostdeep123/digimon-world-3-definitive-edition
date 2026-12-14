@@ -1,4 +1,8 @@
 #include "common.h"
+#ifdef PC_PORT
+#include <stdlib.h>
+#include <string.h>
+#endif
 #include "object.h"
 #include "heap.h"
 #include "cdload.h"
@@ -14,11 +18,420 @@
 #include "psyq/libgte.h"
 #include "overlay_common.h"
 #include "fieldstg.h"
+#ifdef PC_PORT
+#include "fieldstg_ghost.h"
+#endif
+
+#ifdef PC_PORT
+#define FIELDSTG_GHOST_MARK_INTERACTED() (interacted = 1)
+#else
+#define FIELDSTG_GHOST_MARK_INTERACTED() ((void)0)
+#endif
+
+#ifdef PC_PORT
+static FieldstgGhostConfig fieldstg_ghost_config;
+
+#define FIELDSTG_GHOST_RECORD_MAX_SAMPLES 1800
+#define FIELDSTG_GHOST_MAX_MAPS 320
+#define FIELDSTG_GHOST_RECORD_MIN_DISTANCE 512
+
+typedef struct FieldstgGhostMapStorage {
+    s32 map_id;
+    s32 next_track;
+    s32 track_count[FIELDSTG_GHOST_MAX_COUNT];
+    s32 playback_index[FIELDSTG_GHOST_MAX_COUNT];
+    s32 playback_active[FIELDSTG_GHOST_MAX_COUNT];
+    FieldstgGhostSample *tracks;
+} FieldstgGhostMapStorage;
+
+static FieldstgGhostMapStorage fieldstg_ghost_maps[FIELDSTG_GHOST_MAX_MAPS];
+static FieldstgGhostSample fieldstg_ghost_recording[FIELDSTG_GHOST_RECORD_MAX_SAMPLES];
+
+static s32 fieldstg_ghost_recording_count;
+static s32 fieldstg_ghost_current_map_id;
+static s32 fieldstg_ghost_has_current_map;
+static s32 fieldstg_ghost_last_x;
+static s32 fieldstg_ghost_last_y;
+static s32 fieldstg_ghost_last_dir;
+static s32 fieldstg_ghost_has_last_sample;
+
+static FieldstgGhostMapStorage *fieldstg_ghost_find_map(s32 map_id, s32 create) {
+    FieldstgGhostMapStorage *free_slot = NULL;
+    s32 i;
+
+    for (i = 0; i < FIELDSTG_GHOST_MAX_MAPS; i++) {
+        FieldstgGhostMapStorage *map = &fieldstg_ghost_maps[i];
+
+        if (map->tracks != NULL && map->map_id == map_id) {
+            return map;
+        }
+
+        if (map->tracks == NULL && free_slot == NULL) {
+            free_slot = map;
+        }
+    }
+
+    if (!create || free_slot == NULL) {
+        return NULL;
+    }
+
+    free_slot->tracks = (FieldstgGhostSample *)malloc(
+        sizeof(FieldstgGhostSample) *
+        FIELDSTG_GHOST_MAX_COUNT *
+        FIELDSTG_GHOST_RECORD_MAX_SAMPLES
+    );
+
+    if (free_slot->tracks == NULL) {
+        return NULL;
+    }
+
+    free_slot->map_id = map_id;
+    free_slot->next_track = 0;
+    memset(free_slot->track_count, 0, sizeof(free_slot->track_count));
+    memset(free_slot->playback_index, 0, sizeof(free_slot->playback_index));
+    memset(free_slot->playback_active, 0, sizeof(free_slot->playback_active));
+
+    return free_slot;
+}
+
+static FieldstgGhostSample *fieldstg_ghost_track_samples(
+    FieldstgGhostMapStorage *map,
+    s32 track
+) {
+    return map->tracks +
+        (track * FIELDSTG_GHOST_RECORD_MAX_SAMPLES);
+}
+
+static void fieldstg_ghost_playback_start_for_map(s32 map_id) {
+    FieldstgGhostMapStorage *map;
+    s32 i;
+
+    map = fieldstg_ghost_find_map(map_id, 0);
+    if (map == NULL) {
+        return;
+    }
+
+    for (i = 0; i < FIELDSTG_GHOST_MAX_COUNT; i++) {
+        map->playback_index[i] = 0;
+        map->playback_active[i] = map->track_count[i] > 0;
+    }
+}
+
+static void fieldstg_ghost_finalize_recording(void) {
+    FieldstgGhostMapStorage *map;
+    FieldstgGhostSample *destination;
+    s32 track;
+
+    if (fieldstg_ghost_recording_count < 2 ||
+        !fieldstg_ghost_has_current_map) {
+        fieldstg_ghost_recording_count = 0;
+        return;
+    }
+
+    map = fieldstg_ghost_find_map(fieldstg_ghost_current_map_id, 1);
+
+    if (map == NULL) {
+        fieldstg_ghost_recording_count = 0;
+        return;
+    }
+
+    track = map->next_track;
+    destination = fieldstg_ghost_track_samples(map, track);
+
+    memcpy(
+        destination,
+        fieldstg_ghost_recording,
+        sizeof(FieldstgGhostSample) * fieldstg_ghost_recording_count
+    );
+
+    map->track_count[track] = fieldstg_ghost_recording_count;
+    map->playback_index[track] = 0;
+    map->playback_active[track] = 0;
+    map->next_track = (track + 1) % FIELDSTG_GHOST_MAX_COUNT;
+
+    fieldstg_ghost_recording_count = 0;
+}
+
+static void fieldstg_ghost_record_local_sample(FieldstgActor *player) {
+    FieldstgGhostSample *sample;
+    s32 map_id;
+    s32 dx;
+    s32 dy;
+
+    if (player == NULL || gamestate_data.funcs.get_map == NULL) {
+        return;
+    }
+
+    map_id = gamestate_data.funcs.get_map();
+
+    if (!fieldstg_ghost_has_current_map ||
+        map_id != fieldstg_ghost_current_map_id) {
+        fieldstg_ghost_finalize_recording();
+
+        fieldstg_ghost_current_map_id = map_id;
+        fieldstg_ghost_has_current_map = 1;
+        fieldstg_ghost_has_last_sample = 0;
+
+        fieldstg_ghost_playback_start_for_map(map_id);
+    }
+
+
+    dx = player->pos.x - fieldstg_ghost_last_x;
+    dy = player->pos.y - fieldstg_ghost_last_y;
+
+    if (fieldstg_ghost_has_last_sample &&
+        player->dir == fieldstg_ghost_last_dir &&
+        dx > -FIELDSTG_GHOST_RECORD_MIN_DISTANCE &&
+        dx < FIELDSTG_GHOST_RECORD_MIN_DISTANCE &&
+        dy > -FIELDSTG_GHOST_RECORD_MIN_DISTANCE &&
+        dy < FIELDSTG_GHOST_RECORD_MIN_DISTANCE) {
+        return;
+    }
+
+    if (fieldstg_ghost_recording_count >= FIELDSTG_GHOST_RECORD_MAX_SAMPLES) {
+        return;
+    }
+
+    sample = &fieldstg_ghost_recording[fieldstg_ghost_recording_count++];
+    sample->x = player->pos.x;
+    sample->y = player->pos.y;
+    sample->dir = player->dir;
+    sample->map_id = map_id;
+
+    fieldstg_ghost_last_x = player->pos.x;
+    fieldstg_ghost_last_y = player->pos.y;
+    fieldstg_ghost_last_dir = player->dir;
+    fieldstg_ghost_has_last_sample = 1;
+}
+
+void fieldstg_ghost_reset(void) {
+    s32 i;
+
+    for (i = 0; i < FIELDSTG_GHOST_MAX_MAPS; i++) {
+        if (fieldstg_ghost_maps[i].tracks != NULL) {
+            free(fieldstg_ghost_maps[i].tracks);
+        }
+    }
+
+    memset(fieldstg_ghost_maps, 0, sizeof(fieldstg_ghost_maps));
+    fieldstg_ghost_recording_count = 0;
+    fieldstg_ghost_current_map_id = 0;
+    fieldstg_ghost_has_current_map = 0;
+    fieldstg_ghost_last_x = 0;
+    fieldstg_ghost_last_y = 0;
+    fieldstg_ghost_last_dir = 0;
+    fieldstg_ghost_has_last_sample = 0;
+
+    fieldstg_ghost_config.enabled = 0;
+    fieldstg_ghost_config.actor_id = 0;
+    fieldstg_ghost_config.x = 0;
+    fieldstg_ghost_config.y = 0;
+    fieldstg_ghost_config.dir = 0;
+}
+
+void fieldstg_ghost_set(const FieldstgGhostConfig *config) {
+    if (config == NULL) {
+        fieldstg_ghost_reset();
+        return;
+    }
+
+    fieldstg_ghost_config.enabled = config->enabled != 0;
+    fieldstg_ghost_config.actor_id = config->actor_id;
+    fieldstg_ghost_config.x = config->x;
+    fieldstg_ghost_config.y = config->y;
+    fieldstg_ghost_config.dir = config->dir;
+}
+
+int fieldstg_ghost_get_local_snapshot(FieldstgGhostConfig *snapshot) {
+    FieldstgActor *player;
+
+    if (snapshot == NULL) {
+        return 0;
+    }
+
+    player = (FieldstgActor *)heap_objects.find(5, -1, 0);
+    if (player == NULL) {
+        snapshot->enabled = 0;
+        return 0;
+    }
+
+    snapshot->enabled = 1;
+    snapshot->actor_id = player->base.key1;
+    snapshot->x = player->pos.x;
+    snapshot->y = player->pos.y;
+    snapshot->dir = player->dir;
+
+    return 1;
+}
+
+int fieldstg_ghost_get_recording_count(void) {
+    return fieldstg_ghost_recording_count;
+}
+
+int fieldstg_ghost_get_sample(int index, FieldstgGhostSample *sample) {
+    if (sample == NULL ||
+        index < 0 ||
+        index >= fieldstg_ghost_recording_count) {
+        return 0;
+    }
+
+    *sample = fieldstg_ghost_recording[index];
+    return 1;
+}
+
+int fieldstg_ghost_playback_start(void) {
+    s32 map_id;
+
+    if (gamestate_data.funcs.get_map == NULL) {
+        return 0;
+    }
+
+    map_id = gamestate_data.funcs.get_map();
+    fieldstg_ghost_playback_start_for_map(map_id);
+
+    return fieldstg_ghost_get_playback_count() > 0;
+}
+
+void fieldstg_ghost_playback_stop(void) {
+    FieldstgGhostMapStorage *map;
+    s32 i;
+
+    for (i = 0; i < FIELDSTG_GHOST_MAX_MAPS; i++) {
+        map = &fieldstg_ghost_maps[i];
+
+        if (map->tracks == NULL) {
+            continue;
+        }
+
+        memset(map->playback_active, 0, sizeof(map->playback_active));
+        memset(map->playback_index, 0, sizeof(map->playback_index));
+    }
+}
+
+void fieldstg_ghost_playback_update(void) {
+    FieldstgGhostMapStorage *map;
+    s32 map_id;
+    s32 i;
+
+    if (gamestate_data.funcs.get_map == NULL) {
+        return;
+    }
+
+    map_id = gamestate_data.funcs.get_map();
+    map = fieldstg_ghost_find_map(map_id, 0);
+
+    if (map == NULL) {
+        return;
+    }
+
+    for (i = 0; i < FIELDSTG_GHOST_MAX_COUNT; i++) {
+        if (!map->playback_active[i]) {
+            continue;
+        }
+
+        map->playback_index[i]++;
+
+        if (map->playback_index[i] >= map->track_count[i]) {
+            map->playback_active[i] = 0;
+        }
+    }
+}
+
+int fieldstg_ghost_get_playback_count(void) {
+    FieldstgGhostMapStorage *map;
+    s32 map_id;
+    s32 count = 0;
+    s32 i;
+
+    if (gamestate_data.funcs.get_map == NULL) {
+        return 0;
+    }
+
+    map_id = gamestate_data.funcs.get_map();
+    map = fieldstg_ghost_find_map(map_id, 0);
+
+    if (map == NULL) {
+        return 0;
+    }
+
+    for (i = 0; i < FIELDSTG_GHOST_MAX_COUNT; i++) {
+        if (map->playback_active[i]) {
+            count++;
+        }
+    }
+
+    return count;
+}
+
+int fieldstg_ghost_get_playback_sample_at(
+    int ghost_index,
+    FieldstgGhostSample *sample
+) {
+    FieldstgGhostMapStorage *map;
+    FieldstgGhostSample *track_samples;
+    s32 map_id;
+    s32 active_index = 0;
+    s32 i;
+
+    if (sample == NULL ||
+        ghost_index < 0 ||
+        ghost_index >= FIELDSTG_GHOST_MAX_COUNT ||
+        gamestate_data.funcs.get_map == NULL) {
+        return 0;
+    }
+
+    map_id = gamestate_data.funcs.get_map();
+    map = fieldstg_ghost_find_map(map_id, 0);
+
+    if (map == NULL) {
+        return 0;
+    }
+
+    for (i = 0; i < FIELDSTG_GHOST_MAX_COUNT; i++) {
+        if (!map->playback_active[i] ||
+            map->playback_index[i] >= map->track_count[i]) {
+            continue;
+        }
+
+        if (active_index == ghost_index) {
+            track_samples = fieldstg_ghost_track_samples(map, i);
+            *sample = track_samples[map->playback_index[i]];
+            return 1;
+        }
+
+        active_index++;
+    }
+
+    return 0;
+}
+int fieldstg_ghost_get_playback_sample(FieldstgGhostSample *sample) {
+    s32 i;
+
+    for (i = 0; i < FIELDSTG_GHOST_MAX_COUNT; i++) {
+        if (fieldstg_ghost_get_playback_sample_at(i, sample)) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+#endif
+
 
 #ifdef PC_PORT
 extern s32 fieldmenu_anim_pictures[6];
 extern void fieldstg_rush_reset(void);
 extern s32 fieldstg_rush_asking(void); /* the Overlevel Rush's question is up: the player walks, nothing else may start */
+/* A port screen (the Guide, the Guardromon's, the Black Market's ...) owned the field on the manager's last idle frame.
+ * They set event_running, not menu_open (the scripts read menu_open), so the icons, which hide only for menu_open,
+ * still drew over them: an exit's arrow on layer 0x1002's entry 1, above the screens' panels on entry 2 (issue #37). */
+static s32 fieldstg_port_screen;
+static struct {
+    s32 active;
+    s32 count;
+    s32 x[2];
+    s32 y[2];
+} fieldstg_sprint_trail;
 #endif
 
 /* A frame of a sprite animation (fieldstg_actor_effect_anims, fieldstg_spots_open_anim, fieldstg_spots_effect_anims):
@@ -404,6 +817,9 @@ void fieldstg_icon_draw(FieldstgIcon *obj) {
     if (obj->actor == NULL) {
         return;
     }
+    if (fieldstg_port_screen) {
+        return;
+    }
 #endif
     pos.x = obj->actor->pixel_pos.x;
     pos.y = obj->actor->pixel_pos.y - (obj->actor->height >> 8);
@@ -444,6 +860,11 @@ void fieldstg_icon_update(FieldstgIcon *obj) {
         if (fieldstg_stage.menu_open != 0) {
             break;
         }
+#ifdef PC_PORT
+        if (fieldstg_port_screen) {
+            break; /* held as under the field menu */
+        }
+#endif
         switch (obj->base.step) {
         case 0:
         default:
@@ -1713,11 +2134,19 @@ static inline void fieldstg_manager_warp(FieldstgManager *obj, FieldstgManagerDa
         obj->base.next_substep(obj);
     case 1:
         if (obj->base.timer < 60) {
+#ifdef PC_PORT
+            obj->base.timer += gfx_module.funcs.get_frame_ticks() * (def_on() ? 5 : 1);
+#else
             obj->base.timer += gfx_module.funcs.get_frame_ticks();
+#endif
             break;
         }
         data->fade = inn_fade_create(0x1002);
+#ifdef PC_PORT
+        data->fade->start(data->fade, 0, def_on() ? 4 : 20);
+#else
         data->fade->start(data->fade, 0, 20);
+#endif
         obj->base.next_substep(obj);
     case 2:
         if (data->fade->base.state == OBJECT_STATE_DONE) {
@@ -1725,7 +2154,11 @@ static inline void fieldstg_manager_warp(FieldstgManager *obj, FieldstgManagerDa
             data->background->set_state(data->background, OBJECT_STATE_END);
             data->sprites->set_state(data->sprites, OBJECT_STATE_END);
             data->warp_picture = fieldstg_warp_picture_create(obj->warp_type);
+#ifdef PC_PORT
+            data->fade->start(data->fade, 1, def_on() ? 4 : 20);
+#else
             data->fade->start(data->fade, 1, 20);
+#endif
             obj->base.next_substep(obj);
         }
         break;
@@ -1919,6 +2352,7 @@ void fieldstg_manager_update(FieldstgManager *obj, FieldstgManagerData *data) {
         case 0:
         default:
 #ifdef PC_PORT
+            fieldstg_port_screen = 1;
             if (dw3_travel_frame()) {
                 break; /* the Guardromon's SAVE / TELEPORT screen owns the field */
             }
@@ -1932,6 +2366,7 @@ void fieldstg_manager_update(FieldstgManager *obj, FieldstgManagerData *data) {
             if (def_gym_frame()) {
                 break; /* a gym trainer's question and the gym's guide */
             }
+            fieldstg_port_screen = 0;
             def_superhunt_compass(); /* after every screen: drawn before them, it was laid over the Guide (#31) */
             def_story_frame();  /* the Velvet Room's story hooks: a talk on the player holds the field */
             dw3_velvet_frame(); /* the Velvet Room's portal: it owns no screen */
@@ -3428,7 +3863,11 @@ void fieldstg_player_control_height(FieldstgActor *obj) {
                 obj->voice = -1;
             }
         }
+#ifdef PC_PORT
+        if ((gfx_module.funcs.get_frames() & (def_on() && obj->base.key1 == 0x147 ? 1 : 7)) == 0) {
+#else
         if ((gfx_module.funcs.get_frames() & 7) == 0) {
+#endif
             if (held & 0x20) {
                 obj->reload = 1;
                 obj->dir = (obj->dir + 1) & 7;
@@ -3556,20 +3995,32 @@ void fieldstg_player_control(FieldstgActor *obj) {
         pressed = (pad_state.get_pressed(0) & 0x2000) != 0;
         flag = gamestate_flags.get_flag(0x12, 1);
         if (pressed || flag) {
+#ifdef PC_PORT
+            s32 interacted = 0;
+#endif
             obj->get_front(obj, &pos);
             /* Evidence (class B, register priority only; docs/MATCHING.md "LOOP_BLOCK and LOOP_BARRIER"): the block's loop-weighted
              * references give the original's saved registers (with scheduling off only registers differ). */
             LOOP_BLOCK(
                 if (gamestate_flags.get_flag(0x8004, 1) == 0 || flag || (sel = fieldstg_spots_find(&pos.x, 1)) == NULL) {
-                    if (fieldstg_actor_talk_to(obj, &pos) && flag) {
-                        gamestate_flags.set_flag(0x12, 0);
+                    if (fieldstg_actor_talk_to(obj, &pos)) {
+FIELDSTG_GHOST_MARK_INTERACTED();
+                        if (flag) {
+                            gamestate_flags.set_flag(0x12, 0);
+                        }
                     }
                 } else {
                     fieldstg_stage.actor_busy = 1;
                     obj->base.set_step(obj, 0x49);
                     sel->base.set_state(sel, OBJECT_STATE_DONE);
+FIELDSTG_GHOST_MARK_INTERACTED();
                 }
             );
+#ifdef PC_PORT
+            if (def_on() && !interacted && dir != 0) {
+                fieldstg_actor_set_move(obj, dir);
+            }
+#endif
         } else {
             fieldstg_actor_set_move(obj, dir);
         }
@@ -3933,11 +4384,102 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
         poly->clut = getClut(vram->clut_x, vram->clut_y);
         poly->tpage = getTPage(0, 0, vram->tpage_x, vram->tpage_y);
 #ifdef PC_PORT
-        if (!own_art)
-#endif
+        if (!own_art) {
+            POLY_FT4 base_poly = *poly;
+            addPrim(ot, poly);
+            poly++;
+            if (def_on() && obj->base.key2 == 0 && fieldstg_sprint_trail.active && fieldstg_sprint_trail.count >= 2) {
+                static const u8 ghost_rgb[2][3] = { { 0x58, 0x70, 0x80 }, { 0x34, 0x48, 0x58 } };
+                s32 gi;
+                for (gi = 0; gi < 2; gi++) {
+                    s32 gx = fieldstg_sprint_trail.x[gi] - obj->pixel_pos.x;
+                    s32 gy = fieldstg_sprint_trail.y[gi] - (obj->pixel_pos.y - (obj->height >> 8));
+                    *poly = base_poly;
+                    poly->x0 += gx;
+                    poly->x1 += gx;
+                    poly->x2 += gx;
+                    poly->x3 += gx;
+                    poly->y0 += gy;
+                    poly->y1 += gy;
+                    poly->y2 += gy;
+                    poly->y3 += gy;
+                    setSemiTrans(poly, 1);
+                    setRGB0(poly, ghost_rgb[gi][0], ghost_rgb[gi][1], ghost_rgb[gi][2]);
+                    addPrim(ot, poly);
+                    poly++;
+                }
+            }
+
+            if (obj->base.key2 == 0) {
+                static const u8 local_ghost_rgb[FIELDSTG_GHOST_MAX_COUNT][3] = {
+                    { 0x70, 0xA0, 0xD0 },
+                    { 0x60, 0xB0, 0xC0 },
+                    { 0x80, 0x90, 0xD0 },
+                    { 0x50, 0xA0, 0xB0 },
+                    { 0x90, 0xA0, 0xC0 }
+                };
+                FieldstgGhostSample ghost_sample;
+                s32 ghost_index;
+
+                for (ghost_index = 0; ghost_index < FIELDSTG_GHOST_MAX_COUNT; ghost_index++) {
+                    s32 gx;
+                    s32 gy;
+                    u8 temp_u;
+
+                    if (!fieldstg_ghost_get_playback_sample_at(ghost_index, &ghost_sample)) {
+                        break;
+                    }
+
+                    gx = (ghost_sample.x >> 8) - obj->pixel_pos.x;
+                    gy = (ghost_sample.y >> 8) - obj->pixel_pos.y;
+
+                    *poly = base_poly;
+                    poly->x0 += gx;
+                    poly->x1 += gx;
+                    poly->x2 += gx;
+                    poly->x3 += gx;
+                    poly->y0 += gy;
+                    poly->y1 += gy;
+                    poly->y2 += gy;
+                    poly->y3 += gy;
+
+                    if ((ghost_sample.dir >= 5) != (obj->dir >= 5)) {
+                        temp_u = poly->u0;
+                        poly->u0 = poly->u1;
+                        poly->u1 = temp_u;
+                        temp_u = poly->u2;
+                        poly->u2 = poly->u3;
+                        poly->u3 = temp_u;
+
+                        if (ghost_sample.dir >= 5) {
+                            poly->x1--;
+                            poly->x3--;
+                        } else {
+                            poly->x1++;
+                            poly->x3++;
+                        }
+                    }
+
+                    setSemiTrans(poly, 1);
+                    setRGB0(
+                        poly,
+                        local_ghost_rgb[ghost_index][0],
+                        local_ghost_rgb[ghost_index][1],
+                        local_ghost_rgb[ghost_index][2]
+                    );
+                    addPrim(ot, poly);
+                    poly++;
+                }
+            }
+        } else {
+            poly++;
+        }
+        pos.y += obj->height >> 8;
+#else
         addPrim(ot, poly);
         pos.y += obj->height >> 8;
         poly++;
+#endif
         if (obj->has_shadow != 0) {
             ot = layer->get_ot_entry(layer, obj->depth + 1);
             shadow = obj->shadow_vram;
@@ -3958,6 +4500,11 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
             addPrim(ot, tpage);
             poly = (POLY_FT4 *)(tpage + 1);
         }
+#ifdef PC_PORT
+        if (obj->base.key2 == 0) {
+            fieldstg_ghost_playback_update();
+        }
+#endif
         gfx_module.funcs.set_packet(poly);
     }
 }
@@ -4027,26 +4574,72 @@ void fieldstg_actor_update_sprite(FieldstgActor *obj) {
         i = 8 - obj->dir;
     }
     script = cdload_module.get_subfile_by_id(obj->anim_scripts[i]);
-    /* Evidence (class C, block placement; docs/MATCHING.md "LOOP_BLOCK and LOOP_BARRIER"): the original places the end-of-script (-1)
-     * block out of line, after the dir < 5 branch. */
-    LOOP_BLOCK(
-        if (obj->anim_time > 0) {
-            break;
+#ifdef PC_PORT
+    if (def_on() && (obj->base.step == 0x4D || obj->base.step == 0x4E)) {
+        s32 step = gfx_module.funcs.get_frame_ticks() * 5;
+
+        if (obj->anim_time <= 0) {
+            if (script[obj->anim_pos] == -1) {
+                obj->anim_time = 0x7FFFFF;
+                obj->anim_done = 1;
+            } else {
+                if (script[obj->anim_pos] == 0) {
+                    obj->anim_pos = 0;
+                }
+                obj->anim_time = script[obj->anim_pos++];
+                obj->frame_file = script[obj->anim_pos++] | file;
+                obj->frame_x = script[obj->anim_pos++];
+                obj->frame_y = script[obj->anim_pos++];
+            }
         }
-        if (script[obj->anim_pos] == -1) {
-            obj->anim_time = 0x7FFFFF;
-            obj->anim_done = 1;
-            break;
+        if (obj->anim_done == 0) {
+            obj->anim_time -= step;
+            while (obj->anim_time <= 0) {
+                s32 dur;
+
+                if (script[obj->anim_pos] == -1) {
+                    obj->anim_time = 0x7FFFFF;
+                    obj->anim_done = 1;
+                    break;
+                }
+                if (script[obj->anim_pos] == 0) {
+                    obj->anim_pos = 0;
+                }
+                dur = script[obj->anim_pos++];
+                obj->frame_file = script[obj->anim_pos++] | file;
+                obj->frame_x = script[obj->anim_pos++];
+                obj->frame_y = script[obj->anim_pos++];
+                if (dur <= 0) {
+                    obj->anim_time = 0;
+                    break;
+                }
+                obj->anim_time += dur;
+            }
         }
-        if (script[obj->anim_pos] == 0) {
-            obj->anim_pos = 0;
-        }
-        obj->anim_time = script[obj->anim_pos++];
-        obj->frame_file = script[obj->anim_pos++] | file;
-        obj->frame_x = script[obj->anim_pos++];
-        obj->frame_y = script[obj->anim_pos++];
-    );
-    obj->anim_time -= gfx_module.funcs.get_frame_ticks();
+    } else
+#endif
+    {
+        /* Evidence (class C, block placement; docs/MATCHING.md "LOOP_BLOCK and LOOP_BARRIER"): the original places the end-of-script (-1)
+         * block out of line, after the dir < 5 branch. */
+        LOOP_BLOCK(
+            if (obj->anim_time > 0) {
+                break;
+            }
+            if (script[obj->anim_pos] == -1) {
+                obj->anim_time = 0x7FFFFF;
+                obj->anim_done = 1;
+                break;
+            }
+            if (script[obj->anim_pos] == 0) {
+                obj->anim_pos = 0;
+            }
+            obj->anim_time = script[obj->anim_pos++];
+            obj->frame_file = script[obj->anim_pos++] | file;
+            obj->frame_x = script[obj->anim_pos++];
+            obj->frame_y = script[obj->anim_pos++];
+        );
+        obj->anim_time -= gfx_module.funcs.get_frame_ticks();
+    }
     if (obj->reload != 0) {
         obj->anim_time = script[obj->anim_pos - 4];
         obj->frame_file = script[obj->anim_pos - 3] | file;
@@ -4116,6 +4709,12 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
     FieldstgTalk *talk;
     s32 special;
 
+#ifdef PC_PORT
+    if (obj->base.key2 == 0 && obj->base.step != 3) {
+        fieldstg_sprint_trail.active = 0;
+        fieldstg_sprint_trail.count = 0;
+    }
+#endif
     switch (obj->base.step) {
     case 1:
         switch (obj->base.substep) {
@@ -4155,6 +4754,44 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
         case 1:
             break;
         }
+#ifdef PC_PORT
+        if (!(obj->base.key2 & 0xE)) {
+            s32 is_digmon = def_on() && obj->base.key2 == 0 && obj->base.key1 == 0x146;
+            s32 is_sprint = def_on() && obj->base.key2 == 0 && obj->base.key1 != 0x146 &&
+                            obj->base.key1 != 0x147 && fieldstg_stage.menu_open == 0 &&
+                            fieldstg_stage.event_running == 0 && fieldstg_stage.battle_starting == 0 &&
+                            (pad_state.get_held(0) & 0x2000) != 0;
+            s32 substeps = (is_digmon || is_sprint) ? 5 : 1;
+            s32 si;
+
+            if (is_sprint) {
+                fieldstg_sprint_trail.active = 1;
+                fieldstg_sprint_trail.count = 2;
+                fieldstg_sprint_trail.x[1] = obj->pos.x >> 8;
+                fieldstg_sprint_trail.y[1] = (obj->pos.y - obj->height) >> 8;
+            } else if (obj->base.key2 == 0) {
+                fieldstg_sprint_trail.active = 0;
+                fieldstg_sprint_trail.count = 0;
+            }
+            for (si = 0; si < substeps; si++) {
+                if (is_sprint && si == 2) {
+                    fieldstg_sprint_trail.x[0] = obj->pos.x >> 8;
+                    fieldstg_sprint_trail.y[0] = (obj->pos.y - obj->height) >> 8;
+                }
+                fieldstg_attr.get_step(&obj->pixel_pos, obj->speed, obj->dir, &run);
+                obj->pos.x += run.x;
+                obj->pos.y += run.y;
+                obj->pixel_pos.x = obj->pos.x >> 8;
+                obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+                if (gamestate_data.funcs.get_map() != 0x22D && obj->base.key2 == 0) {
+                    fieldstg_actor_collide(obj);
+                    obj->pixel_pos.x = obj->pos.x >> 8;
+                    obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+                }
+            }
+        }
+        fieldstg_actor_play_steps(obj, 1, 1);
+#else
         if (!(obj->base.key2 & 0xE)) {
             fieldstg_attr.get_step(&obj->pixel_pos, obj->speed, obj->dir, &run);
             obj->pos.x += run.x;
@@ -4164,6 +4801,7 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
         if (gamestate_data.funcs.get_map() != 0x22D && obj->base.key2 == 0) {
             fieldstg_actor_collide(obj);
         }
+#endif
         break;
     case 0x4C:
         switch (obj->base.substep) {
@@ -4180,10 +4818,27 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
             if (obj->speed < 0) {
                 obj->speed = 0;
             }
+#ifdef PC_PORT
+            {
+                s32 substeps = (def_on() && obj->base.key2 == 0 && obj->base.key1 == 0x147) ? 5 : 1;
+                s32 si;
+                for (si = 0; si < substeps; si++) {
+                    fieldstg_attr.get_flat_step(&obj->pixel_pos, obj->speed, obj->dir, &slide);
+                    obj->pos.x += slide.x;
+                    obj->pos.y += slide.y;
+                    obj->pixel_pos.x = obj->pos.x >> 8;
+                    obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+                    fieldstg_actor_collide(obj);
+                    obj->pixel_pos.x = obj->pos.x >> 8;
+                    obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+                }
+            }
+#else
             fieldstg_attr.get_flat_step(&obj->pixel_pos, obj->speed, obj->dir, &slide);
             obj->pos.x += slide.x;
             obj->pos.y += slide.y;
             fieldstg_actor_collide(obj);
+#endif
         }
         break;
     case 0x4B:
@@ -4205,11 +4860,29 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
         } else if (obj->speed > 0x266) {
             obj->speed = 0x266;
         }
+#ifdef PC_PORT
+        {
+            s32 substeps = (def_on() && obj->base.key2 == 0 && obj->base.key1 == 0x147) ? 5 : 1;
+            s32 si;
+            for (si = 0; si < substeps; si++) {
+                fieldstg_attr.get_flat_step(&obj->pixel_pos, obj->speed, obj->dir, &slide);
+                obj->pos.x += slide.x;
+                obj->pos.y += slide.y;
+                obj->pixel_pos.x = obj->pos.x >> 8;
+                obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+                fieldstg_actor_collide(obj);
+                obj->pixel_pos.x = obj->pos.x >> 8;
+                obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+            }
+        }
+        fieldstg_actor_play_steps(obj, 1, 1);
+#else
         fieldstg_attr.get_flat_step(&obj->pixel_pos, obj->speed, obj->dir, &slide);
         obj->pos.x += slide.x;
         obj->pos.y += slide.y;
         fieldstg_actor_play_steps(obj, 1, 1);
         fieldstg_actor_collide(obj);
+#endif
         break;
     case 4:
         switch (obj->base.substep) {
@@ -4586,7 +5259,11 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
         case 0:
         default:
             if (obj->base.timer < 20) {
+#ifdef PC_PORT
+                obj->base.timer += gfx_module.funcs.get_frame_ticks() * (def_on() ? 5 : 1);
+#else
                 obj->base.timer += gfx_module.funcs.get_frame_ticks();
+#endif
                 break;
             }
             fieldstg_actor_set_anim(obj, 0x54);
@@ -4668,6 +5345,11 @@ void fieldstg_actor_update(FieldstgActor *obj, void **data) {
         fieldstg_actor_run_state(obj, data);
         obj->pixel_pos.x = obj->pos.x >> 8;
         obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+#ifdef PC_PORT
+        if (obj->base.key2 == 0) {
+            fieldstg_ghost_record_local_sample(obj);
+        }
+#endif
         if (obj->sprite_file != 0) {
             fieldstg_actor_update_sprite(obj);
             if (obj->pixel_pos.x + obj->pixel_pos.y != 0) {
@@ -5359,8 +6041,6 @@ void fieldstg_rush_frame(void) {
  * random encounters happen (attribute layer 4) that the player can walk to from where it stands: an 8-way flood over a
  * grid of the collision layer (gamestate_data.attr_layer: 0 is a wall, fieldstg_actor_collide_point), so the point is
  * never somewhere out of reach. Taken once per placement of the target. */
-#include <string.h>
-
 extern void port_log(const char *fmt, ...);
 
 #define FIELDSTG_SUPER_CELLS 16384
