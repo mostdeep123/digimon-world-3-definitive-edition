@@ -4710,6 +4710,9 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
             }
 
 #ifdef PSXSTACK_SDL
+            if (obj->base.key2 == 0) {
+                render_gpu_ghost_begin();
+            }
             if (obj->base.key2 == 0 && fieldstg_stage.menu_open == 0 &&
                 fieldstg_stage.event_running == 0 && fieldstg_stage.battle_starting == 0) {
                 static u32 ghost_debug_draw_count;
@@ -4718,7 +4721,6 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
                 s32 track_slot;
 
                 ghost_debug_draw_count++;
-                render_gpu_ghost_begin();
                 for (ghost_index = 0; ghost_index < FIELDSTG_GHOST_MAX_COUNT; ghost_index++) {
                     FieldstgGhostAnimState *ghost_state;
                     const u8 *ghost_pixels;

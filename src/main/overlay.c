@@ -7,6 +7,11 @@
 #include "main.h"
 #include "object.h"
 #include "psyq/libc2.h"
+#ifdef PC_PORT
+#ifdef PSXSTACK_SDL
+#include "../../psxstack/runtime/render_gpu.h"
+#endif
+#endif
 
 /* The tier-1 overlays share one address (0x80082CB0), so their entry points are plain addresses (OVERLAY_ENTRY, port.h). */
 /* Per stage (gamestate_data.funcs.get_map() >> 8): the overlay's entry point, which returns the stage's root object. */
@@ -112,6 +117,12 @@ void overlay_load_stage(void) {
 #endif
 
     if (overlay_module.stage != stage) {
+#ifdef PC_PORT
+#ifdef PSXSTACK_SDL
+        /* Clear transient GPU ghost sprites before replacing the field overlay. */
+        render_gpu_ghost_begin();
+#endif
+#endif
         overlay_module.stage = stage;
         overlay_module.file = -1;
 #ifdef PC_PORT
