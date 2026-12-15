@@ -11,7 +11,7 @@ def abis = (project.findProperty("abiFilters") ?: "arm64-v8a").split(",")
 def dw3Version = System.getenv("DW3_VERSION") ?: "dev"
 def dw3Semver = (dw3Version =~ /^v?(\d+)\.(\d+)\.(\d+)/)
 def dw3VersionCode = dw3Semver.find() ? (dw3Semver.group(1).toInteger() * 10000 + dw3Semver.group(2).toInteger() * 100
-                                          + dw3Semver.group(3).toInteger()) : 1
+                                          + dw3Semver.group(3).toInteger()) : 2
 
 // The release key, from the environment (CI: the repository's secrets). Without it the APK is signed with the debug
 // key of the machine that built it, which a phone refuses as an update of an APK signed with any other key.
