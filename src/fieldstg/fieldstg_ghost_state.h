@@ -7,6 +7,7 @@
 
 #define FIELDSTG_GHOST_RECORD_MAX_SAMPLES 1800
 #define FIELDSTG_GHOST_MAX_MAPS 320
+#define FIELDSTG_GHOST_RECORD_MIN_DISTANCE 512
 
 typedef struct FieldstgGhostMapStorage {
     s32 map_id;
