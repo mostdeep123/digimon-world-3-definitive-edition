@@ -20,6 +20,7 @@
 #include "fieldstg.h"
 #ifdef PC_PORT
 #include "fieldstg_ghost.h"
+#include "fieldstg_ghost_state.h"
 #include "port.h"
 #ifdef PSXSTACK_SDL
 #include "../../psxstack/runtime/render_gpu.h"
@@ -33,65 +34,24 @@
 #endif
 
 #ifdef PC_PORT
-static FieldstgGhostConfig fieldstg_ghost_config;
-#ifdef PSXSTACK_SDL
-typedef struct FieldstgGhostAnimState {
-    s32 anim;
-    u32 sprite_file;
-    s32 dir_index;
-    s32 anim_pos;
-    s32 anim_time;
-    s32 anim_done;
-    u32 anim_scripts[5];
-    u32 frame_file;
-    u32 loaded_frame_file;
-    s32 frame_x;
-    s32 frame_y;
-    s16 frame_w;
-    u16 frame_h;
-    s32 initialized;
-    u8 *rgba;
-    size_t rgba_capacity;
-    u8 *flipped_rgba;
-    size_t flipped_capacity;
-} FieldstgGhostAnimState;
-
-static FieldstgGhostAnimState fieldstg_ghost_anim[FIELDSTG_GHOST_MAX_COUNT];
-static s32 fieldstg_ghost_offset_x = 0;
-static s32 fieldstg_ghost_offset_y = 0;
-#endif
-
-#define FIELDSTG_GHOST_RECORD_MAX_SAMPLES 1800
-#define FIELDSTG_GHOST_MAX_MAPS 320
-#define FIELDSTG_GHOST_RECORD_MIN_DISTANCE 512
-
-typedef struct FieldstgGhostMapStorage {
-    s32 map_id;
-    s32 next_track;
-    s32 track_count[FIELDSTG_GHOST_MAX_COUNT];
-    s32 playback_index[FIELDSTG_GHOST_MAX_COUNT];
-    s32 playback_active[FIELDSTG_GHOST_MAX_COUNT];
-    s32 playback_wait_frames[FIELDSTG_GHOST_MAX_COUNT];
-    u32 track_duration[FIELDSTG_GHOST_MAX_COUNT];
-    u32 playback_elapsed[FIELDSTG_GHOST_MAX_COUNT];
-    FieldstgGhostSample *tracks;
-} FieldstgGhostMapStorage;
-
-static FieldstgGhostMapStorage fieldstg_ghost_maps[FIELDSTG_GHOST_MAX_MAPS];
-static FieldstgGhostSample fieldstg_ghost_recording[FIELDSTG_GHOST_RECORD_MAX_SAMPLES];
-
-static s32 fieldstg_ghost_recording_count;
-static u32 fieldstg_ghost_recording_elapsed;
-static s32 fieldstg_ghost_current_map_id;
-static s32 fieldstg_ghost_has_current_map;
-static s32 fieldstg_ghost_last_x;
-static s32 fieldstg_ghost_last_y;
-static s32 fieldstg_ghost_last_dir;
-static s32 fieldstg_ghost_last_anim;
-static s32 fieldstg_ghost_last_anim_slow;
-static u32 fieldstg_ghost_last_sprite_file;
-static u32 fieldstg_ghost_last_anim_scripts[5];
-static s32 fieldstg_ghost_has_last_sample;
+#define fieldstg_ghost_config (fieldstg_ghost_state_get()->config)
+#define fieldstg_ghost_anim (fieldstg_ghost_state_get()->anim)
+#define fieldstg_ghost_offset_x (fieldstg_ghost_state_get()->offset_x)
+#define fieldstg_ghost_offset_y (fieldstg_ghost_state_get()->offset_y)
+#define fieldstg_ghost_maps (fieldstg_ghost_state_get()->maps)
+#define fieldstg_ghost_recording (fieldstg_ghost_state_get()->recording)
+#define fieldstg_ghost_recording_count (fieldstg_ghost_state_get()->recording_count)
+#define fieldstg_ghost_recording_elapsed (fieldstg_ghost_state_get()->recording_elapsed)
+#define fieldstg_ghost_current_map_id (fieldstg_ghost_state_get()->current_map_id)
+#define fieldstg_ghost_has_current_map (fieldstg_ghost_state_get()->has_current_map)
+#define fieldstg_ghost_last_x (fieldstg_ghost_state_get()->last_x)
+#define fieldstg_ghost_last_y (fieldstg_ghost_state_get()->last_y)
+#define fieldstg_ghost_last_dir (fieldstg_ghost_state_get()->last_dir)
+#define fieldstg_ghost_last_anim (fieldstg_ghost_state_get()->last_anim)
+#define fieldstg_ghost_last_anim_slow (fieldstg_ghost_state_get()->last_anim_slow)
+#define fieldstg_ghost_last_sprite_file (fieldstg_ghost_state_get()->last_sprite_file)
+#define fieldstg_ghost_last_anim_scripts (fieldstg_ghost_state_get()->last_anim_scripts)
+#define fieldstg_ghost_has_last_sample (fieldstg_ghost_state_get()->has_last_sample)
 
 static FieldstgGhostMapStorage *fieldstg_ghost_find_map(s32 map_id, s32 create) {
     FieldstgGhostMapStorage *free_slot = NULL;
@@ -4750,7 +4710,8 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
             }
 
 #ifdef PSXSTACK_SDL
-            if (obj->base.key2 == 0) {
+            if (obj->base.key2 == 0 && fieldstg_stage.menu_open == 0 &&
+                fieldstg_stage.event_running == 0 && fieldstg_stage.battle_starting == 0) {
                 static u32 ghost_debug_draw_count;
                 FieldstgGhostSample ghost_sample;
                 s32 ghost_index;
