@@ -71,6 +71,7 @@ int save_is_valid_mc(const char *path, char sha_out[65]);
 int save_backup_rotate(const char *game_dir, const char *slot_file, int max_keep);
 int save_backup_list(const char *game_dir, SaveBackup *out, int max_items);
 int save_backup_restore(const char *game_dir, const char *backup_name, int max_keep, char *err, size_t err_n);
+int save_import_mc(const char *game_dir, const char *source_path, int backup_max, char *err, size_t err_n);
 
 /* RecompLauncher mirror. When RecompLauncher starts the launcher (RECOMPLAUNCHER is set) the card is mirrored to
  * <game_dir>/recomp/dw3-save.dw3s: one JSON header line (format, sha256, device, time, cloud seq) then the 128 KB card;

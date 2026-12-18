@@ -13,7 +13,8 @@ set(CMAKE_C_EXTENSIONS ON) # gnu99, as the handheld's build
 find_package(SDL3 3.2 CONFIG REQUIRED)
 message(STATUS "SDL3 ${SDL3_VERSION}: ${SDL3_DIR}")
 
-add_executable(dw2003-launcher main.c ui.c plat.c cfg.c migrate.c loading.c cloud.c sha256.c update.c selfupdate.c assets/assets.c)
+add_executable(dw2003-launcher main.c ui.c plat.c cfg.c migrate.c loading.c cloud.c sha256.c update.c selfupdate.c assets/assets.c
+    third_party/miniz/miniz.c)
 
 # The running build's version for the update notice (update.h): a release's X.Y.Z, from the tag the packaging scripts
 # export as DW3_VERSION (the launcher's own variable: PSXSTACK_VERSION is the psxstack's); any other build is "dev", which never asks.
@@ -69,7 +70,8 @@ else()
 
     # Headless test harness for the Android touch launcher (main_android.c --self-test): compiles on Linux without the
     # Android SDK so CI and desktop runs catch Android screen, layout and i18n regressions immediately.
-    add_executable(dw2003-android-test main_android.c ui.c plat.c cfg.c migrate.c loading.c cloud.c sha256.c update.c assets/assets.c)
+    add_executable(dw2003-android-test main_android.c ui.c plat.c cfg.c migrate.c loading.c cloud.c sha256.c update.c assets/assets.c
+        third_party/miniz/miniz.c)
     target_include_directories(dw2003-android-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../android")
     target_compile_definitions(dw2003-android-test PRIVATE DW3_ANDROID_STANDALONE_TEST HAVE_SDL3 _GNU_SOURCE)
     target_compile_options(dw2003-android-test PRIVATE -Wall -Wextra -Wno-unused-parameter)

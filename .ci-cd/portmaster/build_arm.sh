@@ -71,7 +71,7 @@ build_one_arch() {
     docker run --rm -u "$(id -u):$(id -g)" -v "$REPO:/work" -w /work "$image" bash -c "
         ${cc} -std=gnu99 -D_GNU_SOURCE -O2 -s -DDW3_TARGET_PORTMASTER -DHAVE_SDL2 \
             -I/usr/include/SDL2 launcher/main.c launcher/ui.c launcher/plat.c launcher/cfg.c launcher/migrate.c \
-            launcher/loading.c launcher/cloud.c launcher/sha256.c launcher/assets/assets.c \
+            launcher/loading.c launcher/cloud.c launcher/sha256.c launcher/assets/assets.c launcher/third_party/miniz/miniz.c \
             -o ${build_sub}/dw3-launcher -lSDL2 -lm
     "
     echo "Build complete ($arch): $REPO/${build_sub}/dw2003 and dw3-launcher"

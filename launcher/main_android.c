@@ -31,8 +31,18 @@ extern const char port_version[];
 
 #ifdef __ANDROID__
 extern int android_pick_disc_files(void);
+extern int android_pick_memory_card(char *out, size_t out_n);
+extern int android_export_file(const char *source, const char *name, const char *mime);
+extern int android_export_save(const char *card, const char *json, const char *name);
 #else
 static int android_pick_disc_files(void) { return -1; }
+static int android_pick_memory_card(char *out, size_t out_n) { (void)out; (void)out_n; return -1; }
+static int android_export_file(const char *source, const char *name, const char *mime) {
+    (void)source; (void)name; (void)mime; return -1;
+}
+static int android_export_save(const char *card, const char *json, const char *name) {
+    (void)card; (void)json; (void)name; return -1;
+}
 #endif
 
 enum {
@@ -50,12 +60,12 @@ enum { VIDEO_WIDESCREEN, VIDEO_SCALING, VIDEO_HZ, VIDEO_RENDERER, VIDEO_FILTER, 
 #define CTRL_ROW_STEP 26 /* glyphs, eight buttons, TURBO, WIND DASH and CANDY: the last clears the footer */
 #define VIDEO_ROW_Y 76
 #define VIDEO_ROW_STEP 38
-enum { SAVES_SYNC, SAVES_INTERVAL, SAVES_BACKUPS, SAVES_NOW, SAVES_RESTORE, SAVES_ACCOUNT, SAVES_N };
+enum { SAVES_SYNC, SAVES_INTERVAL, SAVES_BACKUPS, SAVES_NOW, SAVES_RESTORE, SAVES_ACCOUNT, SAVES_IMPORT, SAVES_EXPORT, SAVES_N };
 /* CLOUD ACCOUNT rows: the first two when this device has no live key, all four once it has one. */
 enum { CLOUD_REGISTER_OR_ADD, CLOUD_LINK, CLOUD_DEVICES, CLOUD_RENEW };
 #define CLOUD_ROW_Y 182
 #define CLOUD_ROW_STEP 50
-enum { DEBUG_LOGS, DEBUG_SAVE_LOGS, DEBUG_CLEAN_LOGS, DEBUG_UPDATES, DEBUG_N };
+enum { DEBUG_LOGS, DEBUG_SAVE_LOGS, DEBUG_EXPORT_LOGS, DEBUG_CLEAN_LOGS, DEBUG_UPDATES, DEBUG_N };
 
 static Cfg c;
 static CloudState cloud;
@@ -191,7 +201,7 @@ static int row_target_y(int s, int idx) {
     case S_VIDEO: return VIDEO_ROW_Y + idx * VIDEO_ROW_STEP;
     case S_HUD: return 174 + idx * 23; /* 23, not 25: the eleventh row (Fight button) clears the footer */
     case S_CONTROLS: return idx == 0 ? 74 : 116 + (idx - 1) * CTRL_ROW_STEP;
-    case S_SAVES: return 86 + idx * 52;
+    case S_SAVES: return 68 + idx * 42;
     case S_BACKUPS: return 114 + (idx - bk_scroll) * 44;
     case S_BROWSE: return 116 + (idx - b_scroll) * 44;
     case S_DEBUG: return 86 + idx * 54;
@@ -817,17 +827,19 @@ static void draw_saves(void) {
     int bk_n = save_backup_list(game_dir, bk_items, BACKUP_MAX_LIST);
     snprintf(bk_val, sizeof(bk_val), "%d SAVED", bk_n);
     snprintf(sl_val, sizeof(sl_val), "%d / 100", c.backup_max);
-    row_touch(86, 44, "CLOUD SYNC", sync_val, sel == SAVES_SYNC, cloud.revoked, cloud.registered && !cloud.revoked && c.sync_enabled, 0, 0);
-    row_touch(138, 44, "SYNC INTERVAL", iv_val, sel == SAVES_INTERVAL, 0, c.sync_interval_min > 0, 0, 1);
-    row_touch(190, 44, "LOCAL BACKUPS", sl_val, sel == SAVES_BACKUPS, 0, 1, 0, 1);
-    row_touch(242, 44, "SYNC NOW", cloud.registered && !cloud.revoked ? "RUN" : "-", sel == SAVES_NOW, 0, 0, 0, 0);
-    row_touch(294, 44, "RESTORE BACKUP", bk_val, sel == SAVES_RESTORE, 0, bk_n > 0, 0, 0);
+    row_touch(68, 40, "CLOUD SYNC", sync_val, sel == SAVES_SYNC, cloud.revoked, cloud.registered && !cloud.revoked && c.sync_enabled, 0, 0);
+    row_touch(110, 40, "SYNC INTERVAL", iv_val, sel == SAVES_INTERVAL, 0, c.sync_interval_min > 0, 0, 1);
+    row_touch(152, 40, "LOCAL BACKUPS", sl_val, sel == SAVES_BACKUPS, 0, 1, 0, 1);
+    row_touch(194, 40, "SYNC NOW", cloud.registered && !cloud.revoked ? "RUN" : "-", sel == SAVES_NOW, 0, 0, 0, 0);
+    row_touch(236, 40, "RESTORE BACKUP", bk_val, sel == SAVES_RESTORE, 0, bk_n > 0, 0, 0);
     char acc_val[32];
     if (cloud.revoked) snprintf(acc_val, sizeof(acc_val), "REVOKED");
     else if (cloud.registered) snprintf(acc_val, sizeof(acc_val), "REV #%d", cloud.cloud_seq > 0 ? cloud.cloud_seq : cloud.last_seq);
     else snprintf(acc_val, sizeof(acc_val), "NOT LINKED");
-    row_touch(346, 44, "CLOUD ACCOUNT", acc_val, sel == SAVES_ACCOUNT, cloud.revoked, cloud_active(), 0, 0);
-    if (status[0]) text(40, 398, status, 14, C_CYAN);
+    row_touch(278, 40, "CLOUD ACCOUNT", acc_val, sel == SAVES_ACCOUNT, cloud.revoked, cloud_active(), 0, 0);
+    row_touch(320, 40, "IMPORT MEMORY CARD", ".MCD / ZIP", sel == SAVES_IMPORT, 0, 1, 0, 0);
+    row_touch(362, 40, "EXPORT MEMORY CARD", "ZIP", sel == SAVES_EXPORT, 0, 1, 0, 0);
+    if (status[0]) text(40, 410, status, 13, C_CYAN);
     footer_touch(0, 1, NULL);
 }
 
@@ -1032,6 +1044,49 @@ static void send_logs(void) {
     app_send_logs(&cloud, port_version, 0, status, sizeof(status));
 }
 
+static void export_game_log(void) {
+    char path[1200];
+    snprintf(path, sizeof(path), "%s/logs/game.log", game_dir);
+    if (access(path, R_OK) != 0) {
+        snprintf(status, sizeof(status), "GAME LOG NOT FOUND");
+        return;
+    }
+    snprintf(status, sizeof(status), "SELECT A LOCATION FOR game.log");
+    if (android_export_file(path, "dw3-game.log", "text/plain") == 0)
+        snprintf(status, sizeof(status), "GAME LOG EXPORTED");
+    else
+        snprintf(status, sizeof(status), "GAME LOG EXPORT CANCELLED OR FAILED");
+}
+
+static void export_memory_card(void) {
+    char card[1200], json[1200];
+    snprintf(card, sizeof(card), "%s/card1.mcd", game_dir);
+    snprintf(json, sizeof(json), "%s/card1.def.json", game_dir);
+    if (access(card, R_OK) != 0) {
+        snprintf(status, sizeof(status), "MEMORY CARD NOT FOUND");
+        return;
+    }
+    snprintf(status, sizeof(status), "SELECT A LOCATION FOR SAVE ZIP");
+    if (android_export_save(card, json, "dw3-memory-card-save.zip") == 0)
+        snprintf(status, sizeof(status), "MEMORY CARD EXPORTED");
+    else
+        snprintf(status, sizeof(status), "SAVE EXPORT CANCELLED OR FAILED");
+}
+
+static void import_memory_card(void) {
+    char source[1200] = "", err[160] = "";
+    snprintf(status, sizeof(status), "SELECT A MEMORY CARD OR SAVE ZIP");
+    if (android_pick_memory_card(source, sizeof(source)) != 0 || !source[0]) {
+        snprintf(status, sizeof(status), "IMPORT CANCELLED");
+        return;
+    }
+    if (save_import_mc(game_dir, source, c.backup_max, err, sizeof(err)) == 0) {
+        if (recomp_active()) recomp_mirror_write(game_dir, cloud.device_id, cloud.device_name, cloud.last_seq, 1);
+    }
+    unlink(source);
+    snprintf(status, sizeof(status), "%s", err[0] ? err : "IMPORT FAILED");
+}
+
 static int debug_n(void) {
     UpdateInfo up;
     update_poll(&up);
@@ -1047,18 +1102,24 @@ static void draw_debug(void) {
     draw_focus(32, gy, W - 64, 44, 10, 0);
     row_touch(86, 44, "LOGS", log_label[c.logs], sel == DEBUG_LOGS, 0, c.logs > 0, 0, 1);
     row_touch(140, 44, "SEND LOGS", "UPLOAD", sel == DEBUG_SAVE_LOGS, 0, 0, 0, 0);
-    row_touch(194, 44, "CLEAN LOGS", "ASK", sel == DEBUG_CLEAN_LOGS, 0, 0, 0, 0);
-    row_touch(248, 44, "CHECK FOR UPDATES", c.update_check ? "ON" : "OFF", sel == DEBUG_UPDATES, 0, c.update_check, 0, 1);
+    row_touch(194, 44, "EXPORT GAME LOG", "FILE", sel == DEBUG_EXPORT_LOGS, 0, 0, 0, 0);
+    row_touch(248, 44, "CLEAN LOGS", "ASK", sel == DEBUG_CLEAN_LOGS, 0, 0, 0, 0);
+    row_touch(302, 44, "CHECK FOR UPDATES", c.update_check ? "ON" : "OFF", sel == DEBUG_UPDATES, 0, c.update_check, 0, 1);
     if (dn > DEBUG_N) {
-        row_touch(302, 44, "NEW VERSION", up.latest, sel == DEBUG_N, 0, 1, 0, 0);
+        row_touch(356, 44, "NEW VERSION", up.latest, sel == DEBUG_N, 0, 1, 0, 0);
     }
-    int sy = dn > DEBUG_N ? 354 : 306;
-    if (status[0]) { text(40, sy, status, 14, C_GREEN); sy += 20; }
-    text(40, sy, S("SEND LOGS uploads the logs and your save (RPG data) to the developer."), 13, C_NOTE);
-    {
+    if (dn > DEBUG_N) {
+        if (status[0]) text(40, 410, status, 13, C_GREEN);
+    } else {
+        int sy = 356;
+        if (status[0]) {
+            text(40, sy, status, 13, C_GREEN);
+            sy += 18;
+        }
+        text(40, sy, S("SEND LOGS uploads the logs and your save (RPG data) to the developer."), 13, C_NOTE);
         char bld[96];
         snprintf(bld, sizeof(bld), "BUILD: %s", port_version);
-        text(40, sy + 20, bld, 13, strstr(port_version, "-dirty") ? C_GOLD : C_NOTE);
+        text(40, sy + 18, bld, 13, strstr(port_version, "-dirty") ? C_GOLD : C_NOTE);
     }
     footer_touch(1, 1, "RUN");
 }
@@ -1294,6 +1355,12 @@ static void activate_saves_row(int row, int dir) {
         return;
     case SAVES_ACCOUNT:
         open_cloud_account();
+        return;
+    case SAVES_IMPORT:
+        import_memory_card();
+        return;
+    case SAVES_EXPORT:
+        export_memory_card();
         return;
     }
     cfg_save(&c);
@@ -1761,7 +1828,7 @@ static void on_touch(int code, int x, int y) {
         }
     } else if (screen == S_SAVES) {
         for (int i = 0; i < SAVES_N; i++) {
-            if (in_rect(x, y, 32, 86 + i * 52, W - 64, 46)) {
+            if (in_rect(x, y, 32, 68 + i * 42, W - 64, 40)) {
                 sel = i;
                 activate_saves_row(i, touch_dir(x));
                 return;
@@ -1823,6 +1890,8 @@ static void on_touch(int code, int x, int y) {
                 if (i == DEBUG_LOGS) { c.logs = (c.logs + 1) % 3; cfg_save(&c); }
                 else if (i == DEBUG_SAVE_LOGS) {
                     send_logs();
+                } else if (i == DEBUG_EXPORT_LOGS) {
+                    export_game_log();
                 } else if (i == DEBUG_CLEAN_LOGS) {
                     go(S_CLEAN, 0, +1);
                 } else if (i == DEBUG_UPDATES) {
@@ -2010,6 +2079,7 @@ static void on_key(int code) {
         else if (screen == S_DEBUG) {
             if (sel == DEBUG_LOGS) { c.logs = (c.logs + 1) % 3; cfg_save(&c); }
             else if (sel == DEBUG_SAVE_LOGS) send_logs();
+            else if (sel == DEBUG_EXPORT_LOGS) export_game_log();
             else if (sel == DEBUG_CLEAN_LOGS) go(S_CLEAN, 0, +1);
             else if (sel == DEBUG_UPDATES) toggle_update_check();
             else if (sel == DEBUG_N) open_update_page();
