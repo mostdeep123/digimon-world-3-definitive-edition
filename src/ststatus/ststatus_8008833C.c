@@ -987,7 +987,12 @@ void ststatus_status_create_windows(StstatusStatusPage *obj, StstatusStatusPageD
     }
     data->lv_label = message_create_window(obj->layer_id, 1, 0x10, 0xCB);
     data->lv_label->set_ot_depth(data->lv_label, obj->ot_depth - 1);
+#ifdef PC_PORT
+    /* the TP reaches 999 in the Definitive Edition: a third digit, right-aligned at the number's x, would run into the label */
+    data->level = message_create_window(obj->layer_id, 1, def_on() ? 0x39 : 0x2D, 0xCB);
+#else
     data->level = message_create_window(obj->layer_id, 1, 0x2D, 0xCB);
+#endif
     data->level->set_ot_depth(data->level, obj->ot_depth - 1);
 }
 

@@ -433,7 +433,7 @@ static void quest_rewards(void) {
     }
     for (i = 0; i < def_record_blast_count(); i++) {
         const DefBlastEntry *e = def_record_blast_entry(i);
-        GamestateRecord *r = gamestate_data.funcs.get_record(e->partner);
+        GamestateRecord *r = gamestate_data.funcs.get_record(e->taker); /* whose Blast took it, not whose form it is */
         unsigned char used[5] = { 0 };
         int left = e->best_value * DEF_CHOSEN_BUFF_PCT / 100, s = e->best;
 
@@ -452,7 +452,7 @@ static void quest_rewards(void) {
                 }
             }
         }
-        port_log("purify: entry %d leaves digimon %d %d on stat %d", i, e->partner,
+        port_log("purify: entry %d leaves digimon %d %d on stat %d", i, e->taker,
                  e->best_value * DEF_CHOSEN_BUFF_PCT / 100 - left, e->best);
     }
 }
@@ -704,7 +704,7 @@ static void story_open(void) {
 
         t_line[0] = 0;
         def_glyph_put(t_line, &p, PF_TEXT, def_str_PfTpBack);
-        def_glyph_count(t_line, &p, PF_TEXT, pf_run.tp_back);
+        def_glyph_number(t_line, &p, PF_TEXT, pf_run.tp_back); /* up to 999 */
         pf_text(1, 128, t_line, PF_PAL_DONE, 1);
     }
     pf_text(1, 148, def_str_PfKeysNext, PF_PAL_TEXT, 1);
@@ -740,7 +740,7 @@ static void chosen_open(void) {
     static const unsigned char megas[DEF_BLAST_PARTNERS] = DEF_CHOSEN_MEGAS;
     int i;
 
-    def_record_set_chosen_charge(1); /* talking to him restores the charge */
+    def_record_set_chosen_charge(DEF_CHOSEN_CHARGES); /* talking to him fills the battery */
     if (def_record_chosen() >= 0) {
         def_record_set_heat(def_record_chosen(), 0); /* ...and cools the Chosen Digimon's overheat */
     }

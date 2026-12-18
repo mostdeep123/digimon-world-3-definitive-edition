@@ -632,11 +632,13 @@ static void bm_fill(void) {
     if (note != NULL && !(picking && (bm_ui.note == DEF_BM_NO_ROOM || bm_ui.note == DEF_BM_TIER_LOW))) {
         bm_line(3, note, bm_ui.note == DEF_BM_OK ? BM_PAL_GOOD : BM_PAL_HOT);
     }
-    if (bm_ui.tab == BM_TRADE) {
-        bm_ui.hint->set_text(bm_ui.hint, (u8 *)(picking ? def_str_BMKeysPick : def_str_BMKeysTrade), -1);
-    } else {
-        bm_ui.hint->set_text(bm_ui.hint, (u8 *)(bm_ui.mode == BM_ARMED ? def_str_BMKeysArmed : def_str_BMKeysReplica),
-                             -1);
+    {
+        static unsigned char hint_buf[160];
+        const unsigned char *raw = bm_ui.tab == BM_TRADE
+                                       ? (picking ? def_str_BMKeysPick : def_str_BMKeysTrade)
+                                       : (bm_ui.mode == BM_ARMED ? def_str_BMKeysArmed : def_str_BMKeysReplica);
+        port_button_expand(raw, hint_buf, sizeof(hint_buf));
+        bm_ui.hint->set_text(bm_ui.hint, hint_buf, -1);
     }
     /* the Bits held, orange under a replica they do not pay for (its price is grey in the list) */
     p = 0;
@@ -883,7 +885,8 @@ static void bm_pick_input(void) {
 static void bm_list_input(void) {
     int picks[DEF_BM_REPLICA_RARES];
 
-    if (PAD_PRESSED(10) || PAD_PRESSED(11) || PAD_PRESSED(5) || PAD_PRESSED(7)) {
+    if (PAD_PRESSED(port_button_game_bit(PORT_BUTTON_TAB_PREV)) ||
+        PAD_PRESSED(port_button_game_bit(PORT_BUTTON_TAB_NEXT)) || PAD_PRESSED(5) || PAD_PRESSED(7)) {
         bm_ui.tab ^= 1;
         bm_ui.tab_anim = bm_ui.tab == BM_REPLICA ? 8 : -8;
         bm_ui.mode = BM_LIST;

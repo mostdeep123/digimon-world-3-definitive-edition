@@ -160,7 +160,7 @@ $MsgBreak: Resistance lowered!
 $MsgPlugLastStand: Revived by DV Plug! Blast up!
 $Bestiary: Bestiary
 $BestiaryMenu: BESTIARY
-$BestiaryHint: L1/R1: Page
+$BestiaryHint: {TAB_PREV}/{TAB_NEXT}: Page
 $Slash: /
 SKLINF 53: Fire magic.
 SKLINF 54: Physical attack. Crit chance.
@@ -211,7 +211,7 @@ SKLINF 98: Machine magic.
 SKLINF 99: Dark magic. KO chance.
 SKLINF 100: Chance to revive allies (Wisdom).
 SKLINF 101: Magic attack. Paralysis chance.
-SKLINF 102: Magic attack.
+SKLINF 102: Physical attack.
 SKLINF 103: Dark magic. 3 hits.
 SKLINF 104: Dark magic.
 SKLINF 105: Fire magic.
@@ -329,7 +329,7 @@ $TrainPityReady: Next 100%!
 # The Digi-Lab's "Next Forms" panel (port/game/definitive_evohint.c)
 $EvoOpen: □ Next Forms
 $EvoTitle: Next Forms
-$EvoKeys: ↑↓ Form   L1/R1 Partner   △ Back
+$EvoKeys: ↑↓ Form   {TAB_PREV}/{TAB_NEXT} Partner   △ Back
 $EvoLv: Lv
 $EvoLevel: Level
 $EvoReady: Ready
@@ -459,9 +459,9 @@ $BMTierLow: Core too weak for this material tier.
 $BMNoBits: Not enough Bits.
 $BMBagFull: You can't carry any more of it.
 $BMOwned: You already hold the Mark.
-$BMKeysTrade: ↑↓ Choose   L1/R1 Tab<1>× Trade   △ Back
+$BMKeysTrade: ↑↓ Choose   {TAB_PREV}/{TAB_NEXT} Tab<1>× Trade   △ Back
 $BMKeysPick: ↑↓ Material<1>× Trade one   △ Back
-$BMKeysReplica: ↑↓ Choose   L1/R1 Tab<1>× Buy   △ Back
+$BMKeysReplica: ↑↓ Choose   {TAB_PREV}/{TAB_NEXT} Tab<1>× Buy   △ Back
 $BMKeysArmed: × Buy<1>△ Back
 
 # The equipment variants (shop items converted in place), their names and descriptions; the entry is
@@ -680,8 +680,8 @@ $GuideTabAuctions: Auctions
 $GuideMain: Main Quest
 $GuideGoTo: "Go to: "
 $GuideSep: " - "
-$GuideKeysQuest: L1/R1: Auctions<1>△ button: Back
-$GuideKeysAuctions: L1/R1: Quest<1>△ button: Back
+$GuideKeysQuest: {TAB_PREV}/{TAB_NEXT}: Auctions<1>△ button: Back
+$GuideKeysAuctions: {TAB_PREV}/{TAB_NEXT}: Quest<1>△ button: Back
 $GuideKeysTravel: × button: Travel to El Dorado<1>△ button: Back
 $GuideKeysTravel2: × button: Confirm the travel<1>△ button: Back
 $GuideBit: " BIT"
@@ -961,10 +961,10 @@ $SupFled: "   Fled "
 $SupHeld: "Crystals held "
 $SupPrice: "   Sells for "
 $SupBits: " Bits"
-$SupKeysStart: × button: Hunt   □ button: Sell a crystal<1>△ button: Leave   R1: Skins
-$SupKeysCancel: × button: Cancel the hunt<1>△ button: Leave   R1: Skins
+$SupKeysStart: × button: Hunt   □ button: Sell a crystal<1>△ button: Leave   {TAB_NEXT}: Skins
+$SupKeysCancel: × button: Cancel the hunt<1>△ button: Leave   {TAB_NEXT}: Skins
 $SupKeysConfirm: × button: Cancel it (it heals)<1>△ button: Back
-$SupKeysLocked: □ button: Sell a crystal<1>△ button: Leave   R1: Skins
+$SupKeysLocked: □ button: Sell a crystal<1>△ button: Leave   {TAB_NEXT}: Skins
 $SupBusy: Finish or cancel your hunt first.
 $SupStarted: The hunt is on. Follow the compass!
 $SupTutGiven: Your first hunt is on. Follow the compass!
@@ -988,7 +988,15 @@ $SupSkinOwn: Yours, from a hunt you won.
 $SupSkinOriginal: Your own colours.
 $SupSkinSet: Done. Walk to see it.
 $SupSkinLocked: Win its hunt first.
-$SupKeysSkins: × button: Wear it<1>△ button: Leave   L1: Hunts
+$SupKeysSkins: × button: Wear it   △ button: Leave<1>{TAB_PREV}: Hunts   {TAB_NEXT}: Shops
+# The Sepikmon's third page: where each rare item the shops and the Black Market ask for is found (definitive_superhunt_screen.c).
+$IlTitle: Where to find it
+$IlWhere: Found in
+$IlHeld: "Held "
+$IlNeeds: "Needs "
+$IlMore: " more"
+$IlNoPlace: No wild place found
+$IlKeys: {TAB_PREV}/{TAB_NEXT}: Switch tab<1>△ button: Leave
 # The Velvet Room's pig (port/game/definitive_velvet.c): actor 318, the one figure whose art no stage of the game uses.
 TALK05 79: <7>????<7>Someone found me in a<1>pile of unused toys<1>and put me here.<2,2><3>...It beats the box.<2,2><3>From 1,000 Bits, I<1>move 100 points from<1>one stat to another.<2,2><3>The price climbs each<1>time, up to 100,000.<2,2>
 # A talk box holds 3 lines (<1>); a longer line is split into boxes (<2,2><3>), or its first lines scroll away unread.
@@ -1105,7 +1113,7 @@ ITMINF 359: Raises Dark Affinity (+200).
 # The pig's stat swap (port/game/definitive_respec_screen.c): after his line (TALK05 79) his board moves 100 raw
 # points of one stat of a partner to another of the same partner, for a price that climbs from 1,000 to 100,000 Bits.
 $RsTitle: The Pig's Stat Swap
-$RsKeysFrom: × button: Take 100 from this   △ button: Leave<1>L1/R1: Digimon
+$RsKeysFrom: × button: Take 100 from this   △ button: Leave<1>{TAB_PREV}/{TAB_NEXT}: Digimon
 $RsKeysTo: × button: Give 100 to this<1>△ button: Back
 $RsKeysPay: × button: Pay<1>△ button: Back
 $RsPrice: "Price "
@@ -1175,7 +1183,7 @@ $GymT6: Special enemies
 $GymT6P0: In INFO, a ! before the name says<1>the enemy has a rule of its own,<1>with a picture and its meaning:<1>- Shield: takes little damage<1>  until you hit its weakness.<1>- Red shield: only the weakness<1>  goes through whole, always.
 $GymT6P1: - SHIFT!: its weakness changes.<1>  Look at INFO again.<1>In INFO, a queue shows who acts:<1>the red diamond is the enemy, the<1>blue disc is you. Two diamonds<1>before the disc: it acts twice.<1>Tip: heal or defend first.
 $GymT7: Buffs and debuffs
-$GymT7P0: A BUFF raises a stat (attack,<1>defense, speed); a DEBUFF lowers it.<1>An arrow up or down beside the<1>Digimon shows each one.<1>The same kind does not stack: the<1>strongest wins. Resist Down (a<1>technique) opens a new weakness.<1>Tip: bosses take debuffs in full.
+$GymT7P0: A BUFF raises a stat (attack,<1>defense, speed); a DEBUFF lowers it.<1>Arrows beside the Digimon show it:<1>one to three, its level. The same<1>kind does not stack: the strongest<1>wins. Resist Down opens a weakness,<1>one level deeper each use (max 3).<1>Tip: bosses take debuffs in full.
 $GymT8: Tempered by fire
 $GymT8P0: Against stronger foes, their<1>elemental hits (☆ ★ ● ◆ ■ ▲ ▼)<1>strike much harder when your main<1>stats are still low for that area.
 $GymT8P1: Your ☆ Fire affinity tempers that<1>blow: the more ☆ Fire you train,<1>the less extra damage ANY enemy<1>element deals, down to none at all.<1>Tip: train ☆ Fire when enemy magic<1>starts hitting too hard.

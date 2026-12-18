@@ -54,6 +54,7 @@ CONTROL = re.compile(r"<(\d+(?:,\d+)*)>")
 # `{HH}`: the extra glyph 01 HH by its code, for the pictures no character reaches (01 29, the Speed picture, whose
 # Shift-JIS twin '£' is taken by the European pound sign); the gym's guide draws the stat pictures this way.
 ICON = re.compile(r"\{([0-9A-Fa-f]{2})\}")
+BUTTON_TOKENS = {"{TAB_PREV}": bytes([1, 0xFE]), "{TAB_NEXT}": bytes([1, 0xFF])}
 
 
 def encode(text, inv, src_name=SRC.name):
@@ -70,6 +71,15 @@ def encode(text, inv, src_name=SRC.name):
                 sys.exit(f"{src_name}: control code <{m.group(1)}> must have {want - 2} argument(s): {text!r}")
             out += bytes([2] + nums)
             i = m.end()
+            continue
+        tok_hit = False
+        for tok, raw in BUTTON_TOKENS.items():
+            if text.startswith(tok, i):
+                out += raw
+                i += len(tok)
+                tok_hit = True
+                break
+        if tok_hit:
             continue
         m = ICON.match(text, i)
         if m:

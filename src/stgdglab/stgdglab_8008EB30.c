@@ -252,6 +252,11 @@ void stgdglab_main_run(StgdglabMain *obj, StgdglabMainData *data) {
     case 0:
     default:
         if (data->menu == NULL) {
+#ifdef PC_PORT
+            if (def_on()) {
+                data->menu = def_lab_create(obj);
+            } else
+#endif
             data->menu = stgdglab_menu_create(obj);
         }
         obj->base.step++;

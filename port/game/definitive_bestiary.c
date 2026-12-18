@@ -396,7 +396,7 @@ void def_record2_write(unsigned char *out) {
     out[REC2_BLAST_QUEST + 1] = (unsigned char)blast_purified;
     out[REC2_BLAST_QUEST + 2] = (unsigned char)(blast_purified >> 8);
     out[REC2_BLAST_QUEST + 3] = chosen_partner;
-    out[REC2_BLAST_QUEST + 4] = chosen_charge;
+    out[REC2_BLAST_QUEST + 4] = 0x10 | chosen_charge;
     out[REC2_BLAST_QUEST + 5] = blast_boost;
     out[REC2_BLAST_QUEST + 6] = (unsigned char)story_flags;
     out[REC2_BLAST_QUEST + 7] = (unsigned char)(story_flags >> 8);
@@ -439,7 +439,12 @@ void def_record2_read(const unsigned char *in) {
     blast_quest = in[REC2_BLAST_QUEST] <= DEF_BLAST_QUEST_DONE ? in[REC2_BLAST_QUEST] : 0;
     blast_purified = (unsigned short)(in[REC2_BLAST_QUEST + 1] | in[REC2_BLAST_QUEST + 2] << 8);
     chosen_partner = in[REC2_BLAST_QUEST + 3] <= DEF_BLAST_PARTNERS ? in[REC2_BLAST_QUEST + 3] : 0;
-    chosen_charge = in[REC2_BLAST_QUEST + 4] ? 1 : 0;
+    /* New saves keep 0x10 | charges (0..5); an older save's plain 0/1 was the single charge, now a full battery. */
+    {
+        unsigned char c = in[REC2_BLAST_QUEST + 4];
+
+        chosen_charge = c & 0x10 ? ((c & 7) <= DEF_CHOSEN_CHARGES ? c & 7 : DEF_CHOSEN_CHARGES) : (c ? DEF_CHOSEN_CHARGES : 0);
+    }
     blast_boost = in[REC2_BLAST_QUEST + 5] <= DEF_BLAST_QUEST_FORMS ? in[REC2_BLAST_QUEST + 5] : 0;
     story_flags = (unsigned short)(in[REC2_BLAST_QUEST + 6] | in[REC2_BLAST_QUEST + 7] << 8);
     story_gate = in[REC2_BLAST_QUEST + 8];
@@ -513,7 +518,7 @@ int def_record_chosen_charge(void) {
 }
 
 void def_record_set_chosen_charge(int charge) {
-    chosen_charge = (unsigned char)(charge != 0);
+    chosen_charge = (unsigned char)(charge < 0 ? 0 : charge > DEF_CHOSEN_CHARGES ? DEF_CHOSEN_CHARGES : charge);
 }
 
 int def_record_heat(int partner) {
@@ -600,7 +605,7 @@ int def_record_blast_add(const DefBlastEntry *e) {
     DefBlastEntry *d;
     int j;
 
-    if (e == NULL || blast_count >= DEF_BLAST_QUEST_FORMS || e->partner >= DEF_BLAST_PARTNERS ||
+    if (e == NULL || blast_count >= DEF_BLAST_QUEST_FORMS || e->partner >= DEF_BLAST_PARTNERS || e->taker >= DEF_BLAST_PARTNERS ||
         e->step >= DEF_BLAST_STEPS || def_record_blast_find(e->partner, e->step) >= 0) {
         return -1;
     }
@@ -663,6 +668,8 @@ void def_record3_write(unsigned char *out) {
         put_bits(out, &at, (unsigned int)e->hp, 14);
         put_bits(out, &at, e->best, 3);
         put_bits(out, &at, (unsigned int)e->best_value, 10);
+        /* the taker in the entry's spare bits: 0 is the form's own partner, so the records written before it read so */
+        put_bits(out, &at, e->taker == e->partner ? 0u : (unsigned int)e->taker + 1, 4);
     }
     out[5] = sum(out + 6, DEF_RECORD3_SIZE - 6);
     port_log("blast: the slot's third record written (%d forms)", blast_count);
@@ -690,6 +697,8 @@ void def_record3_read(const unsigned char *in) {
         e->hp = (short)get_bits(in, &at, 14);
         e->best = (unsigned char)get_bits(in, &at, 3);
         e->best_value = (short)get_bits(in, &at, 10);
+        pair = (int)get_bits(in, &at, 4);
+        e->taker = (unsigned char)(pair > 0 && pair <= DEF_BLAST_PARTNERS ? pair - 1 : e->partner);
         if (e->partner < DEF_BLAST_PARTNERS && e->best < 5) {
             blast_count++;
         }

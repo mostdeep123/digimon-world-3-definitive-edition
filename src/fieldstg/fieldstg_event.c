@@ -269,6 +269,7 @@ FieldstgEvent *fieldstg_event_start(s32 id) {
             obj->script_pos = event->script;
 #ifdef PC_PORT
             obj->script_pos = def_story_event_script(id, event->script); /* the story's own cut of it, if any */
+            obj->script_pos = dw3_travel_event_script(obj->script_pos);
 #endif
             obj->start = event->start;
             obj->end = event->end;

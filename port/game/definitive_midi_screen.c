@@ -511,9 +511,9 @@ static void board_input(void) {
     } else if (PAD_PRESSED(15)) {
         preview_toggle();
         board_fill();
-    } else if (PAD_PRESSED(10)) {
+    } else if (PAD_PRESSED(port_button_game_bit(PORT_BUTTON_PAGE_PREV))) {
         move_to(k - MS_ROWS < 0 ? 0 : k - MS_ROWS);
-    } else if (PAD_PRESSED(11)) {
+    } else if (PAD_PRESSED(port_button_game_bit(PORT_BUTTON_PAGE_NEXT))) {
         move_to(k + MS_ROWS >= n ? n - 1 : k + MS_ROWS);
     } else if (PAD_PRESSED(13)) {
         confirm();

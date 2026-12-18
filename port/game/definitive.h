@@ -41,9 +41,14 @@
 #define DEF_RELAY_MP 50         /* MP the Relay technique (Mega Boost, remade) costs */
 #define DEF_LIBRA_MP 1000       /* MP Libra costs (owner, 2026-12-02: the strongest technique, a once-a-fight call, not
                                  * a habit; its description says the cost is high, so no one takes it for a bug) */
-#define DEF_BREAK_SLOW_DELTA 80 /* how far Slow Down (remade) lowers the enemy's resist of the user's best element */
-#define DEF_BREAK_MEGA_DELTA 100 /* how far Mega Break lowers each of the user's two best elements */
-#define DEF_BREAK_TURNS 9       /* the enemy's turns a lowered resist lasts */
+/* Resist Down is tiered like the stat buffs (owner, 2026-12-15: it stacked with no ceiling): each element has a level,
+ * 0..-3, and its own turns. Slow Down (remade) takes the user's best element one level down; Mega Break takes each of its
+ * two at least to -2, one level further when already there. The resist goes down by the level's amount (a resist never
+ * goes under 1: def_apply_resist_mod), and a new hit on an element renews that element's turns only. */
+#define DEF_BREAK_SLOW_DELTA 80  /* level -1: the resist goes down this much */
+#define DEF_BREAK_MEGA_DELTA 100 /* level -2 */
+#define DEF_BREAK_LV3_DELTA 600  /* level -3: in practice the element's resist is gone */
+#define DEF_BREAK_TURNS 9        /* the victim's turns a lowered element lasts */
 #define DEF_FINAL_HP_PCT 150 /* percent of the HP the disc gives each of Galacticmon's three phases */
 #define DEF_BOSS_DEBUFF_PCT 100 /* strength of a stat debuff in a battle whose boss the original made immune to it */
 #define DEF_BUFF_LV1_PCT 20      /* Tier +1 stat buff: +20% of base stat */
@@ -137,6 +142,12 @@ int def_enemy_elem_resist(int mult);
 int def_mod_pct(int level);
 void def_mod_tech_spec(int tech, int kind, int amount, int *out_level, int *out_turns);
 int def_mod_level(int side, int slot, int kind);
+/* The UI's reading of the tiers (the battle HUD's arrows): a stat's buff/debuff level, -3..+3 (side 0 the party, 1 the
+ * enemy; kind 0 Attack, 1 Defense, 2 Speed), and a Resist Down's on an element (0..-3) or on a family (DEF_FAMILIES: the
+ * deeper of its elements). */
+int def_mod_tier(int side, int slot, int kind);
+int def_resist_down_tier(int side, int slot, int element);
+int def_resist_down_family_tier(int side, int slot, int family);
 int def_mod_turns_left(int side, int slot, int kind);
 
 /* Turns (definitive_mask.c, pure): stagger, the chain of extra actions and the free swap. Fed by definitive.c with the
@@ -308,6 +319,10 @@ void def_gauges_decode(const unsigned char in[DEF_GAUGE_SLOTS * 2], short out[DE
  * (definitive_recolor.c's DEF_RECOLOR_DARK). */
 #define DEF_BLAST_STEPS 5
 #define DEF_BLAST_STEP_LEVELS { 1, 10, 25, 35, 40 }
+/* From this level (the fifth form's) a Blast no longer repeats: it takes a dark form whose species the quest's record
+ * does not hold yet, any partner's, so one Digimon can bring all DEF_BLAST_QUEST_FORMS; with the record full (or every
+ * species there) any form but the last Blast's. Owner, 2026-12-15: a repeat cost DEF_BLAST_PLUG_TP for nothing. */
+#define DEF_BLAST_FREE_LEVEL 40
 /* The DV Plug (item 76), the cursed catalyst: one use fills the acting Digimon's gauge and sets the Blast off at once
  * (the game's gauge-full event). The Plug itself costs no TP: the Blast does. Every non-blessed Blast activation takes
  * this many TP (GamestateStats.values[1]; all it has when it has fewer), and R2 needs that much unless it is blessed. */
@@ -701,8 +716,34 @@ const unsigned char *def_recipe_missing_text(void);
 void def_glyph_put(unsigned char *buf, int *p, int size, const unsigned char *s);
 void def_glyph_count(unsigned char *buf, int *p, int size, int n);
 void def_glyph_roman(unsigned char *buf, int *p, int size, int n);
+/* Glyphs in a text (a main glyph is one byte, an extra one two: `01 xx`). */
+int def_glyph_chars(const unsigned char *s);
+/* The slice of `s` a place `max` glyphs wide shows at animation `tick`: all of it when it fits, else it scrolls to the end
+ * and back like an old game's long name (definitive_glyph.c). */
+void def_glyph_marquee(unsigned char *out, int size, const unsigned char *s, int max, int tick);
 /* Rare item `rare`'s Rare Target as the battle names it, "Datamon IV" (definitive_hunt.c). */
 void def_hunt_target_name(unsigned char *buf, int *p, int size, int rare);
+/* The same with the word between: "Datamon Core IV", rare item `rare`'s own name (definitive_hunt.c). */
+void def_hunt_rare_name(unsigned char *buf, int *p, int size, int rare);
+/* Where each rare item the shops and the Black Market ask for is found (definitive_itemloc.c, the Sepikmon's third page):
+ * a tab per town whose forge asks for rare items, in the order the story reaches them, then the Black Market's (the last
+ * tab). A tab lists rare items (indices of def_hunt_targets), the weakest target first, with how many one recipe asks
+ * (def_il_entry_need). def_il_places: the maps of the item's region that have random encounters, ascending, not the
+ * Magasta's or the Gunslinger's (no way back); the count is the true one, `maps` takes the first `cap`. */
+#define DEF_IL_MAX 80
+#define DEF_IL_TABS_MAX 12
+int def_il_shop_town(int shop); /* the map of a shop's town (the table the tabs are made from) */
+int def_il_tab_count(void);
+int def_il_tab_market(int tab);
+int def_il_tab_town(int tab); /* the map of the tab's town, 0 for the Black Market */
+int def_il_entry_count(int tab);
+int def_il_entry_rare(int tab, int i);
+int def_il_entry_need(int tab, int i);
+int def_il_places(int rare, unsigned short *maps, int cap);
+/* A map's title in the game's language, from the Guide's files (definitive_quest_screen.c): `sector` and `name` (glyph
+ * bytes, `size` each). 1 done, 0 while its text files load (call def_map_title_queue first), -1 a map with no title. */
+void def_map_title_queue(void);
+int def_map_title_get(int map, unsigned char *sector, unsigned char *name, int size);
 
 /* The DRI Agents' Gauntlet (definitive_dri.c the rules, definitive_dri_screen.c the screen and the
  * battle; the table is definitive_dri_table.c, hand-maintained). A challenge is one ordinary
@@ -1276,8 +1317,10 @@ void def_finale_savestate(struct PortState *s);
 #define DEF_RECORD3_AT 0x7E00
 #define DEF_RECORD3_VERSION 1
 typedef struct DefBlastEntry {
-    unsigned char partner; /* gamestate_data.digimon index */
+    unsigned char partner; /* the form's: gamestate_data.digimon index whose blast_forms it is */
     unsigned char step;    /* its blast_forms index */
+    unsigned char taker;   /* the partner whose Blast took it (DEF_BLAST_FREE_LEVEL: another's form); the quest's
+                            * buff goes to it */
     short stats[5];        /* the first time: FightstgStats.stats (0..999) */
     short hp;              /* and its max HP */
     unsigned char best;    /* its strongest stat (an index of stats) */
@@ -1294,6 +1337,7 @@ unsigned char *def_record3_buffer(void);
 /* The Chosen Evolution: the partner's Mega (records_digimon rows), Kumamon's Beelzemon. */
 #define DEF_CHOSEN_MEGAS { 33, 51, 34, 36, 37, 38, 39, 40 } /* GuardiAngemon, Beelzemon, Cannondramon, WarGreymon,
                                                              * Imperialdramon, Gallantmon, Sakuyamon, Seraphimon */
+#define DEF_CHOSEN_CHARGES 5 /* the Chosen Evolution's battery: Gennai or an inn's rest fills it, each Chosen takes one */
 #define DEF_CHOSEN_LEVEL 45  /* the level it takes */
 #define DEF_CHOSEN_BUFF_PCT 10 /* the quest's buff: per form purified, this share of its best stat, for good */
 /* The purification (definitive_purify.c): Gennai's quest and simulator. */

@@ -296,4 +296,66 @@ void sprite_frame_bounds_x(s32 *bank, s32 id, s32 *min_x, s32 *max_x) {
     *min_x = lo;
     *max_x = hi;
 }
+
+s32 sprite_frame_bounds(s32 *bank, s32 id, s32 *min_x, s32 *max_x, s32 *min_y, s32 *max_y) {
+    SpriteCell *cells;
+    u8 *ids;
+    s16 *frame;
+    s32 limit;
+    s32 count;
+    s32 i;
+    s32 lo_x = 0x7FFF;
+    s32 hi_x = -0x7FFF;
+    s32 lo_y = 0x7FFF;
+    s32 hi_y = -0x7FFF;
+
+    if (bank == NULL) {
+        return 0;
+    }
+    limit = bank[0] < bank[1] ? bank[0] : bank[1];
+    if (limit <= 8) {
+        return 0;
+    }
+    limit = (limit - 8) / 4;
+    cells = (SpriteCell *)((u8 *)bank + bank[0]);
+    ids = (u8 *)bank + bank[1];
+    for (i = 0; i < limit; i++) {
+        if (ids[i] == id) {
+            break;
+        }
+    }
+    if (i >= limit) {
+        return 0;
+    }
+    frame = (s16 *)((u8 *)bank + bank[i + 2]);
+    count = *frame;
+    if (count <= 0) {
+        return 0;
+    }
+    frame += 3;
+    for (i = 0; i < count; i++, frame += 3) {
+        s32 x0 = frame[1];
+        s32 y0 = frame[2];
+        s32 x1 = x0 + cells[frame[0]].w;
+        s32 y1 = y0 + cells[frame[0]].h;
+
+        if (x0 < lo_x) {
+            lo_x = x0;
+        }
+        if (x1 > hi_x) {
+            hi_x = x1;
+        }
+        if (y0 < lo_y) {
+            lo_y = y0;
+        }
+        if (y1 > hi_y) {
+            hi_y = y1;
+        }
+    }
+    *min_x = lo_x;
+    *max_x = hi_x;
+    *min_y = lo_y;
+    *max_y = hi_y;
+    return 1;
+}
 #endif

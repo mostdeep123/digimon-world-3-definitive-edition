@@ -185,6 +185,7 @@ int main(void) {
             memset(&e, 0, sizeof(e));
             e.partner = (unsigned char)(i % 8);
             e.step = (unsigned char)(i / 8);
+            e.taker = (unsigned char)(i == 3 ? 6 : i % 8); /* one form another partner's Blast took */
             e.stats[0] = (short)(999 - i);
             e.stats[3] = (short)(100 + i);
             e.hp = (short)(9999 - i);
@@ -211,7 +212,8 @@ int main(void) {
         ok = def_record_blast_count() == DEF_BLAST_QUEST_FORMS;
         for (i = 0; ok && i < DEF_BLAST_QUEST_FORMS; i++) {
             g = def_record_blast_entry(i);
-            ok = g->partner == i % 8 && g->step == i / 8 && g->stats[0] == 999 - i && g->stats[3] == 100 + i &&
+            ok = g->partner == i % 8 && g->step == i / 8 && g->taker == (i == 3 ? 6 : i % 8) &&
+                 g->stats[0] == 999 - i && g->stats[3] == 100 + i &&
                  g->hp == 9999 - i && g->best == 0 && g->best_value == (i == 4 ? 998 : 999 - i);
         }
         check("blast: the third record keeps every form, its stats and its best", ok);

@@ -166,6 +166,11 @@ extern s32 port_preset_language;
 void port_party_xp_knocked_out(s32 slot, s32 knocked_out);
 s32 port_party_xp_share(s32 slot, s32 took_part, s32 exp);
 
+/* field_controls (port/game/game_mods.c, docs/LAUNCHER.md "Field controls"): whether the player's button for a field
+ * action is held, given the pad's held bits (pad_state.get_held). PORT_FIELD_DASH: Wind Dash's run (the confirm bit
+ * unless the launcher chose another); PORT_FIELD_CANDY: the CANDY row's button (nothing reads it yet). */
+enum { PORT_FIELD_DASH, PORT_FIELD_CANDY, PORT_FIELD_BUTTONS };
+int port_field_button_held(int which, u32 held);
 /* port_mod_battle_menu: battle_menu is on ("Battle menu"): FIGHTSTG's main command menu (fightstg_command_menu_create)
  * becomes a menu with one pad button per action, drawn where the list was (docs/LAUNCHER.md "Battle menu"). The
  * buttons are chosen by the place on the player's pad, so the menu follows pad.map (dw3_pad_permute, below): the bit an
@@ -226,6 +231,10 @@ int dw3_travel_frame(void);
 /* A node of the network (`map`'s spot, in pixels and the direction the game faces the player there); 0 when the map has
  * none. */
 int dw3_travel_node(s32 map, s32 *x, s32 *y, s32 *dir);
+void dw3_travel_guardromon_talk(void *actor);
+void dw3_travel_guardromon_talk_tick(void *actor);
+int dw3_travel_guardromon_animating(void *actor);
+short *dw3_travel_event_script(short *script);
 /* The Velvet Room (port/game/definitive_velvet.c): the Asuka City bar (map 0x20F) as a
  * room of its own, reached through a blue door that stands in each inn of the Guardromon network, a few steps from its
  * Guardromon. dw3_velvet_frame takes the door the player steps onto (FIELDSTG's idle step, after dw3_travel_frame; it owns
@@ -328,6 +337,9 @@ void def_evohint_open(s32 layer, s32 slot);
 int def_evohint_frame(void);
 void def_evohint_tick(void);
 s32 def_evohint_slot(void);
+struct StgdglabMain;
+struct StgdglabMenu;
+struct StgdglabMenu *def_lab_create(struct StgdglabMain *main);
 /* A level's TP for a partner (the band's gain, capped; the loss is noted), whether the last level-up
  * lost TP (read once, by the report's message), and that message ("Level N! TP full: train!"). */
 s16 def_level_tp(s32 digimon, s16 tp, s16 level);
@@ -371,6 +383,10 @@ int def_story_npc_after_dialog(s32 actor_id, s32 *msg_out);
 void def_story_npc_indicator_draw(s32 actor_id, void *layer, s32 x, s32 y);
 void def_blast_started(s32 id);      /* the Digimon `id` took its Blast form (wfightmn_blast) */
 int def_blast_dark(void);            /* the acting party member's model is to be painted dark (a Blast form) */
+/* The command button's bar, whatever the button is now (the Blast's gauge, or the Chosen Evolution's battery): its fill
+ * 0..1000 for partner `id`, the blocks it is cut into (1: one bar, DEF_CHOSEN_CHARGES: one block per charge), and in
+ * *enough whether the fill alone lets the command go off (a full gauge, or one charge or more). */
+int def_command_bar(s32 id, s32 *segments, s32 *enough);
 int def_blast_chosen_mode(void);     /* the quest is done: the Blast button is the Chosen Evolution */
 void def_blast_price(void);          /* the battle is over and its HP and MP went back to the records: the price */
 #define DEF_BLAST_COMMAND_ID 7 /* the battle menu's Blast: its result and FightstgCommand.command (the game's: 0..6) */
@@ -424,7 +440,6 @@ typedef struct DefInspectInfo {
 void def_inspect_info(DefInspectInfo *out);
 const unsigned char *def_inspect_legend(int kind);
 int def_resist_down_mask(int side, int slot);
-int def_resist_down_families(int side, int slot); /* the same, a pair of elements as its family's one bit */
 const unsigned char *def_message(int i);
 int def_swap_free(void);       /* a swap would be free now: the HUD's Tag button shows it */
 int def_target_staggered(void); /* the current target is open */

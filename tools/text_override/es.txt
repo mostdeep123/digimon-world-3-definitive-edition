@@ -138,7 +138,7 @@ $MsgBreak: ¡Resistencia reducida!
 $MsgPlugLastStand: ¡Revive con DV Plug! ¡Blast sube!
 $Bestiary: Bestiario
 $BestiaryMenu: BESTIARIO
-$BestiaryHint: L1/R1: Página
+$BestiaryHint: {TAB_PREV}/{TAB_NEXT}: Página
 $Slash: /
 SKLINF 53: Magia de fuego.
 SKLINF 54: Ataque físico. Prob. crítico.
@@ -189,7 +189,7 @@ SKLINF 98: Magia de máquina.
 SKLINF 99: Magia oscura. Prob. KO.
 SKLINF 100: Prob. de revivir aliados (Sab).
 SKLINF 101: Ataque mágico. Prob. parálisis.
-SKLINF 102: Ataque mágico.
+SKLINF 102: Ataque físico.
 SKLINF 103: Magia oscura. 3 golpes.
 SKLINF 104: Magia oscura.
 SKLINF 105: Magia de fuego.
@@ -301,7 +301,7 @@ $TrainPityDigits: 0123456789
 $TrainPityReady: ¡Próximo 100%!
 $EvoOpen: □ Próximas formas
 $EvoTitle: Siguientes
-$EvoKeys: ↑↓ Forma   L1/R1 Compañero   △ Volver
+$EvoKeys: ↑↓ Forma   {TAB_PREV}/{TAB_NEXT} Compañero   △ Volver
 $EvoLv: NV
 $EvoLevel: Nivel
 $EvoReady: Listo
@@ -404,9 +404,9 @@ $BMTierLow: Núcleo muy débil para este nivel.
 $BMNoBits: Bits insuficientes.
 $BMBagFull: No puedes llevar más de eso.
 $BMOwned: Ya tienes la Marca.
-$BMKeysTrade: ↑↓ Elegir   L1/R1 Pestaña<1>× Cambiar   △ Volver
+$BMKeysTrade: ↑↓ Elegir   {TAB_PREV}/{TAB_NEXT} Pestaña<1>× Cambiar   △ Volver
 $BMKeysPick: ↑↓ Material<1>× Cambia uno   △ Volver
-$BMKeysReplica: ↑↓ Elegir   L1/R1 Pestaña<1>× Comprar   △ Volver
+$BMKeysReplica: ↑↓ Elegir   {TAB_PREV}/{TAB_NEXT} Pestaña<1>× Comprar   △ Volver
 $BMKeysArmed: × Comprar<1>△ Volver
 ITMNAM 167: Lanza Brisa
 ITMINF 167: Ligera, veloz. Impulso+, Poder-.
@@ -595,8 +595,8 @@ $GuideTabAuctions: Subastas
 $GuideMain: Misión principal
 $GuideGoTo: "Ir a: "
 $GuideSep: " - "
-$GuideKeysQuest: L1/R1: Subastas<1>△ botón: Volver
-$GuideKeysAuctions: L1/R1: Misión<1>△ botón: Volver
+$GuideKeysQuest: {TAB_PREV}/{TAB_NEXT}: Subastas<1>△ botón: Volver
+$GuideKeysAuctions: {TAB_PREV}/{TAB_NEXT}: Misión<1>△ botón: Volver
 $GuideKeysTravel: × botón: Viajar a El Dorado<1>△ botón: Volver
 $GuideKeysTravel2: × botón: Confirmar viaje<1>△ botón: Volver
 $GuideBit: " BIT"
@@ -846,10 +846,10 @@ $SupFled: "   Huyó "
 $SupHeld: "Cristales: "
 $SupPrice: "   Vale "
 $SupBits: " Bits"
-$SupKeysStart: × botón: Cazar   □ botón: Vender cristal<1>△ botón: Salir   R1: Aspectos
-$SupKeysCancel: × botón: Cancelar caza<1>△ botón: Salir   R1: Aspectos
+$SupKeysStart: × botón: Cazar   □ botón: Vender cristal<1>△ botón: Salir   {TAB_NEXT}: Aspectos
+$SupKeysCancel: × botón: Cancelar caza<1>△ botón: Salir   {TAB_NEXT}: Aspectos
 $SupKeysConfirm: × botón: Cancelar (se cura)<1>△ botón: Volver
-$SupKeysLocked: □ botón: Vender cristal<1>△ botón: Salir   R1: Aspectos
+$SupKeysLocked: □ botón: Vender cristal<1>△ botón: Salir   {TAB_NEXT}: Aspectos
 $SupBusy: Termina o cancela tu caza primero.
 $SupStarted: ¡La caza empieza! ¡Sigue la brújula!
 $SupTutGiven: ¡Tu primera caza empieza! ¡Sigue la brújula!
@@ -870,7 +870,15 @@ $SupSkinOwn: Tuyo, de una caza ganada.
 $SupSkinOriginal: Tus colores originales.
 $SupSkinSet: Listo. Camina para verlo.
 $SupSkinLocked: Gana antes su caza.
-$SupKeysSkins: × botón: Ponerlo<1>△ botón: Salir   L1: Cazas
+$SupKeysSkins: × botón: Ponerlo   △ botón: Salir<1>{TAB_PREV}: Cazas   {TAB_NEXT}: Tiendas
+# The Sepikmon's third page: where each rare item the shops and the Black Market ask for is found (definitive_superhunt_screen.c).
+$IlTitle: Dónde hallarlo
+$IlWhere: Se encuentra en
+$IlHeld: "Tienes "
+$IlNeeds: "Pide "
+$IlMore: " más"
+$IlNoPlace: Ningún lugar salvaje
+$IlKeys: {TAB_PREV}/{TAB_NEXT}: Cambiar pestaña<1>△ botón: Salir
 TALK05 79: <7>????<7>Alguien me halló en<1>un montón de juguetes<1>viejos y me puso aquí.<2,2><3>...Mejor que la caja.<2,2><3>Desde 1.000 Bits<1>muevo 100 puntos<1>de un valor a otro.<2,2><3>El precio sube cada<1>vez, hasta 100.000.<2,2>
 TALK05 8: <7>Oikawa<7>No preguntes cómo lo<1>conseguí...<2,2><3>En el Mundo Digital,<1>hasta datos desechados<1>valen algo...<2,2><3>...para quien sepa<1>usarlos.<2,2>
 TALK05 9: <7>Oikawa<7>¿Tú también buscas<1>un poder que no<1>debería existir?<2,2><3>Pues mira rápido.<1>No me gusta llamar<1>la atención.<2,2>
@@ -963,7 +971,7 @@ ITMINF 359: Sube Afinidad de Oscuridad (+200).
 # The pig's stat swap (port/game/definitive_respec_screen.c): after his line (TALK05 79) his board moves 100 raw
 # points of one stat of a partner to another of the same partner, for a price that climbs from 1,000 to 100,000 Bits.
 $RsTitle: Cambio de valores
-$RsKeysFrom: × botón: Quitar 100 de aquí   △ botón: Salir<1>L1/R1: Digimon
+$RsKeysFrom: × botón: Quitar 100 de aquí   △ botón: Salir<1>{TAB_PREV}/{TAB_NEXT}: Digimon
 $RsKeysTo: × botón: Dar 100 a este<1>△ botón: Volver
 $RsKeysPay: × botón: Pagar<1>△ botón: Volver
 $RsPrice: "Precio "
@@ -1028,7 +1036,7 @@ $GymT6: Enemigos especiales
 $GymT6P0: En INFO, un ! antes del nombre<1>dice que el enemigo tiene su regla,<1>con un icono y su explicación:<1>- Escudo: recibe poco daño hasta<1>  que aciertes su debilidad.<1>- Escudo rojo: solo la debilidad<1>  pasa entera, siempre.
 $GymT6P1: - SHIFT!: su debilidad cambia.<1>  Mira INFO de nuevo.<1>En INFO, una fila muestra quién<1>actúa: el rombo rojo es el enemigo,<1>el disco azul eres tú. Dos rombos<1>antes del disco: actúa dos veces.<1>Consejo: cura o defiende antes.
 $GymT7: Buffs y debuffs
-$GymT7P0: Un BUFF sube un atributo (ataque,<1>defensa, velocidad); un DEBUFF lo<1>baja. Una flecha arriba o abajo<1>junto al Digimon muestra cada uno.<1>Iguales no se suman: vale el más<1>fuerte. Resist Down (una técnica)<1>abre una debilidad nueva.<1>Consejo: los jefes reciben todo.
+$GymT7P0: Un BUFF sube un atributo (ataque,<1>defensa, velocidad); un DEBUFF lo<1>baja. Flechas junto al Digimon lo<1>muestran: de una a tres, su nivel.<1>Iguales no se suman: vale el más<1>fuerte. Resist Down abre una<1>debilidad, un nivel más por uso.<1>Consejo: los jefes reciben todo.
 $GymT8: Forjado en llamas
 $GymT8P0: Ante enemigos más fuertes, sus<1>golpes elementales (☆ ★ ● ◆ ■ ▲ ▼)<1>pegan mucho más duro si tus stats<1>principales aún son bajos allí.
 $GymT8P1: Tu afinidad con ☆ Fuego templa<1>ese golpe: cuanto más ☆ Fuego<1>entrenas, menos daño extra hace<1>CUALQUIER elemento enemigo, hasta<1>anularlo por completo.<1>Consejo: entrena ☆ Fuego si la<1>magia enemiga pega demasiado.

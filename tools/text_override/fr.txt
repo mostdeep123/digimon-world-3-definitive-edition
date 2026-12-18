@@ -138,7 +138,7 @@ $MsgBreak: Résistance réduite !
 $MsgPlugLastStand: Ranimé par DV Plug ! Blast monte !
 $Bestiary: Bestiaire
 $BestiaryMenu: BESTIAIRE
-$BestiaryHint: L1/R1: Page
+$BestiaryHint: {TAB_PREV}/{TAB_NEXT}: Page
 $Slash: /
 SKLINF 53: Magie Feu.
 SKLINF 54: Attaque. Chance de critique.
@@ -189,7 +189,7 @@ SKLINF 98: Magie Machine.
 SKLINF 99: Magie Ténèbres. Chance de KO.
 SKLINF 100: Chance de ranimer alliés (Sag).
 SKLINF 101: Magie. Chance de paralysie.
-SKLINF 102: Attaque magique.
+SKLINF 102: Attaque physique.
 SKLINF 103: Magie Ténèbres. 3 coups.
 SKLINF 104: Magie Ténèbres.
 SKLINF 105: Magie Feu.
@@ -301,7 +301,7 @@ $TrainPityDigits: 0123456789
 $TrainPityReady: Suivant 100% !
 $EvoOpen: □ Évolutions
 $EvoTitle: Évolutions
-$EvoKeys: ↑↓ Forme   L1/R1 Partenaire   △ Retour
+$EvoKeys: ↑↓ Forme   {TAB_PREV}/{TAB_NEXT} Partenaire   △ Retour
 $EvoLv: Nv
 $EvoLevel: Niveau
 $EvoReady: Prêt
@@ -404,9 +404,9 @@ $BMTierLow: Noyau trop faible pour ce rang.
 $BMNoBits: Bits insuffisants.
 $BMBagFull: Vous ne pouvez plus en porter.
 $BMOwned: Vous possédez déjà la Marque.
-$BMKeysTrade: ↑↓ Choisir   L1/R1 Onglet<1>× Échanger   △ Retour
+$BMKeysTrade: ↑↓ Choisir   {TAB_PREV}/{TAB_NEXT} Onglet<1>× Échanger   △ Retour
 $BMKeysPick: ↑↓ Matériau<1>× Échanger   △ Retour
-$BMKeysReplica: ↑↓ Choisir   L1/R1 Onglet<1>× Acheter   △ Retour
+$BMKeysReplica: ↑↓ Choisir   {TAB_PREV}/{TAB_NEXT} Onglet<1>× Acheter   △ Retour
 $BMKeysArmed: × Acheter<1>△ Retour
 ITMNAM 167: Lance Brise
 ITMINF 167: Rapide. Boost, moins de puissance.
@@ -595,8 +595,8 @@ $GuideTabAuctions: Enchères
 $GuideMain: Histoire
 $GuideGoTo: "Aller à : "
 $GuideSep: " - "
-$GuideKeysQuest: L1/R1: Enchères<1>△ Retour
-$GuideKeysAuctions: L1/R1: Quête<1>△ Retour
+$GuideKeysQuest: {TAB_PREV}/{TAB_NEXT}: Enchères<1>△ Retour
+$GuideKeysAuctions: {TAB_PREV}/{TAB_NEXT}: Quête<1>△ Retour
 $GuideKeysTravel: × Aller à El Dorado<1>△ Retour
 $GuideKeysTravel2: × Confirmer le trajet<1>△ Retour
 $GuideBit: " BIT"
@@ -846,10 +846,10 @@ $SupFled: "   Fui "
 $SupHeld: "Cristaux possédés "
 $SupPrice: "   Vendu "
 $SupBits: " Bits"
-$SupKeysStart: × Chasser   □ Vendre un cristal<1>△ Partir   R1: Tenues
-$SupKeysCancel: × Annuler la chasse<1>△ Partir   R1: Tenues
+$SupKeysStart: × Chasser   □ Vendre un cristal<1>△ Partir   {TAB_NEXT}: Tenues
+$SupKeysCancel: × Annuler la chasse<1>△ Partir   {TAB_NEXT}: Tenues
 $SupKeysConfirm: × Annuler (soigne)<1>△ Retour
-$SupKeysLocked: □ Vendre un cristal<1>△ Partir   R1: Tenues
+$SupKeysLocked: □ Vendre un cristal<1>△ Partir   {TAB_NEXT}: Tenues
 $SupBusy: Terminez ou annulez d'abord votre chasse.
 $SupStarted: La chasse commence. Suivez la boussole !
 $SupTutGiven: Votre première chasse commence. Suivez la boussole !
@@ -870,7 +870,15 @@ $SupSkinOwn: À vous, d'une chasse gagnée.
 $SupSkinOriginal: Vos propres couleurs.
 $SupSkinSet: Fait. Marchez pour la voir.
 $SupSkinLocked: Gagnez sa chasse.
-$SupKeysSkins: × Porter   △ Partir   L1: Chasses
+$SupKeysSkins: × Porter   △ Partir<1>{TAB_PREV}: Chasses   {TAB_NEXT}: Boutiques
+# The Sepikmon's third page: where each rare item the shops and the Black Market ask for is found (definitive_superhunt_screen.c).
+$IlTitle: Où le trouver
+$IlWhere: Trouvé dans
+$IlHeld: "Avez "
+$IlNeeds: "Demande "
+$IlMore: " de plus"
+$IlNoPlace: Aucun lieu sauvage
+$IlKeys: {TAB_PREV}/{TAB_NEXT}: Changer d’onglet<1>△ Partir
 TALK05 79: <7>????<7>On m'a trouvé dans un<1>tas de jouets inutiles<1>et l'on m'a mis ici.<2,2><3>...Mieux que la boîte.<2,2><3>Dès 1 000 Bits, je<1>déplace 100 points<1>d'une stat à l'autre.<2,2><3>Le prix monte à chaque<1>fois, jusqu'à 100 000.<2,2>
 TALK05 8: <7>Oikawa<7>Ne demandez pas<1>comment je l'ai eu...<2,2><3>Dans le Monde Digital,<1>même les rebuts<1>ont une valeur...<2,2><3>...pour qui sait<1>s'en servir.<2,2>
 TALK05 9: <7>Oikawa<7>Vous aussi cherchez un<1>pouvoir qui ne devrait<1>pas exister ?<2,2><3>Alors faites vite.<1>Je n'aime pas attirer<1>l'attention.<2,2>
@@ -963,7 +971,7 @@ ITMINF 359: Monte Affinité Ténèbres (+200).
 # The pig's stat swap (port/game/definitive_respec_screen.c): after his line (TALK05 79) his board moves 100 raw
 # points of one stat of a partner to another of the same partner, for a price that climbs from 1,000 to 100,000 Bits.
 $RsTitle: Échange de stats
-$RsKeysFrom: × Prendre 100 ici   △ Partir<1>L1/R1: Digimon
+$RsKeysFrom: × Prendre 100 ici   △ Partir<1>{TAB_PREV}/{TAB_NEXT}: Digimon
 $RsKeysTo: × Donner 100 ici<1>△ Retour
 $RsKeysPay: × Payer<1>△ Retour
 $RsPrice: "Prix "
@@ -1028,7 +1036,7 @@ $GymT6: Ennemis spéciaux
 $GymT6P0: Dans INFO, un ! avant le nom dit<1>que l'ennemi a sa propre règle,<1>avec une image et son sens :<1>- Bouclier : peu de dégâts tant que<1>  tu n'as pas touché sa faiblesse.<1>- Bouclier rouge : seule la<1>  faiblesse passe entière, toujours.
 $GymT6P1: - SHIFT! : sa faiblesse change.<1>  Regarde INFO à nouveau.<1>Dans INFO, une file dit qui joue :<1>le losange rouge est l'ennemi, le<1>disque bleu c'est toi. Deux losanges<1>avant le disque : il joue deux fois.<1>Astuce : soigne ou défends avant.
 $GymT7: Buffs et debuffs
-$GymT7P0: Un BUFF monte une stat (attaque,<1>défense, vitesse) ; un DEBUFF la<1>baisse. Une flèche vers le haut ou<1>le bas à côté du Digimon montre<1>chacun. Le même type ne s'ajoute<1>pas : le plus fort gagne. Resist<1>Down (une technique) ouvre une<1>nouvelle faiblesse.<1>Astuce : les boss subissent tout.
+$GymT7P0: Un BUFF monte une stat (attaque,<1>défense, vitesse) ; un DEBUFF la<1>baisse. De une à trois flèches à<1>côté du Digimon en montrent le<1>niveau. Le même type ne s'ajoute<1>pas : le plus fort gagne. Resist<1>Down ouvre une faiblesse, un niveau<1>de plus à chaque usage.<1>Astuce : les boss subissent tout.
 $GymT8: Forgé par les flammes
 $GymT8P0: Face aux ennemis plus forts, leurs<1>coups élémentaires (☆ ★ ● ◆ ■ ▲ ▼)<1>frappent bien plus dur si vos stats<1>principales restent faibles là-bas.
 $GymT8P1: Votre affinité ☆ Feu tempère ce<1>coup : plus vous entraînez ☆ Feu,<1>moins TOUT élément ennemi ajoute<1>de dégâts, jusqu'à les annuler.<1>Astuce : entraînez ☆ Feu si la<1>magie ennemie frappe trop fort.

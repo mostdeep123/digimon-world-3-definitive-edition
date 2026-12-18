@@ -363,7 +363,12 @@ void stgtrain_main_create_windows(StgtrainMain *obj, StgtrainMainData *data) {
         data->resists[i] = message_create_window(obj->layer, 1, 0x5D, 0x4F + i * 14);
     }
     data->tp[0] = message_create_window(obj->layer, 1, 0x10, 0xBB);
+#ifdef PC_PORT
+    /* the TP reaches 999 in the Definitive Edition: a third digit, right-aligned at the number's x, would run into the label */
+    data->tp[1] = message_create_window(obj->layer, 1, def_on() ? 0x38 : 0x2C, 0xBB);
+#else
     data->tp[1] = message_create_window(obj->layer, 1, 0x2C, 0xBB);
+#endif
     data->back_hint = message_create_window(obj->layer, 1, 0xA1, 0x17);
     data->question = message_create_window(obj->layer, 1, 0xAE, 0x49);
 #ifdef PC_PORT

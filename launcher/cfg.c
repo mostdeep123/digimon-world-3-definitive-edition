@@ -97,6 +97,63 @@ int hud_cycle(int code, int dir) {
     return hud_places[((i < NHUD ? i : 0) + dir + NHUD) % NHUD].code;
 }
 
+/* hud_cycle for an action other than the Blast: R2 is the Blast's, so it is skipped. */
+int hud_cycle_free(const Cfg *c, int action, int dir) {
+    (void)c;
+    int code = c->hud[action];
+    for (int n = 0; n < NHUD; n++) {
+        code = hud_cycle(code, dir);
+        if (code != K_R2 || action == H_BLAST) return code;
+    }
+    return c->hud[action];
+}
+
+int cfg_lock_blast(Cfg *c) {
+    static const int free_order[] = {K_L2, K_L1, K_R1, K_WEST, K_NORTH, K_EAST, K_SOUTH};
+    int moved = c->hud[H_BLAST] != K_R2;
+    c->hud[H_BLAST] = K_R2;
+    for (int a = 0; a < H_BLAST; a++) {
+        if (c->hud[a] != K_R2) continue;
+        moved = 1;
+        for (unsigned i = 0; i < sizeof(free_order) / sizeof(free_order[0]); i++) {
+            int taken = 0;
+            for (int b = 0; b < H_COUNT; b++) taken |= b != a && c->hud[b] == free_order[i];
+            if (!taken) { c->hud[a] = free_order[i]; break; }
+        }
+    }
+    return moved;
+}
+
+/* The field buttons (FB_*): settings.json's field_controls values, and the place each one is. */
+static const char *const fb_names[FB_COUNT] = {"none", "confirm", "south", "west", "north", "east", "l1", "r1", "l2", "r2"};
+static const int fb_places[FB_COUNT] = {0, 0, K_SOUTH, K_WEST, K_NORTH, K_EAST, K_L1, K_R1, K_L2, K_R2};
+
+static int fb_by_name(const char *n, int fallback) {
+    for (int i = 0; i < FB_COUNT; i++) {
+        if (strcmp(fb_names[i], n) == 0) {
+            return i;
+        }
+    }
+    return fallback;
+}
+
+int cfg_fb_code(const Cfg *c, int fb) {
+    if (fb == FB_CONFIRM) return c->pad[A_CROSS].code;
+    return fb > FB_CONFIRM && fb < FB_COUNT ? fb_places[fb] : 0;
+}
+
+int cfg_fmt_fb(const Cfg *c, int fb, char *out, size_t n) {
+    (void)c;
+    if (fb == FB_CONFIRM) snprintf(out, n, "CONFIRM");
+    else if (fb > FB_CONFIRM && fb < FB_COUNT) snprintf(out, n, "%s", place_display(fb_places[fb]));
+    else snprintf(out, n, "OFF");
+    return fb != FB_NONE;
+}
+
+int cfg_fb_cycle(int fb, int dir) {
+    return (fb + (dir < 0 ? -1 : 1) + FB_COUNT) % FB_COUNT;
+}
+
 static const char *action_name[A_COUNT] = {"cross", "square", "circle", "triangle", "l1", "r1", "start", "select"};
 
 char layout_letter(int layout, int code) {
@@ -155,6 +212,8 @@ void cfg_defaults(Cfg *c) {
     c->ff_btns[1] = K_R1;
     c->bmem = 1;
     c->bbuf = 1;
+    c->dash = FB_CONFIRM; /* the button the game always ran on */
+    c->candy = FB_NONE;
     c->led = (!is_pc && !is_android);
     c->fullscreen = (is_pc && !is_android) ? 0 : 1;
     c->widescreen = (is_pc || is_android) ? 1 : 0;
@@ -544,6 +603,8 @@ void cfg_load(Cfg *c) {
         else if (!strcmp(line, "hit")) c->hit = n != 0;
         else if (!strcmp(line, "btext")) c->btext = n == 2 ? 2 : 1;
         else if (!strcmp(line, "bmem")) c->bmem = n != 0;
+        else if (!strcmp(line, "dash")) c->dash = fb_by_name(v, FB_CONFIRM);
+        else if (!strcmp(line, "candy")) c->candy = fb_by_name(v, FB_NONE);
         else if (!strcmp(line, "bbuf")) c->bbuf = n < 0 ? 0 : n > 2 ? 2 : n;
         else if (!strcmp(line, "logs")) c->logs = n < 0 ? 0 : n > 2 ? 2 : n;
         else if (!strcmp(line, "widescreen")) c->widescreen = n != 0;
@@ -575,6 +636,7 @@ void cfg_load(Cfg *c) {
         else if (!strcmp(line, "disc") && !disc_path[0] && v[0] && access(v, F_OK) == 0) {
             snprintf(disc_path, sizeof(disc_path), "%s", v);
         }
+        else if (!strcmp(line, "bm_lock_notice")) c->lock_notice = atoi(v) != 0;
         else if (!strncmp(line, "bm_", 3)) {
             static const char *const keys[H_COUNT] = {"bm_fight", "bm_tech", "bm_digivolve", "bm_tag", "bm_item", "bm_run", "bm_inspect", "bm_blast"};
             for (int i = 0; i < H_COUNT; i++)
@@ -646,6 +708,7 @@ void cfg_load(Cfg *c) {
         }
         free(j);
     }
+    if (cfg_lock_blast(c)) c->lock_notice = 1; /* a Blast moved off R2 comes back; the screen says so once */
 }
 
 static int write_settings(const Cfg *c) {
@@ -735,6 +798,7 @@ static int write_settings(const Cfg *c) {
         "    \"widescreen\": { \"enabled\": %s },\n"
         "    \"battle_menu\": { \"enabled\": true, \"fight\": \"%s\", \"tech\": \"%s\", \"digivolve\": \"%s\", \"tag\": \"%s\", "
         "\"item\": \"%s\", \"run\": \"%s\", \"inspect\": \"%s\", \"blast\": \"%s\", \"remember_cursor\": %s, \"buffer_input\": \"%s\" },\n"
+        "    \"field_controls\": { \"enabled\": true, \"dash\": \"%s\", \"candy\": \"%s\" },\n"
         "    \"led_bar\": { \"enabled\": %s }\n  },\n  \"input\": { \"gamepad\": %s%s }\n}\n",
         disc_esc, vscale, vfull ? "true" : "false", vfill ? "true" : "false",
         (is_pc || is_android) && c->fmv_autocrop ? " \"fmv_autocrop\": true," : "",
@@ -749,7 +813,7 @@ static int write_settings(const Cfg *c) {
         lang_names[c->lang < 0 || c->lang > 6 ? 0 : c->lang], vw ? "true" : "false",
         hud_name(c->hud[H_FIGHT]), hud_name(c->hud[H_TECH]), hud_name(c->hud[H_DV]),
         hud_name(c->hud[H_TAG]), hud_name(c->hud[H_ITEM]), hud_name(c->hud[H_RUN]), hud_name(c->hud[H_INSPECT]), hud_name(c->hud[H_BLAST]),
-        c->bmem ? "true" : "false", bbuf_names[c->bbuf], (!is_pc && !is_android && c->led) ? "true" : "false", pads, kbd);
+        c->bmem ? "true" : "false", bbuf_names[c->bbuf], fb_names[c->dash], fb_names[c->candy], (!is_pc && !is_android && c->led) ? "true" : "false", pads, kbd);
     return write_atomic(path, text);
 }
 
@@ -807,10 +871,14 @@ int cfg_save(const Cfg *c) {
         snprintf(line, sizeof(line), "%s=%s\n", keys[i], hud_name(c->hud[i]));
         strcat(text, line);
     }
+    snprintf(line, sizeof(line), "bm_lock_notice=%d\n", c->lock_notice);
+    strcat(text, line);
     snprintf(line, sizeof(line), "logs=%d\nlang=%d\nlang_on=1\nbackup_max=%d\nsync_enabled=%d\nsync_interval=%d\nupdate_check=%d\n",
              c->logs, c->lang, c->backup_max, c->sync_enabled, c->sync_interval_min, c->update_check);
     strcat(text, line);
     snprintf(line, sizeof(line), "hide_cursor=%d\nkb_hints=%d\nnotice_ver=%s\n", c->hide_cursor, c->kb_hints, c->notice_ver);
+    strcat(text, line);
+    snprintf(line, sizeof(line), "dash=%s\ncandy=%s\n", fb_names[c->dash], fb_names[c->candy]);
     strcat(text, line);
     for (int i = 0; i < KB_COUNT; i++) {
         snprintf(line, sizeof(line), "key_%s=%s\n", kb_button[i], c->keys[i]);

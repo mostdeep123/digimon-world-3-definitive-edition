@@ -269,6 +269,8 @@ static void eh_fill(void) {
             eh.count[i]->set_palette(eh.count[i], EH_PAL_DIM);
         }
         eh.count[i]->set_text(eh.count[i], eh.count_buf[i], -1);
+        eh.count[i]->measure(eh.count[i], 1); /* placed by its right end, whatever its width ("1/2", "10/12") */
+        eh.count[i]->set_pos(eh.count[i], EH_LIST_X + EH_LIST_W - 8, EH_ROW_Y + i * EH_LINE + 3);
     }
 
     if (eh.n == 0) {
@@ -313,6 +315,8 @@ static void eh_fill(void) {
             p = eh_cat(p, def_str_Slash);
             eh_num(p, q->need);
             eh.val[i]->set_text(eh.val[i], eh.val_buf[i], -1);
+            eh.val[i]->measure(eh.val[i], 1); /* "191/280" is wider than "1/2": keep its right end inside the panel */
+            eh.val[i]->set_pos(eh.val[i], EH_INFO_X + EH_INFO_W - 8, EH_ROW_Y + EH_LINE + 2 + i * 30 + 15);
             eh.val[i]->set_palette(eh.val[i], q->have >= q->need ? EH_PAL_MET : EH_PAL_DIM);
         }
         if (e->met == e->count) {
@@ -393,11 +397,13 @@ static void eh_draw(void) {
 }
 
 static void eh_open_windows(void) {
+    static unsigned char keys_buf[160];
     s32 i;
 
     eh.title = eh_window(1, EH_TITLE_X, EH_TITLE_Y);
     eh.keys = eh_window(1, 10, 219);
-    eh.keys->set_text(eh.keys, (u8 *)def_str_EvoKeys, -1);
+    port_button_expand(def_str_EvoKeys, keys_buf, sizeof(keys_buf));
+    eh.keys->set_text(eh.keys, keys_buf, -1);
     eh.page = eh_window(3, EH_TITLE_X, EH_TITLE_Y + 20);
     for (i = 0; i < EH_ROWS; i++) {
         eh.list[i] = eh_window(1, EH_LIST_X + 6, EH_ROW_Y + i * EH_LINE);
@@ -475,10 +481,11 @@ int def_evohint_frame(void) {
         eh.open = 0;
         return 1;
     }
-    if (PAD_PRESSED(0xA) || PAD_PRESSED(0xB)) { /* L1 / R1: the previous / next party member with a Digimon */
+    if (PAD_PRESSED(port_button_game_bit(PORT_BUTTON_TAB_PREV)) ||
+        PAD_PRESSED(port_button_game_bit(PORT_BUTTON_TAB_NEXT))) {
         slot = eh.slot;
         for (k = 0; k < 3; k++) {
-            slot = (slot + (PAD_PRESSED(0xB) ? 1 : 2)) % 3;
+            slot = (slot + (PAD_PRESSED(port_button_game_bit(PORT_BUTTON_TAB_NEXT)) ? 1 : 2)) % 3;
             if (eh_member(slot) >= 0) {
                 break;
             }

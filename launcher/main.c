@@ -223,7 +223,7 @@ static void foot_back(const char *lb) {
 
 #define VIDEO_STEP 25 /* the PC's ten rows */
 static int video_step(void) { return is_pc ? VIDEO_STEP : 44; } /* a handheld has three */
-#define CTRL_STEP 31 /* the glyph row, eight buttons and TURBO: ten rows above the footer */
+#define CTRL_STEP 25 /* the glyph row, eight buttons, TURBO, WIND DASH and CANDY: twelve rows above the footer */
 /* The KEYBOARD rows: HINTS, HIDE CURSOR, the fourteen keys in two columns of seven (sel 2 + KB_*), RESET KEYS. */
 #define KB_ROWS (2 + KB_COUNT + 1)
 #define KB_RESET_ROW (KB_ROWS - 1)
@@ -539,6 +539,8 @@ static void draw_game(void) {
     foot_std("CHANGE");
 }
 
+static int hud_lock_flash; /* frames left of the "locked" reminder after a try on the Blast row or on R2 */
+
 static void dup_note(int bad) {
     if (bad) {
         rrect(40, H - 80, W - 80, 26, 8, RGB(70, 22, 28), 256);
@@ -579,6 +581,7 @@ static void draw_hud(void) {
         if (i < H_COUNT) {
             glyph(c.hud[i], g);
             if (capture && i == sel) snprintf(v, sizeof(v), "PRESS A BUTTON...");
+            else if (i == H_BLAST) snprintf(v, sizeof(v), "LOCKED  %s  [%s]", place_display(c.hud[i]), g);
             else snprintf(v, sizeof(v), "%s  [%s]", place_display(c.hud[i]), g);
         }
         else if (i == H_COUNT) snprintf(v, sizeof(v), "%s", c.bmem ? "ON" : "OFF");
@@ -589,6 +592,12 @@ static void draw_hud(void) {
         text_r(W - 64, y, v, 17, bd ? C_RED : i == sel ? C_GOLD : C_NOTE);
     }
     dup_note(bad);
+    if (!bad && (c.lock_notice || hud_lock_flash > 0)) {
+        rrect(40, H - 80, W - 80, 26, 8, RGB(60, 48, 14), 256);
+        text(56, H - 76, c.lock_notice ? "BLAST WAS MOVED BACK TO R2: IT IS THE CHOSEN BUTTON AND STAYS THERE"
+                                       : "LOCKED: THE BLAST / CHOSEN BUTTON STAYS ON R2", 16, C_GOLD);
+        if (hud_lock_flash > 0) hud_lock_flash--;
+    }
     char gst[16], gsel[16], gb[16];
     glyph(btn_start(), gst); glyph(btn_select(), gsel); glyph(btn_back(), gb);
     const char *k[] = {gst, "<>", gsel, gb}, *w[] = {"REBIND", "CYCLE", "RESET", "SAVE"};
@@ -621,6 +630,15 @@ static void draw_controls(void) {
         if (capture && tsel) snprintf(tb, sizeof(tb), "%s", cap_n ? "PRESS A 2ND OR LET GO" : "PRESS 1 OR 2 BUTTONS...");
         else cfg_fmt_ff(&c, tb, sizeof(tb));
         row(128 + A_COUNT * CTRL_STEP, "TURBO", tb, tsel, 0, on && !(capture && tsel), 0);
+    }
+    {
+        /* The field's buttons (settings.json's field_controls): cycled, no capture. A place that is also an action's
+         * button does both, as the dash always did on CONFIRM. */
+        char fb[48];
+        int on = cfg_fmt_fb(&c, c.dash, fb, sizeof(fb));
+        row(128 + (A_COUNT + 1) * CTRL_STEP, "WIND DASH", fb, sel == A_COUNT + 2, 0, on, 0);
+        on = cfg_fmt_fb(&c, c.candy, fb, sizeof(fb));
+        row(128 + (A_COUNT + 2) * CTRL_STEP, "CANDY", fb, sel == A_COUNT + 3, 0, on, 0);
     }
     dup_note(bad);
     char gst[16], gsel[16], gb[16];
@@ -2030,6 +2048,7 @@ static void leave_edit(int home_id) {
     if (screen == S_HUD && dup_hud(&c, NULL)) return;
     if (screen == S_CONTROLS && dup_actions(&c, NULL)) return;
     if (screen == S_KEYBOARD && dup_keys(&c, NULL)) return;
+    if (screen == S_HUD) c.lock_notice = 0; /* seen */
     cfg_save(&c);
     go(S_HOME, back_sel, -1, 92 + back_sel * home_step() + 14);
 }
@@ -2089,7 +2108,8 @@ static void on_press(int code) {
         if (is_start || is_select) { capture = 0; return; }
         for (unsigned i = 0; i < sizeof(hud_valid) / sizeof(hud_valid[0]); i++) {
             if (hud_valid[i] == code) {
-                c.hud[sel] = code;
+                if (code == K_R2) hud_lock_flash = 240; /* R2 is the Blast's: not given to another action */
+                else c.hud[sel] = code;
                 capture = 0;
                 return;
             }
@@ -2152,7 +2172,7 @@ static void on_press(int code) {
     case S_GAME: n = game_n(); break;
     case S_VIDEO: n = video_rows(NULL); break;
     case S_HUD: n = HUD_ROWS; break;
-    case S_CONTROLS: n = 1 + A_COUNT + 1; break;
+    case S_CONTROLS: n = 1 + A_COUNT + 3; break;
     case S_SAVES: n = 6; break;
     case S_BACKUPS: n = bk_count; break;
     case S_CLOUD: n = cloud_n(); break;
@@ -2245,8 +2265,9 @@ static void on_press(int code) {
             c.bbuf = def.bbuf;
             return;
         }
+        if ((is_start || d) && sel == H_BLAST) { hud_lock_flash = 240; break; }
         if (is_start && sel < H_COUNT) { capture = 1; break; }
-        if (d && sel < H_COUNT) c.hud[sel] = hud_cycle(c.hud[sel], d);
+        if (d && sel < H_COUNT) c.hud[sel] = hud_cycle_free(&c, sel, d);
         else if (sel == H_COUNT && (ok || d)) c.bmem = !c.bmem;
         else if (sel == H_COUNT + 1 && (ok || d)) c.bbuf = (c.bbuf + s + 3) % 3;
         else if (sel == HUD_FIGHT_ROW && (ok || d)) cfg_set_fight_place(&c, cfg_fight_place(&c) != 1);
@@ -2259,9 +2280,13 @@ static void on_press(int code) {
             memcpy(c.pad, def.pad, sizeof(c.pad));
             c.ff_n = def.ff_n;
             memcpy(c.ff_btns, def.ff_btns, sizeof(c.ff_btns));
+            c.dash = def.dash;
+            c.candy = def.candy;
             return;
         }
-        if (sel == A_COUNT + 1) {
+        if (sel == A_COUNT + 2 && (ok || d)) c.dash = cfg_fb_cycle(c.dash, d ? s : 1);
+        else if (sel == A_COUNT + 3 && (ok || d)) c.candy = cfg_fb_cycle(c.candy, d ? s : 1);
+        else if (sel == A_COUNT + 1) {
             if (is_start) { capture = 1; cap_n = 0; }
             else if (ok || d) cfg_ff_cycle(&c, d ? s : 1);
         } else if (sel == 0 && (ok || d)) {
@@ -2269,7 +2294,7 @@ static void on_press(int code) {
             int cur = cfg_layout(&c), i = 0;
             for (; i < 3; i++) if (cyc[i] == cur) break;
             cfg_set_layout(&c, cyc[(i + s + 3) % 3]);
-        } else if (sel > 0 && is_start) capture = 1;
+        } else if (sel > 0 && sel <= A_COUNT && is_start) capture = 1;
         break;
     case S_KEYBOARD:
         if (ok || d || back || code == K_UP || code == K_DOWN) kb_note[0] = 0;
@@ -2819,13 +2844,35 @@ static int self_test(const char *root) {
     cfg_defaults(&a);
     a.lang = 1; a.ff = 2; a.load = 4; a.skip = 1; a.battles = 1; a.hit = 1; a.bmem = 0; a.bbuf = 2;
     a.logs = 1; a.fullscreen = !a.fullscreen; a.fill = !a.fill; a.scale = 4; a.filter = 3; a.backup_max = 42;
-    a.sync_enabled = 0; a.sync_interval_min = 30; a.hud[H_FIGHT] = K_R2; a.hud[H_RUN] = K_L1;
+    a.sync_enabled = 0; a.sync_interval_min = 30; a.hud[H_FIGHT] = K_L2; a.hud[H_RUN] = K_L1; /* not R2: that is the Blast's */
     a.pad[A_START].code = K_SELECT; a.pad[A_SELECT].code = K_START;
     check(cfg_save(&a) == 0, "settings: tui.state, pad.map and settings.json written");
     disc_path[0] = 0;
     cfg_load(&b);
     check(!memcmp(&a, &b, sizeof(a)), "settings: read back as written");
     check(!strcmp(disc_path, p), "settings: the disc read back");
+    {
+        /* The Blast / Chosen button is fixed on R2: an old or hand-edited file that moved it comes back, whatever sat on
+         * R2 moves to a free place, and the BATTLE HUD screen is told once (lock_notice). */
+        Cfg m, r;
+        int cycled_r2 = 0;
+        cfg_defaults(&m);
+        check(!cfg_lock_blast(&m) && m.hud[H_BLAST] == K_R2, "battle hud: the defaults already have the Blast on R2");
+        m.hud[H_BLAST] = K_L2;
+        m.hud[H_INSPECT] = K_R2;
+        cfg_save(&m);
+        cfg_load(&r);
+        check(r.hud[H_BLAST] == K_R2 && r.hud[H_INSPECT] == K_L2 && !dup_hud(&r, NULL) && r.lock_notice,
+              "battle hud: a Blast moved off R2 is put back on load, what sat on R2 moves, the player is told");
+        for (int a = 0; a < H_BLAST; a++) {
+            Cfg w = r; /* walk the action's whole cycle: each step is taken, so each place is the one tested */
+            for (int n = 0; n < 20; n++) {
+                w.hud[a] = hud_cycle_free(&w, a, 1);
+                if (w.hud[a] == K_R2) cycled_r2 = 1;
+            }
+        }
+        check(!cycled_r2, "battle hud: no other action's cycle lands on R2");
+    }
     {
         /* The KEYBOARD screen's files: keys.map, settings.json's input.keyboard and video.hide_cursor, tui.state. */
         char kp[1400], sp[1400], tp[1400];

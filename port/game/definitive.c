@@ -37,7 +37,9 @@ static int guard_hit; /* the DEF_GUARD_* that cut the blow being shown (guard_da
 static s32 overfinish_damage;
 static DefChain chain; /* stagger, window, free swap (definitive_mask.c) */
 static short resist_mod[2][3][7]; /* per side (0 party, 1 enemy) and slot, what Resist Down took off each element */
-static unsigned char resist_turns[2][3]; /* and the turns of that side it still lasts */
+static signed char resist_level[2][3][7];   /* its tier per element, 0..-3 (DEF_BREAK_*) */
+static unsigned char resist_turns[2][3][7]; /* and the victim's turns each element still has it */
+static int resist_turn(int side, int slot);
 static signed char mod_level[2][3][3]; /* 3-tier stat buff/debuff level (-3..+3) per side, slot, kind (0 Atk, 1 Def, 2 Spd) */
 static unsigned char mod_turns[2][3][3]; /* turns of that side remaining before the stat modifier expires */
 static int baton_paid; /* Baton Pass was chosen in the switch menu (its MP is paid there) */
@@ -75,7 +77,8 @@ static unsigned char blast_cursed;
 /* A party member was knocked out this battle: a critical moment, when a full gauge tempts (def_blast_tempt). */
 static unsigned char blast_fallen;
 static unsigned char blast_step_taken = 0xFF; /* def_blast_form's step, for def_blast_started (0xFF: none) */
-static unsigned char chosen_used;             /* this battle's Chosen Evolution was taken (one a battle) */
+static unsigned char blast_form_partner;      /* and whose blast_forms that step is (another's: DEF_BLAST_FREE_LEVEL) */
+static unsigned char blast_last_pair = 0xFF;  /* the last Blast's partner * DEF_BLAST_STEPS + step (0xFF: none) */
 /* The overheat after a Blast or Chosen form: the sealed own turns left live in the partner's record (def_record_heat,
  * by Digimon, so the seal follows it into the next battles until an inn or Gennai cools it); this is only, by party slot,
  * whether the seal (status 0x20, the game's own digivolve seal) is ours to lift. */
@@ -107,7 +110,6 @@ void def_log_begin(void) {
     def_chain_reset(&chain);
     blast_cursed = 0;
     blast_fallen = 0;
-    chosen_used = 0;
     memset(overheat_sealed, 0, sizeof(overheat_sealed));
     boost_logged = 0;
     blessed_now = 0;
@@ -133,6 +135,7 @@ void def_log_begin(void) {
     overfinish_damage = 0;
     memset(resist_mod, 0, sizeof(resist_mod));
     memset(resist_turns, 0, sizeof(resist_turns));
+    memset(resist_level, 0, sizeof(resist_level));
     memset(mod_level, 0, sizeof(mod_level));
     memset(mod_turns, 0, sizeof(mod_turns));
     if (!log_on()) {
@@ -979,20 +982,6 @@ const unsigned char *def_family_name(int f) {
     return def_inspect_element(family_elems[f][0]);
 }
 
-/* def_resist_down_mask by family: a lowered element sets its family's bit (Ice the Water's, Machine the Thunder's). */
-int def_resist_down_families(int side, int slot) {
-    int mask = def_resist_down_mask(side, slot);
-    int out = 0;
-    int e;
-
-    for (e = 0; e < 7; e++) {
-        if ((mask >> e) & 1) {
-            out |= 1 << def_element_family(e);
-        }
-    }
-    return out;
-}
-
 int def_tech_element(int tech) {
     int stat = tech >= 1 ? records_techniques[tech - 1].defense_stat : 0;
 
@@ -1187,6 +1176,7 @@ void def_savestate(struct PortState *s) {
     PORT_STATE_VAR(s, baton_paid);
     PORT_STATE_VAR(s, resist_mod);
     PORT_STATE_VAR(s, resist_turns);
+    PORT_STATE_VAR(s, resist_level);
     PORT_STATE_VAR(s, mod_level);
     PORT_STATE_VAR(s, mod_turns);
     def_bestiary_savestate(s);
@@ -1205,7 +1195,8 @@ void def_savestate(struct PortState *s) {
     PORT_STATE_VAR(s, blast_cursed);
     PORT_STATE_VAR(s, blast_fallen);
     PORT_STATE_VAR(s, blast_step_taken);
-    PORT_STATE_VAR(s, chosen_used);
+    PORT_STATE_VAR(s, blast_form_partner);
+    PORT_STATE_VAR(s, blast_last_pair);
     PORT_STATE_VAR(s, overheat_sealed);
     PORT_STATE_VAR(s, boost_logged);
     PORT_STATE_VAR(s, plug_last_stand_used);
@@ -1253,9 +1244,7 @@ void def_party_turn_begins(void) {
     m = fightstg_battle.state.current[0] % 3;
     def_chain_party_turn(&chain);
     if (!chain.cur_extra) {
-        if (resist_turns[0][m] != 0 && --resist_turns[0][m] == 0) { /* an enemy's Resist Down on us wears off */
-            memset(resist_mod[0][m], 0, sizeof(resist_mod[0][0]));
-        }
+        resist_turn(0, m); /* an enemy's Resist Down on us wears off, element by element */
         def_blast_overheat_turn(m);
         for (k = 0; k < 3; k++) {
             if (mod_turns[0][m][k] != 0 && --mod_turns[0][m][k] == 0) {
@@ -1306,6 +1295,19 @@ int def_blast_chosen_mode(void) {
     return def_on() && def_record_blast_quest() == DEF_BLAST_QUEST_DONE;
 }
 
+int def_command_bar(s32 id, s32 *segments, s32 *enough) {
+    if (def_blast_chosen_mode()) {
+        s32 charges = def_record_chosen_charge();
+
+        *segments = DEF_CHOSEN_CHARGES;
+        *enough = charges > 0;
+        return charges * DEF_GAUGE_MAX / DEF_CHOSEN_CHARGES;
+    }
+    *segments = 1;
+    *enough = id >= 0 && id < DEF_GAUGE_SLOTS && records_state.gauges[id] >= DEF_GAUGE_MAX;
+    return id >= 0 && id < DEF_GAUGE_SLOTS ? records_state.gauges[id] : 0;
+}
+
 int def_blast_step(int next, int level, int *advance) {
     static const int levels[DEF_BLAST_STEPS] = DEF_BLAST_STEP_LEVELS;
 
@@ -1328,6 +1330,50 @@ int def_blast_top_step(int level) {
     return k;
 }
 
+/* The quest's record holds this species (whichever partner's form it was taken as). */
+static int blast_species_recorded(int row) {
+    int i;
+
+    for (i = 0; i < def_record_blast_count(); i++) {
+        const DefBlastEntry *e = def_record_blast_entry(i);
+
+        if (e != NULL && records_digimon[e->partner].blast_forms[e->step] == row) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* DEF_BLAST_FREE_LEVEL's pick: a partner * DEF_BLAST_STEPS + step, -1 none. While the record has room, a species it does
+ * not hold (one candidate a species: the Megas are shared); else, or when it holds them all, any pair but the last. */
+static int blast_free_pick(void) {
+    int cand[DEF_BLAST_PARTNERS * DEF_BLAST_STEPS];
+    int n = 0, fresh, p, s, j, row, dup;
+
+    for (fresh = def_record_blast_count() < DEF_BLAST_QUEST_FORMS; fresh >= 0 && n == 0; fresh--) {
+        for (p = 0; p < DEF_BLAST_PARTNERS; p++) {
+            for (s = 0; s < DEF_BLAST_STEPS; s++) {
+                row = records_digimon[p].blast_forms[s];
+                if (row == 0) {
+                    continue;
+                }
+                if (fresh) {
+                    for (dup = 0, j = 0; j < n && !dup; j++) {
+                        dup = records_digimon[cand[j] / DEF_BLAST_STEPS].blast_forms[cand[j] % DEF_BLAST_STEPS] == row;
+                    }
+                    if (dup || blast_species_recorded(row)) {
+                        continue;
+                    }
+                } else if (p * DEF_BLAST_STEPS + s == blast_last_pair) {
+                    continue;
+                }
+                cand[n++] = p * DEF_BLAST_STEPS + s;
+            }
+        }
+    }
+    return n > 0 ? cand[(u32)pad_random.next() % (u32)n] : -1;
+}
+
 int def_blast_form(int partner, int band) {
     static const unsigned char megas[DEF_BLAST_PARTNERS] = DEF_CHOSEN_MEGAS;
     const char *force = getenv("DW3_BLAST_STEP"); /* tests: this step for every Blast (the sequence stays) */
@@ -1335,6 +1381,7 @@ int def_blast_form(int partner, int band) {
 
     (void)band;
     blast_step_taken = 0xFF;
+    blast_form_partner = (unsigned char)partner;
     if (!def_on() || partner < 0 || partner >= DEF_BLAST_PARTNERS) {
         return 0;
     }
@@ -1352,17 +1399,23 @@ int def_blast_form(int partner, int band) {
          * sequence is left where it was, so the Gennai quest's forms still come in turn. */
         k = def_blast_top_step(level);
         plug_last_stand_slot = -1;
+    } else if (level >= DEF_BLAST_FREE_LEVEL && (k = blast_free_pick()) >= 0) {
+        /* the sequence is left where it was: under the level again (a Time Room loss) it goes on from there */
+        blast_form_partner = (unsigned char)(k / DEF_BLAST_STEPS);
+        k %= DEF_BLAST_STEPS;
     } else {
         def_record_blast_set_next(partner, advance);
     }
     blast_step_taken = (unsigned char)k;
-    port_log("blast: digimon %d at level %d takes step %d (next %d)", partner, level, k, def_record_blast_next(partner));
-    return records_digimon[partner].blast_forms[k];
+    blast_last_pair = (unsigned char)(blast_form_partner * DEF_BLAST_STEPS + k);
+    port_log("blast: digimon %d at level %d takes digimon %d's step %d (next %d)", partner, level, (int)blast_form_partner,
+             k, def_record_blast_next(partner));
+    return records_digimon[blast_form_partner].blast_forms[k];
 }
 
 /* The form's record: the first time a partner+form pair is taken (while the quest has room) its stats as transformed and
  * its strongest one; any later time, the best that stat reached. */
-static void blast_record(s32 id, int k) {
+static void blast_record(s32 id, int owner, int k) {
     FightstgMember *m = blast_member();
     FightstgStats *st;
     DefBlastEntry e;
@@ -1375,13 +1428,14 @@ static void blast_record(s32 id, int k) {
     if (k < 0 || k >= DEF_BLAST_STEPS || st == NULL) {
         return;
     }
-    i = def_record_blast_find(id, k);
+    i = def_record_blast_find(owner, k);
     if (i >= 0) {
         def_record_blast_raise_best(i, st->stats[def_record_blast_entry(i)->best]);
         return;
     }
     memset(&e, 0, sizeof(e));
-    e.partner = (unsigned char)id;
+    e.partner = (unsigned char)owner;
+    e.taker = (unsigned char)id;
     e.step = (unsigned char)k;
     for (j = 0; j < 5; j++) {
         e.stats[j] = st->stats[j];
@@ -1392,8 +1446,8 @@ static void blast_record(s32 id, int k) {
     e.hp = m->max_hp;
     e.best_value = e.stats[e.best];
     i = def_record_blast_add(&e);
-    port_log("blast: form recorded: entry %d, digimon %d step %d, stats %d %d %d %d %d, HP %d, best %d", i, (int)id, k,
-             e.stats[0], e.stats[1], e.stats[2], e.stats[3], e.stats[4], e.hp, e.best);
+    port_log("blast: form recorded: entry %d, digimon %d's step %d taken by digimon %d, stats %d %d %d %d %d, HP %d, best %d",
+             i, owner, k, (int)id, e.stats[0], e.stats[1], e.stats[2], e.stats[3], e.stats[4], e.hp, e.best);
 }
 
 void def_blast_started(s32 id) {
@@ -1403,8 +1457,7 @@ void def_blast_started(s32 id) {
         return;
     }
     if (def_blast_chosen_mode()) { /* the Chosen Evolution: no curse; it spends the charge and restores all */
-        chosen_used = 1;
-        def_record_set_chosen_charge(0);
+        def_record_set_chosen_charge(def_record_chosen_charge() - 1);
         m->mp = m->max_mp; /* the scene restores the HP (wfightmn_blast) */
         port_log("blast: digimon %d took its Chosen Evolution", (int)id);
         return;
@@ -1427,7 +1480,7 @@ void def_blast_started(s32 id) {
         }
         blast_cursed |= 1u << id;
     }
-    blast_record(id, blast_step_taken == 0xFF ? -1 : blast_step_taken);
+    blast_record(id, blast_form_partner, blast_step_taken == 0xFF ? -1 : blast_step_taken);
     port_log("blast: digimon %d took its Blast form (step %d, %d forms recorded)", (int)id,
              blast_step_taken == 0xFF ? -1 : blast_step_taken, def_record_blast_count());
 }
@@ -1537,9 +1590,14 @@ int def_blast_heated(s32 id) {
     return def_on() && def_record_heat(id) != 0;
 }
 
-/* The inn's rest (Gatomon) cools the whole party; Gennai cools the Chosen Digimon (definitive_purify.c). */
+/* The inn's rest (Gatomon) cools the whole party and, once the Chosen Evolution has replaced the Blast, fills its
+ * battery again like Gennai does (definitive_purify.c, which also cools the Chosen Digimon). */
 void def_blast_cool_party(void) {
     int slot;
+
+    if (def_blast_chosen_mode() && def_record_chosen() >= 0) {
+        def_record_set_chosen_charge(DEF_CHOSEN_CHARGES);
+    }
 
     for (slot = 0; slot < 3; slot++) {
         s32 id = gamestate_data.funcs.get_party_member(slot);
@@ -1709,8 +1767,8 @@ static int chosen_could(void) {
     s32 id = gamestate_data.funcs.get_party_member(fightstg_battle.state.current[0]);
 
     return def_blast_chosen_mode() && id >= 0 && id == def_record_chosen() &&
-           gamestate_data.funcs.get_record(id)->stats.values[0] >= DEF_CHOSEN_LEVEL && def_record_chosen_charge() &&
-           !chosen_used && !m->blasted && m->hp > 0 && !(m->status & (8 | 0x20)) && !def_purify_fighting();
+           gamestate_data.funcs.get_record(id)->stats.values[0] >= DEF_CHOSEN_LEVEL && def_record_chosen_charge() > 0 &&
+           !m->blasted && m->hp > 0 && !(m->status & (8 | 0x20)) && !def_purify_fighting();
 }
 
 int def_blast_ready(void) {
@@ -1773,10 +1831,10 @@ const unsigned char *def_chosen_refusal(void) {
     if (id != def_record_chosen()) {
         return def_str_ChosenNoPartner;
     }
-    if (chosen_used || m->blasted) {
+    if (m->blasted) {
         return def_str_ChosenUsed;
     }
-    if (!def_record_chosen_charge()) {
+    if (def_record_chosen_charge() <= 0) {
         return def_str_ChosenNoCharge;
     }
     if (gamestate_data.funcs.get_record(id)->stats.values[0] < DEF_CHOSEN_LEVEL) {
@@ -1871,11 +1929,8 @@ void def_enemy_turn_begins(void) {
     if (def_persona_enemy_turn(slot)) { /* PHASES(n): its turns in this phase ran out */
         persona_phase_changed(slot);
     }
-    if (resist_turns[1][slot] != 0 && --resist_turns[1][slot] == 0) { /* the lowered resists wear off */
-        memset(resist_mod[1][slot], 0, sizeof(resist_mod[1][0]));
-        if (log_on()) {
-            LOG("resist down worn off slot %d", target);
-        }
+    if (resist_turn(1, slot) && log_on()) { /* the lowered resists wear off, element by element */
+        LOG("resist down worn off slot %d", target);
     }
     for (k = 0; k < 3; k++) {
         if (fightstg_battle.state.type == 6 && fightstg_battle.state.final_phase != 0 && k == 1) {
@@ -1978,10 +2033,13 @@ void def_apply_resist_mod(int side, int member, FightstgStats *out) {
     int e;
 
     side = side != 0;
-    if (!def_on() || member < 0 || member > 2 || resist_turns[side][member] == 0) {
+    if (!def_on() || member < 0 || member > 2) {
         return;
     }
     for (e = 0; e < 7; e++) {
+        if (resist_turns[side][member][e] == 0) {
+            continue;
+        }
         out->resists[e] += resist_mod[side][member][e];
         if (out->resists[e] < 1) {
             out->resists[e] = 1; /* the old formulas divide by it */
@@ -1994,16 +2052,60 @@ int def_resist_down_mask(int side, int slot) {
     int e, mask = 0;
 
     side = side != 0;
-    if (!def_on() || slot < 0 || resist_turns[side][slot % 3] == 0) {
+    if (!def_on() || slot < 0) {
         return 0;
     }
     slot %= 3;
     for (e = 0; e < 7; e++) {
-        if (resist_mod[side][slot][e] < 0) {
+        if (resist_turns[side][slot][e] != 0 && resist_level[side][slot][e] < 0) {
             mask |= 1 << e;
         }
     }
     return mask;
+}
+
+/* A Resist Down level's amount off the resist (DEF_BREAK_*). */
+static int resist_delta(int level) {
+    return level <= -3 ? DEF_BREAK_LV3_DELTA : level == -2 ? DEF_BREAK_MEGA_DELTA : level == -1 ? DEF_BREAK_SLOW_DELTA : 0;
+}
+
+/* One of the victim's turns: each lowered element counts down, and one that runs out is back. 1: one wore off. */
+static int resist_turn(int side, int slot) {
+    int e, out = 0;
+
+    for (e = 0; e < 7; e++) {
+        if (resist_turns[side][slot][e] != 0 && --resist_turns[side][slot][e] == 0) {
+            resist_level[side][slot][e] = 0;
+            resist_mod[side][slot][e] = 0;
+            out = 1;
+        }
+    }
+    return out;
+}
+
+static void resist_clear(int side, int slot) {
+    memset(resist_mod[side][slot], 0, sizeof(resist_mod[0][0]));
+    memset(resist_level[side][slot], 0, sizeof(resist_level[0][0]));
+    memset(resist_turns[side][slot], 0, sizeof(resist_turns[0][0]));
+}
+
+int def_resist_down_tier(int side, int slot, int element) {
+    side = side != 0;
+    if (!def_on() || slot < 0 || slot > 2 || element < 0 || element > 6 || resist_turns[side][slot][element] == 0) {
+        return 0;
+    }
+    return resist_level[side][slot][element];
+}
+
+int def_resist_down_family_tier(int side, int slot, int family) {
+    int e, t, out = 0;
+
+    for (e = 0; e < 7; e++) {
+        if (def_element_family(e) == family && (t = def_resist_down_tier(side, slot, e)) < out) {
+            out = t;
+        }
+    }
+    return out;
 }
 
 /* 0: not one of the four; 1: done, `*msg` the message (0 Libra, 1 Relay, 2 resist lowered); 2: no effect (immune). */
@@ -2044,8 +2146,6 @@ int def_tech_effect(u8 side, int tech, int *msg) {
      * pair is one affinity). The best is the user's highest affinity as the multiplier counts it (def_affinity_fine: a pair's
      * squares), ties by the family order. On the player they are its affinities. */
     me = fightstg_rules.get_stats(side, 1, fightstg_battle.state.current[enemy]);
-    delta = enemy ? (tech == 208 ? DEF_BREAK_MEGA_DELTA : DEF_BREAK_SLOW_DELTA)
-                  : def_debuff_scale(10, tech == 208 ? DEF_BREAK_MEGA_DELTA : DEF_BREAK_SLOW_DELTA);
     for (n = tech == 208 ? 2 : 1, k = 0; k < n; k++) {
         best = -1;
         for (e = 0; e < 7; e++) {
@@ -2059,15 +2159,26 @@ int def_tech_effect(u8 side, int tech, int *msg) {
         }
         for (e = 0; e < 7; e++) {
             if ((def_family_bits(best) >> e) & 1) {
+                int lvl = resist_turns[victim][slot][e] != 0 ? resist_level[victim][slot][e] : 0;
+
                 taken[e] = 1;
-                resist_mod[victim][slot][e] -= delta;
+                lvl = lvl - 1; /* one level down, Mega Break at least to -2 */
+                if (tech == 208 && lvl > -2) {
+                    lvl = -2;
+                }
+                lvl = lvl < -3 ? -3 : lvl;
+                delta = resist_delta(lvl);
+                /* a boss the original made immune to the speed-down takes the player's scaled, as every stat debuff */
+                resist_mod[victim][slot][e] = (short)-(enemy ? delta : def_debuff_scale(10, delta));
+                resist_level[victim][slot][e] = (signed char)lvl;
+                resist_turns[victim][slot][e] = DEF_BREAK_TURNS;
                 if (log_on()) {
-                    LOG("resist down side %d slot %d element %d now %d", victim, slot, e, resist_mod[victim][slot][e]);
+                    LOG("resist down side %d slot %d element %d level %d now %d", victim, slot, e, lvl,
+                        resist_mod[victim][slot][e]);
                 }
             }
         }
     }
-    resist_turns[victim][slot] = DEF_BREAK_TURNS;
     *msg = 2;
     return 1;
 }
@@ -2095,13 +2206,13 @@ static const struct {
 } to_magic[] = {
     { 53, 100 },  { 66, 200 },  { 68, 210 },  { 71, 220 },  { 72, 150 },  { 82, 430 },  { 95, 440 },
     { 98, 630 },  { 88, 590 },  { 103, 400 }, { 69, 230 },  { 73, 200 },  { 77, 230 },  { 79, 310 },  { 86, 590 },
-    { 87, 470 }, { 89, 740 },  { 92, 590 },  { 96, 800 },  { 99, 560 },  { 101, 640 }, { 102, 800 }, { 105, 90 },  { 106, 160 }, { 107, 90 },  { 108, 140 }, { 109, 90 },  { 110, 240 },
+    { 87, 470 }, { 89, 740 },  { 92, 590 },  { 96, 800 },  { 99, 560 },  { 101, 640 }, { 105, 90 },  { 106, 160 }, { 107, 90 },  { 108, 140 }, { 109, 90 },  { 110, 240 },
     { 111, 90 },  { 112, 160 }, { 113, 130 }, { 114, 240 }, { 134, 190 }, { 136, 270 }, { 376, 500 },
 };
 
 /* The elements the signatures given in to_magic with none take (defense_stat 2 Fire .. 8 Dark, the element power by the
  * MP band as the elemental magic has it: 32 below 60 MP, 48 below 100, 56 below 150, 64 above, Dark 72 from 150 MP).
- * 101 and 102 (Omnimon's T-Sword, Imperialdramon Paladin's Omega Blade) become magic with no element, and the
+ * 101 (Omnimon's T-Sword) becomes magic with no element, while 102 (Imperialdramon Paladin's Omega Blade) stays physical, and the
  * counter stance of Final Purification (90, kind 10) stays physical: a counter does not go through the technique's own
  * damage; so does Hookmon's Captain Cannon (62, kind 11): the critical chance it has is a physical blow's (a magic's
  * critical roll does not read it). Their power (to_magic) is each blow's power x hits ranked among the player's signatures of about the same MP,
@@ -2495,6 +2606,21 @@ void def_member_knockout(s32 side, s32 member) {
         mod_turns[s][member][k] = 0;
         fightstg_battle.state.members[s][member].modifiers[k] = 0;
     }
+}
+
+int def_mod_tier(int side, int slot, int kind) {
+    int lvl, raw;
+
+    if (!def_on() || slot < 0 || slot > 2 || kind < 0 || kind > 2) {
+        return 0;
+    }
+    lvl = def_mod_level(side, slot, kind);
+    raw = fightstg_battle.state.members[side != 0][slot].modifiers[kind];
+    /* every definitive buff goes through def_mod_apply; a modifier set any other way still shows, as one level */
+    if (raw == 0) {
+        return 0;
+    }
+    return lvl != 0 && (lvl > 0) == (raw > 0) ? lvl : raw > 0 ? 1 : -1;
 }
 
 int def_mod_level(int side, int slot, int kind) {
@@ -2915,8 +3041,7 @@ int def_enemy_next_wave(void) {
     if (slot < 0 || slot > 2) {
         return -1;
     }
-    memset(resist_mod[1][slot], 0, sizeof(resist_mod[1][0]));
-    resist_turns[1][slot] = 0;
+    resist_clear(1, slot);
     for (k = 0; k < 3; k++) {
         mod_level[1][slot][k] = 0;
         mod_turns[1][slot][k] = 0;

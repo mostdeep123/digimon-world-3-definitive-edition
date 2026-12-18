@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "id": "field_controls",
+  "name": "Field controls",
+  "version": "0.1",
+  "kind": "builtin",
+  "requires_port": 1,
+  "description": "The field's buttons the player picks on the launcher's CONTROLS page. Wind Dash runs while its button is held (Confirm's button by default, as the game always had it). Candy is a placeholder the game does not read yet. A place on the pad is read as the battle menu reads it, so it follows pad.map.",
+  "options": [
+    {
+      "id": "dash",
+      "name": "Wind Dash",
+      "description": "The button held to run once Wind Dash is unlocked. Off: no running.",
+      "type": "enum",
+      "default": "confirm",
+      "applies": "live",
+      "values": [
+        {
+          "id": "none",
+          "label": "Off"
+        },
+        {
+          "id": "confirm",
+          "label": "Confirm's button"
+        },
+        {
+          "id": "south",
+          "label": "South"
+        },
+        {
+          "id": "west",
+          "label": "West"
+        },
+        {
+          "id": "north",
+          "label": "North"
+        },
+        {
+          "id": "east",
+          "label": "East"
+        },
+        {
+          "id": "l1",
+          "label": "L1"
+        },
+        {
+          "id": "r1",
+          "label": "R1"
+        },
+        {
+          "id": "l2",
+          "label": "L2"
+        },
+        {
+          "id": "r2",
+          "label": "R2"
+        }
+      ]
+    },
+    {
+      "id": "candy",
+      "name": "Candy",
+      "description": "Not used by the game yet.",
+      "type": "enum",
+      "default": "none",
+      "applies": "live",
+      "values": [
+        {
+          "id": "none",
+          "label": "Off"
+        },
+        {
+          "id": "confirm",
+          "label": "Confirm's button"
+        },
+        {
+          "id": "south",
+          "label": "South"
+        },
+        {
+          "id": "west",
+          "label": "West"
+        },
+        {
+          "id": "north",
+          "label": "North"
+        },
+        {
+          "id": "east",
+          "label": "East"
+        },
+        {
+          "id": "l1",
+          "label": "L1"
+        },
+        {
+          "id": "r1",
+          "label": "R1"
+        },
+        {
+          "id": "l2",
+          "label": "L2"
+        },
+        {
+          "id": "r2",
+          "label": "R2"
+        }
+      ]
+    }
+  ]
+}

@@ -138,7 +138,7 @@ $MsgBreak: Resistenz gesenkt!
 $MsgPlugLastStand: Durch DV-Plug belebt! Blast auf!
 $Bestiary: Bestiarium
 $BestiaryMenu: BESTIARIUM
-$BestiaryHint: L1/R1: Seite
+$BestiaryHint: {TAB_PREV}/{TAB_NEXT}: Seite
 $Slash: /
 SKLINF 53: Feuermagie.
 SKLINF 54: Physisch. Angriff, Krit.-Chance.
@@ -189,7 +189,7 @@ SKLINF 98: Maschinenmagie.
 SKLINF 99: Dunkelmagie, K.o.-Chance.
 SKLINF 100: Chance Partner beleben (Weish.).
 SKLINF 101: Magie-Angriff, Lähm-Chance.
-SKLINF 102: Magie-Angriff.
+SKLINF 102: Physischer Angriff.
 SKLINF 103: Dunkelmagie, 3 Treffer.
 SKLINF 104: Dunkelmagie.
 SKLINF 105: Feuermagie.
@@ -301,7 +301,7 @@ $TrainPityDigits: 0123456789
 $TrainPityReady: Nächster 100%!
 $EvoOpen: □ Nächste Formen
 $EvoTitle: Nächste Formen
-$EvoKeys: ↑↓ Form   L1/R1 Partner   △ Zurück
+$EvoKeys: ↑↓ Form   {TAB_PREV}/{TAB_NEXT} Partner   △ Zurück
 $EvoLv: Lv
 $EvoLevel: Level
 $EvoReady: Bereit
@@ -404,9 +404,9 @@ $BMTierLow: Kern zu schwach für diesen Rang.
 $BMNoBits: Nicht genug Bits.
 $BMBagFull: Du kannst nichts mehr tragen.
 $BMOwned: Du besitzt das Mal schon.
-$BMKeysTrade: ↑↓ Wählen   L1/R1 Reiter<1>× Tauschen   △ Zurück
+$BMKeysTrade: ↑↓ Wählen   {TAB_PREV}/{TAB_NEXT} Reiter<1>× Tauschen   △ Zurück
 $BMKeysPick: ↑↓ Material<1>× Eins tauschen   △ Zurück
-$BMKeysReplica: ↑↓ Wählen   L1/R1 Reiter<1>× Kaufen   △ Zurück
+$BMKeysReplica: ↑↓ Wählen   {TAB_PREV}/{TAB_NEXT} Reiter<1>× Kaufen   △ Zurück
 $BMKeysArmed: × Kaufen<1>△ Zurück
 ITMNAM 167: Brisenspeer
 ITMINF 167: Leicht, flink. Boost, -Stärke.
@@ -595,8 +595,8 @@ $GuideTabAuctions: Auktionen
 $GuideMain: Hauptquest
 $GuideGoTo: "Ziel: "
 $GuideSep: " - "
-$GuideKeysQuest: L1/R1: Auktionen<1>△ Taste: Zurück
-$GuideKeysAuctions: L1/R1: Quest<1>△ Taste: Zurück
+$GuideKeysQuest: {TAB_PREV}/{TAB_NEXT}: Auktionen<1>△ Taste: Zurück
+$GuideKeysAuctions: {TAB_PREV}/{TAB_NEXT}: Quest<1>△ Taste: Zurück
 $GuideKeysTravel: × Taste: Nach El Dorado reisen<1>△ Taste: Zurück
 $GuideKeysTravel2: × Taste: Reise bestätigen<1>△ Taste: Zurück
 $GuideBit: " BIT"
@@ -846,10 +846,10 @@ $SupFled: "   Geflohen "
 $SupHeld: "Kristalle im Besitz "
 $SupPrice: "   Verkauf für "
 $SupBits: " Bits"
-$SupKeysStart: × Taste: Jagen   □ Taste: Kristall verkaufen<1>△ Taste: Gehen   R1: Skins
-$SupKeysCancel: × Taste: Jagd abbrechen<1>△ Taste: Gehen   R1: Skins
+$SupKeysStart: × Taste: Jagen   □ Taste: Kristall verkaufen<1>△ Taste: Gehen   {TAB_NEXT}: Skins
+$SupKeysCancel: × Taste: Jagd abbrechen<1>△ Taste: Gehen   {TAB_NEXT}: Skins
 $SupKeysConfirm: × Taste: Abbrechen (heilt)<1>△ Taste: Zurück
-$SupKeysLocked: □ Taste: Kristall verkaufen<1>△ Taste: Gehen   R1: Skins
+$SupKeysLocked: □ Taste: Kristall verkaufen<1>△ Taste: Gehen   {TAB_NEXT}: Skins
 $SupBusy: Beende oder brich zuerst deine Jagd ab.
 $SupStarted: Die Jagd läuft. Folge dem Kompass!
 $SupTutGiven: Deine erste Jagd läuft. Folge dem Kompass!
@@ -870,7 +870,15 @@ $SupSkinOwn: Deiner, aus einer gewonnenen Jagd.
 $SupSkinOriginal: Deine eigenen Farben.
 $SupSkinSet: Fertig. Lauf los!
 $SupSkinLocked: Gewinne erst die Jagd.
-$SupKeysSkins: × Taste: Anlegen<1>△ Taste: Gehen   L1: Jagden
+$SupKeysSkins: × Taste: Anlegen   △ Taste: Gehen<1>{TAB_PREV}: Jagden   {TAB_NEXT}: Läden
+# The Sepikmon's third page: where each rare item the shops and the Black Market ask for is found (definitive_superhunt_screen.c).
+$IlTitle: Fundorte
+$IlWhere: Zu finden in
+$IlHeld: "Besitz: "
+$IlNeeds: "Braucht "
+$IlMore: " weitere"
+$IlNoPlace: Kein Wildgebiet
+$IlKeys: {TAB_PREV}/{TAB_NEXT}: Tab wechseln<1>△ Taste: Gehen
 TALK05 79: <7>????<7>Jemand fand mich in<1>einem Haufen Spielzeug<1>und parkte mich hier.<2,2><3>...Besser als die Box.<2,2><3>Ab 1.000 Bits lege<1>ich 100 Punkte von<1>Wert zu Wert um.<2,2><3>Der Preis steigt jedes<1>Mal, bis 100.000.<2,2>
 TALK05 8: <7>Oikawa<7>Frag nicht, woher<1>ich das habe...<2,2><3>Selbst Weggeworfenes<1>ist etwas wert in der<1>Digitalen Welt...<2,2><3>...für Wissende.<2,2>
 TALK05 9: <7>Oikawa<7>Auch du suchst Macht,<1>die nicht sein sollte?<2,2><3>Dann schau schnell.<1>Kein Aufsehen, bitte.<2,2>
@@ -963,7 +971,7 @@ ITMINF 359: Erhöht Dunkel-Affinität (+200).
 # The pig's stat swap (port/game/definitive_respec_screen.c): after his line (TALK05 79) his board moves 100 raw
 # points of one stat of a partner to another of the same partner, for a price that climbs from 1,000 to 100,000 Bits.
 $RsTitle: Werte-Tausch
-$RsKeysFrom: × Taste: 100 hier nehmen   △ Taste: Gehen<1>L1/R1: Digimon
+$RsKeysFrom: × Taste: 100 hier nehmen   △ Taste: Gehen<1>{TAB_PREV}/{TAB_NEXT}: Digimon
 $RsKeysTo: × Taste: 100 hierhin geben<1>△ Taste: Zurück
 $RsKeysPay: × Taste: zahlen<1>△ Taste: Zurück
 $RsPrice: "Preis "
@@ -1028,7 +1036,7 @@ $GymT6: Besondere Gegner
 $GymT6P0: In INFO heißt ein ! vor dem Namen:<1>der Gegner hat eine eigene Regel,<1>mit Bild und Erklärung:<1>- Schild: nimmt wenig Schaden, bis<1>  du seine Schwäche triffst.<1>- Roter Schild: nur die Schwäche<1>  geht ganz durch, immer.
 $GymT6P1: - SHIFT!: seine Schwäche wechselt.<1>  Schau wieder in INFO.<1>In INFO zeigt eine Reihe, wer dran<1>ist: die rote Raute ist der Gegner,<1>die blaue Scheibe bist du. Zwei<1>Rauten vor der Scheibe: er handelt<1>zweimal. Tipp: erst heilen.
 $GymT7: Buffs und Debuffs
-$GymT7P0: Ein BUFF hebt einen Wert (Angriff,<1>Verteidigung, Tempo); ein DEBUFF<1>senkt ihn. Ein Pfeil nach oben oder<1>unten am Digimon zeigt jeden an.<1>Gleiche addieren sich nicht: der<1>stärkste zählt. Resist Down (eine<1>Technik) öffnet eine neue Schwäche.<1>Tipp: Bosse nehmen Debuffs voll.
+$GymT7P0: Ein BUFF hebt einen Wert (Angriff,<1>Verteidigung, Tempo); ein DEBUFF<1>senkt ihn. Ein bis drei Pfeile am<1>Digimon zeigen seine Stufe.<1>Gleiche addieren sich nicht: der<1>stärkste zählt. Resist Down öffnet<1>eine Schwäche, pro Einsatz tiefer.<1>Tipp: Bosse nehmen Debuffs voll.
 $GymT8: Im Feuer geschmiedet
 $GymT8P0: Bei stärkeren Gegnern treffen ihre<1>Elementarangriffe (☆ ★ ● ◆ ■ ▲ ▼)<1>viel härter, wenn deine Hauptwerte<1>für das Gebiet noch niedrig sind.
 $GymT8P1: Deine ☆ Feuer-Affinität dämpft das:<1>Je mehr ☆ Feuer du trainierst,<1>desto weniger Extraschaden macht<1>JEDES Gegnerelement, bis gar nichts.<1>Tipp: Trainiere ☆ Feuer, wenn<1>Gegnermagie zu hart trifft.

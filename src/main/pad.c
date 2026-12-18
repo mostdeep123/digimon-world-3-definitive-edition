@@ -310,7 +310,9 @@ void pad_read_buttons(u8 id, u8 *data, u8 *rec) {
          * map's. No language rotation first: the map's places are the pad's own PS1 positions. */
         {
             extern u16 dw3_raw_pressed; /* the battle menu's: the buttons as the runtime delivers them, before the map */
+            extern u16 dw3_raw_held;    /* field_controls': the same, held */
             static u16 dw3_raw_prev;
+            dw3_raw_held = buttons;
             dw3_raw_pressed = (buttons ^ dw3_raw_prev) & buttons;
             dw3_raw_prev = buttons;
         }

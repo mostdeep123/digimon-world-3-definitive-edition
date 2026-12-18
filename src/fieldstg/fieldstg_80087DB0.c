@@ -1396,12 +1396,43 @@ void fieldstg_sprites_update(FieldstgSprites *obj, FieldstgSpots **data) {
         sprite_init(&sprite);
         sprite.set_vram_pos(0x140, 0x100);
         sprite.set_clut8_pos(0, 0x1F0);
+#ifdef PC_PORT
+        {
+            s32 *bank_stage = obj->file != 0 ? cdload_module.get_subfile_by_id(obj->file) : NULL;
+            s32 *bank_common = cdload_module.get_subfile_by_id(0x1600000);
+#endif
         for (i = 0; entry->present != 0; entry++, i++) {
             if (entry->shown != 0) {
+                s32 visible;
+
                 x = entry->type == 0xFF ? entry->x - 50 : entry->x;
                 y = entry->type == 0xFF ? entry->y - 100 : entry->y;
-                if (x >= view.x - entry->present && view.x + view.w >= x && y >= view.y - entry->present
-                    && view.y + view.h >= y) {
+                visible = (x >= view.x - entry->present && view.x + view.w >= x && y >= view.y - entry->present
+                    && view.y + view.h >= y);
+#ifdef PC_PORT
+                if (!visible) {
+                    s32 *bank = (entry->type == 0xFF && entry->priority != 0) ? bank_common : bank_stage;
+                    s32 min_x, max_x, min_y, max_y;
+
+                    if (entry->anim_mode == 1 && entry->first_frame <= entry->last_frame) {
+                        s32 f;
+
+                        for (f = entry->first_frame; f <= entry->last_frame; f++) {
+                            if (sprite_frame_bounds(bank, f, &min_x, &max_x, &min_y, &max_y)
+                                && entry->x + max_x > view.x && entry->x + min_x < view.x + view.w
+                                && entry->y + max_y > view.y && entry->y + min_y < view.y + view.h) {
+                                visible = 1;
+                                break;
+                            }
+                        }
+                    } else if (sprite_frame_bounds(bank, entry->sprite, &min_x, &max_x, &min_y, &max_y)
+                        && entry->x + max_x > view.x && entry->x + min_x < view.x + view.w
+                        && entry->y + max_y > view.y && entry->y + min_y < view.y + view.h) {
+                        visible = 1;
+                    }
+                }
+#endif
+                if (visible) {
                     switch (entry->anim_mode) {
                     case 1:
                         if (entry->frame_timer < 0x100) {
@@ -1465,6 +1496,9 @@ void fieldstg_sprites_update(FieldstgSprites *obj, FieldstgSpots **data) {
                 }
             }
         }
+#ifdef PC_PORT
+        }
+#endif
         break;
     }
 }
@@ -2105,7 +2139,11 @@ static inline void fieldstg_manager_setup_screen(void) {
     layer->set_bg_color(layer, 1, 1, 1);
     gfx_module.funcs.create_layer(&rect, 1, 0x1001);
     layer = gfx_module.funcs.create_layer(&rect, 4, 0x1002);
+#ifdef PC_PORT
+    layer->alloc_callbacks(layer, 128);
+#else
     layer->alloc_callbacks(layer, 50);
+#endif
     gfx_module.funcs.create_layer(&rect, 1, 0x1004);
     layer = gfx_module.funcs.create_layer(&rect, 1, 0x1003);
     layer->set_bg_color(layer, 1, 1, 1);
@@ -5139,7 +5177,7 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
             s32 is_sprint = def_on() && def_dash_unlocked() && obj->base.key2 == 0 && obj->base.key1 != 0x146 &&
                             obj->base.key1 != 0x147 && fieldstg_stage.menu_open == 0 &&
                             fieldstg_stage.event_running == 0 && fieldstg_stage.battle_starting == 0 &&
-                            (pad_state.get_held(0) & 0x2000) != 0;
+                            port_field_button_held(PORT_FIELD_DASH, pad_state.get_held(0));
             s32 substeps = (is_digmon || is_sprint) ? 5 : 1;
             s32 si;
 
@@ -5563,6 +5601,9 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
                 obj->dir = (obj->talker->dir + 4) & 7;
             }
 #ifdef PC_PORT
+            if (!special) {
+                dw3_travel_guardromon_talk(obj);
+            }
             if (!special && def_story_npc_talk(obj->base.key1, talk->message)) {
                 break;
             }
@@ -5582,6 +5623,11 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
             obj->base.next_substep(obj);
             break;
         case 1:
+#ifdef PC_PORT
+            if (!special) {
+                dw3_travel_guardromon_talk_tick(obj);
+            }
+#endif
             if (data[3] == NULL) {
 #ifdef PC_PORT
                 if (!special) {
@@ -5601,7 +5647,11 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
                 }
 #endif
                 if (!special) {
+#ifdef PC_PORT
+                    obj->base.set_step(obj, dw3_travel_guardromon_animating(obj) ? 0 : 1);
+#else
                     obj->base.set_step(obj, 1);
+#endif
                 } else {
                     obj->base.set_state(obj, OBJECT_STATE_END);
                 }

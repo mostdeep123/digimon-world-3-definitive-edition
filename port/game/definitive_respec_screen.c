@@ -194,11 +194,14 @@ static void board_fill(void) {
         rs.note->set_text(rs.note, (u8 *)rs.msg, -1);
         rs.note->set_palette(rs.note, rs.msg_pal);
     }
-    rs.hint->set_text(rs.hint,
-                      (u8 *)(rs.phase == RS_PICK ? def_str_RsKeysFrom
-                             : rs.phase == RS_DEST ? def_str_RsKeysTo
-                                                   : def_str_RsKeysPay),
-                      -1);
+    {
+        static unsigned char hint_buf[160];
+        const unsigned char *raw = rs.phase == RS_PICK ? def_str_RsKeysFrom
+                                 : rs.phase == RS_DEST ? def_str_RsKeysTo
+                                                       : def_str_RsKeysPay;
+        port_button_expand(raw, hint_buf, sizeof(hint_buf));
+        rs.hint->set_text(rs.hint, hint_buf, -1);
+    }
     rs.cursor->set_pos(rs.cursor, row_x(rs.sel) - 12, row_y(rs.sel));
 }
 
@@ -333,9 +336,9 @@ static void board_input(void) {
         move_to(RS_LEFT + row);
     } else if ((PAD_PRESSED(7) || PAD_REPEAT(7)) && k >= RS_LEFT) {
         move_to(row < RS_LEFT ? row : RS_LEFT - 1);
-    } else if (PAD_PRESSED(10) && rs.phase == RS_PICK) {
+    } else if (PAD_PRESSED(port_button_game_bit(PORT_BUTTON_TAB_PREV)) && rs.phase == RS_PICK) {
         next_partner(-1);
-    } else if (PAD_PRESSED(11) && rs.phase == RS_PICK) {
+    } else if (PAD_PRESSED(port_button_game_bit(PORT_BUTTON_TAB_NEXT)) && rs.phase == RS_PICK) {
         next_partner(1);
     } else if (PAD_PRESSED(13)) {
         confirm();

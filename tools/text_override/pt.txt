@@ -836,7 +836,7 @@ ITMINF 359: Afinidade de Trevas +200.
 # The pig's stat swap (port/game/definitive_respec_screen.c): after his line (TALK05 79) his board moves 100 raw
 # points of one stat of a partner to another of the same partner, for a price that climbs from 1,000 to 100,000 Bits.
 $RsTitle: Troca de Status
-$RsKeysFrom: Botão ×: Tirar 100 daqui   Botão △: Sair<1>L1/R1: Digimon
+$RsKeysFrom: Botão ×: Tirar 100 daqui   Botão △: Sair<1>{TAB_PREV}/{TAB_NEXT}: Digimon
 $RsKeysTo: Botão ×: Pôr 100 aqui<1>Botão △: Voltar
 $RsKeysPay: Botão ×: Pagar<1>Botão △: Voltar
 $RsPrice: "Preço "
@@ -4224,7 +4224,7 @@ $MsgRelay: Próxima troca grátis!
 $MsgBreak: Resistência caiu!
 $Bestiary: Bestiário
 $BestiaryMenu: BESTIÁRIO
-$BestiaryHint: L1/R1: Página
+$BestiaryHint: {TAB_PREV}/{TAB_NEXT}: Página
 $Slash: /
 $LevelTpFull: <5,1><1>Nível <5,2>! TP cheio: treine!<2,2>
 $TrainPityPrefix: Pity:
@@ -4233,7 +4233,7 @@ $TrainPityDigits: 0123456789
 $TrainPityReady: Próx. 100%!
 $EvoOpen: □ Próx. Formas
 $EvoTitle: Próx. Formas
-$EvoKeys: ↑↓ Forma   L1/R1 Parceiro   △ Voltar
+$EvoKeys: ↑↓ Forma   {TAB_PREV}/{TAB_NEXT} Parceiro   △ Voltar
 $EvoLv: Nv
 $EvoLevel: Nível
 $EvoReady: Pronto
@@ -4335,9 +4335,9 @@ $BMNoRoom: Sem espaço: limite de 99 por material.
 $BMTierLow: Core fraco demais para este tier.
 $BMNoBits: Bits insuficientes.
 $BMBagFull: Não cabe mais na mochila.
-$BMKeysTrade: ↑↓ Escolher   L1/R1 Aba<1>× Trocar   △ Voltar
+$BMKeysTrade: ↑↓ Escolher   {TAB_PREV}/{TAB_NEXT} Aba<1>× Trocar   △ Voltar
 $BMKeysPick: ↑↓ Material<1>× Trocar um   △ Voltar
-$BMKeysReplica: ↑↓ Escolher   L1/R1 Aba<1>× Comprar   △ Voltar
+$BMKeysReplica: ↑↓ Escolher   {TAB_PREV}/{TAB_NEXT} Aba<1>× Comprar   △ Voltar
 $BMKeysArmed: × Comprar<1>△ Voltar
 $RushPlus:
 $RushExp: " EXP"
@@ -4444,8 +4444,8 @@ $GuideTabAuctions: Leilões
 $GuideMain: Rota Principal
 $GuideGoTo: "Ir para: "
 $GuideSep: " - "
-$GuideKeysQuest: L1/R1: Leilões<1>Botão △: Voltar
-$GuideKeysAuctions: L1/R1: Missão<1>Botão △: Voltar
+$GuideKeysQuest: {TAB_PREV}/{TAB_NEXT}: Leilões<1>Botão △: Voltar
+$GuideKeysAuctions: {TAB_PREV}/{TAB_NEXT}: Missão<1>Botão △: Voltar
 $GuideKeysTravel: Botão ×: Ir para El Dorado<1>Botão △: Voltar
 $GuideKeysTravel2: Botão ×: Confirmar viagem<1>Botão △: Voltar
 $GuideBit: " BIT"
@@ -4664,10 +4664,10 @@ $SupFled: "   Fugiu "
 $SupHeld: "Cristais atuais "
 $SupPrice: "   Vende por "
 $SupBits: " Bits"
-$SupKeysStart: Botão ×: Caçar   Botão □: Vender cristal<1>Botão △: Sair   R1: Visuais
-$SupKeysCancel: Botão ×: Cancelar caçada<1>Botão △: Sair   R1: Visuais
+$SupKeysStart: Botão ×: Caçar   Botão □: Vender cristal<1>Botão △: Sair   {TAB_NEXT}: Visuais
+$SupKeysCancel: Botão ×: Cancelar caçada<1>Botão △: Sair   {TAB_NEXT}: Visuais
 $SupKeysConfirm: Botão ×: Cancelar (ele se cura)<1>Botão △: Voltar
-$SupKeysLocked: Botão □: Vender cristal<1>Botão △: Sair   R1: Visuais
+$SupKeysLocked: Botão □: Vender cristal<1>Botão △: Sair   {TAB_NEXT}: Visuais
 $SupBusy: Termine ou cancele a caçada antes.
 $SupStarted: A caçada começou. Siga a bússola!
 $SupTutGiven: Sua primeira caçada começou. Siga a bússola!
@@ -4686,7 +4686,15 @@ $SupSkinOwn: Conquistado em uma caçada.
 $SupSkinOriginal: Cores originais.
 $SupSkinSet: Pronto. Ande para ver.
 $SupSkinLocked: Vença a caçada antes.
-$SupKeysSkins: Botão ×: Usar<1>Botão △: Sair   L1: Caçadas
+$SupKeysSkins: Botão ×: Usar   Botão △: Sair<1>{TAB_PREV}: Caçadas   {TAB_NEXT}: Lojas
+# The Sepikmon's third page: where each rare item the shops and the Black Market ask for is found (definitive_superhunt_screen.c).
+$IlTitle: Onde achar
+$IlWhere: Encontrado em
+$IlHeld: "Tem "
+$IlNeeds: "Pede "
+$IlMore: " mais"
+$IlNoPlace: Nenhum lugar selvagem
+$IlKeys: {TAB_PREV}/{TAB_NEXT}: Trocar aba<1>Botão △: Sair
 $MaterialsMenu: MATERIAIS
 $Materials: Materiais
 $MatCommon: Material de Caça
@@ -4844,7 +4852,7 @@ SKLINF 98: Magia de Máquina.
 SKLINF 99: Magia de Trevas. Chance de KO.
 SKLINF 100: Chance de reviver aliados (Sab).
 SKLINF 101: Atq Mágico. Chance de Paralisia.
-SKLINF 102: Ataque Mágico.
+SKLINF 102: Ataque físico.
 SKLINF 103: Magia de Trevas. 3 acertos.
 SKLINF 104: Magia de Trevas.
 SKLINF 105: Magia de Fogo.
@@ -5087,7 +5095,7 @@ $GymT6: Inimigos especiais
 $GymT6P0: No INFO, um ! antes do nome diz<1>que o inimigo tem regra própria,<1>com um ícone e a explicação:<1>- Escudo: toma pouco dano até<1>  você acertar a fraqueza.<1>- Escudo vermelho: só a fraqueza<1>  passa inteira, sempre.
 $GymT6P1: - SHIFT!: a fraqueza dele muda.<1>  Olhe o INFO de novo.<1>No INFO, a fila mostra quem age:<1>losango vermelho é o inimigo,<1>círculo azul é você. Dois losangos<1>antes do círculo: ele age 2 vezes.<1>Dica: cure ou defenda antes.
 $GymT7: Buffs e debuffs
-$GymT7P0: BUFF sobe um atributo (ataque,<1>defesa, velocidade); DEBUFF baixa.<1>Uma seta para cima ou para baixo<1>ao lado do Digimon mostra cada um.<1>Iguais não somam: vale o maior.<1>Resist Down (uma técnica) cria<1>uma fraqueza nova no inimigo.<1>Dica: chefe recebe debuff inteiro.
+$GymT7P0: BUFF sobe um atributo (ataque,<1>defesa, velocidade); DEBUFF baixa.<1>Setas ao lado do Digimon mostram:<1>de uma a três, o nível dele.<1>Iguais não somam: vale o maior.<1>Resist Down cria uma fraqueza no<1>inimigo, um nível a mais por uso.<1>Dica: chefe recebe debuff inteiro.
 $GymT8: Moldado pelas chamas
 $GymT8P0: Contra inimigos mais fortes, golpes<1>elementais deles (☆ ★ ● ◆ ■ ▲ ▼)<1>podem bater muito mais pesado se<1>os seus atributos principais ainda<1>estiverem baixos para aquela área.
 $GymT8P1: A afinidade com ☆ Fogo tempera<1>esse impacto: quanto mais ☆ Fogo<1>você treina, menor o dano extra de<1>QUALQUER elemento inimigo, até<1>sumir por completo.<1>Dica: treine ☆ Fogo se a magia<1>inimiga começar a doer demais.

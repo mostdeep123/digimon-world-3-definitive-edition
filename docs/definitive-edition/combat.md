@@ -36,16 +36,16 @@ at the moment of the hit, so a debuff that takes a neutral family to 80 or less 
 recalibrated to the magic table (MP costs unchanged), so a physical technique or a basic attack is purely physical. The
 technique lists show it where the game drew its red (physical) and blue (magic) class marks: a fist for a physical
 technique, the element's picture for elemental magic, the Spirit picture for magic with no element; healing and support
-keep the game's mark. An enemy using one of these techniques casts it as magic too. Thirteen player signature
+keep the game's mark. An enemy using one of these techniques casts it as magic too. Twelve player signature
 techniques that had no element as physical blows became magic, with elements that fit each one: Fire:
 WarGreymon's Terra Force, Taomon, Marsmon, Seraphimon; Machine: Armormon, Paildramon, Cannondramon, Imperialdramon-F;
-Dark: Beelzemon, Devimon, Imperialdramon, GranKuwagamon; and no element: Omnimon's T-Sword and Imperialdramon-P's Omega
-Blade. Each one's power (times its hits) keeps the rank its physical blow had among the signatures of about the same
+Dark: Beelzemon, Devimon, Imperialdramon, GranKuwagamon; plus Omnimon's T-Sword as magic with no element.
+Each one's power (times its hits) keeps the rank its physical blow had among the signatures of about the same
 MP, carried to the same rank among the player's magic of that MP (ratio kept within 0.7..1.4, a hit never past 800).
 Left physical on purpose: the counter stance of Gallantmon's Final Purification and Grizzmon's Maul Attack (a counter
 does not go through the technique's damage), Hookmon's Captain Cannon (its critical chance is a physical blow's) and
 the ones that stay pure physical blows (Kumamon, Monmon, Veemon, Dinohumon, Stingmon, GrapLeomon, Rosemon,
-GuardiAngemon).
+GuardiAngemon, Imperialdramon-P's Omega Blade).
 
 Hitting a weakness with elemental magic **staggers** the enemy (the game's word for it is the `WEAK!` callout, then the
 enemy takes its tired pose) and gives you **one more** action. Each weak family gives its extra action once per round (a round starts with each normal action; an

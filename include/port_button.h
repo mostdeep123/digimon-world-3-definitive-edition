@@ -30,12 +30,18 @@ typedef enum PortButton {
     PORT_BUTTON_DOWN,
     PORT_BUTTON_LEFT,
     PORT_BUTTON_RIGHT,
+    PORT_BUTTON_TAB_PREV,
+    PORT_BUTTON_TAB_NEXT,
+    PORT_BUTTON_PAGE_PREV,
+    PORT_BUTTON_PAGE_NEXT,
     PORT_BUTTON_COUNT
 } PortButton;
 
 #define PORT_BUTTON_ROWS 16 /* the PS1 pad's bits */
 #define PORT_BUTTON_TEXT 24 /* room for any action's message-window text, NUL included */
 #define PORT_BUTTON_LABEL 16
+#define PORT_BUTTON_TOK_TAB_PREV 0xFE
+#define PORT_BUTTON_TOK_TAB_NEXT 0xFF
 
 /* What one player's buttons look like. By PS1 row (the bit of pad.map's first column):
  *   place:  the PS1 bit whose position the row's button is at (identity when nothing is remapped), -1 none;
@@ -97,6 +103,7 @@ int port_button_place_text_in(const PortButtonCtx *c, int place, unsigned char *
 /* A face symbol met in a game text (`01 code`): the letter glyph to draw instead (0: none) and, in *ext, the symbol to
  * draw when there is no letter or the font lacks it. Any other code comes back in *ext unchanged. */
 int port_button_symbol_in(const PortButtonCtx *c, unsigned char code, unsigned char *ext);
+int port_button_expand_in(const PortButtonCtx *c, const unsigned char *src, unsigned char *out, int cap);
 
 /* ---- the game's (port_button_ctx: game_mods.c, the player's pad.map and features) ---- */
 const PortButtonCtx *port_button_ctx(void);
@@ -105,6 +112,7 @@ const char *port_button_label(PortButton a); /* a buffer per action: stable unti
 char port_button_mini(PortButton a);
 int port_button_place_text(int place, unsigned char *out, int cap);
 int port_button_symbol(unsigned char code, unsigned char *ext);
+int port_button_expand(const unsigned char *src, unsigned char *out, int cap);
 
 /* Every action x every built-in case (port_button.c's sheet table) x every form, then the context in use.
  * port_button_sheet_case fills case i's source and context and returns its title (NULL past the last). */

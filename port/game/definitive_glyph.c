@@ -55,3 +55,53 @@ void def_glyph_number(unsigned char *buf, int *p, int size, int n) {
     }
     buf[*p] = 0;
 }
+
+int def_glyph_chars(const unsigned char *s) {
+    int n = 0;
+
+    for (; s != NULL && *s != 0; s++) {
+        n++;
+        if (*s == 0x01 && s[1] != 0) { /* an extra glyph is two bytes */
+            s++;
+        }
+    }
+    return n;
+}
+
+/* The old games' name scroll: a text too wide for its place shows `max` glyphs of it, rests, slides one glyph at a time to
+ * its end, rests, and slides back. The window has no clipping, so the slice itself is what changes. */
+void def_glyph_marquee(unsigned char *out, int size, const unsigned char *s, int max, int tick) {
+    enum { REST = 45, STEP = 7 };
+    int start[128], n = 0, off, travel, cycle, at, p = 0, i, end;
+    const unsigned char *q;
+
+    if (size < 1) {
+        return;
+    }
+    out[0] = 0;
+    for (q = s; q != NULL && *q != 0 && n < 127; q += (*q == 0x01 && q[1] != 0) ? 2 : 1) {
+        start[n++] = (int)(q - s);
+    }
+    start[n] = (int)(q - s);
+    if (n <= max || max < 1) {
+        def_glyph_put(out, &p, size, s);
+        return;
+    }
+    travel = n - max;
+    cycle = 2 * (REST + travel * STEP);
+    at = (tick < 0 ? 0 : tick) % cycle;
+    if (at < REST) {
+        off = 0;
+    } else if (at < REST + travel * STEP) {
+        off = (at - REST) / STEP;
+    } else if (at < 2 * REST + travel * STEP) {
+        off = travel;
+    } else {
+        off = travel - (at - 2 * REST - travel * STEP) / STEP;
+    }
+    end = off + max;
+    for (i = start[off]; i < start[end] && p < size - 1; i++) {
+        out[p++] = s[i];
+    }
+    out[p] = 0;
+}

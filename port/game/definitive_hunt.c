@@ -103,6 +103,12 @@ static void put_rare_name(unsigned char *buf, int *p, int size, int t) {
     put_numeral(buf, p, size, t);
 }
 
+void def_hunt_rare_name(unsigned char *buf, int *p, int size, int t) {
+    if (t >= 0 && t < def_hunt_target_count) {
+        put_rare_name(buf, p, size, t);
+    }
+}
+
 void def_hunt_target_name(unsigned char *buf, int *p, int size, int t) {
     const unsigned char *name;
 
