@@ -9,6 +9,10 @@
 #include "sound.h"
 #include "gfx.h"
 #include "psyq/libc2.h"
+#ifdef PC_PORT
+extern void def_raider_reset(void);
+extern void def_fieldstg_ghost_reset(void);
+#endif
 
 /* Entry of gamestate_conditions (gamestate_check_condition), terminated by id 0xFF. */
 typedef struct GamestateCondition {
@@ -702,6 +706,10 @@ void gamestate_update_map_flags(void) {
 }
 
 void gamestate_new_game(void) {
+#ifdef PC_PORT
+    def_fieldstg_ghost_reset();
+    def_raider_reset();
+#endif
     heap_funcs.bzero(&gamestate_data, OFFSETOF(GamestateData, map));
     gamestate_data.map = 0x1600;
     gamestate_data.next_map = 0x1600;
@@ -737,6 +745,13 @@ s32 gamestate_get_map_entry(void) {
 }
 
 void gamestate_set_next_map(s32 arg0, s32 arg1) {
+#ifdef PC_PORT
+    if (arg0 == 0xE00) {
+        /* Returning to the title/Game Over screen starts a new Ghost session. */
+        def_fieldstg_ghost_reset();
+        def_raider_reset();
+    }
+#endif
     gamestate_data.next_map = arg0;
     gamestate_data.map_entry = arg1;
 }

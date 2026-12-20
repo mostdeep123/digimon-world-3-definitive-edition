@@ -54,7 +54,7 @@ enum { DISC_OK, DISC_BAD_IMAGE, DISC_BAD_FILE };
 enum { HI_PLAY, HI_GAME, HI_VIDEO, HI_HUD, HI_CONTROLS, HI_SAVES, HI_DEBUG, HI_RESET, HI_COUNT };
 #define HOME_ROW_Y 74
 #define HOME_ROW_STEP 43
-enum { GAME_LANG, GAME_FF, GAME_LOAD, GAME_SKIP, GAME_BATTLES, GAME_HIT, GAME_BTEXT, GAME_TOUCHPAD, GAME_DISC, GAME_N };
+enum { GAME_LANG, GAME_FF, GAME_LOAD, GAME_SKIP, GAME_BATTLES, GAME_HIT, GAME_BTEXT, GAME_RAIDER, GAME_TOUCHPAD, GAME_DISC, GAME_N };
 #define GAME_ROW_STEP 31
 enum { VIDEO_WIDESCREEN, VIDEO_SCALING, VIDEO_HZ, VIDEO_RENDERER, VIDEO_FILTER, VIDEO_RESOLUTION, VIDEO_SUBPIXEL, VIDEO_FMV_CROP, VIDEO_N };
 #define CTRL_ROW_STEP 26 /* glyphs, eight buttons, TURBO, WIND DASH and CANDY: the last clears the footer */
@@ -550,6 +550,7 @@ static void start_game(int sync) {
         go(S_ERROR, 0, +1);
         return;
     }
+    setenv("DW3_RAIDER_TEST", c.raider ? "1" : "0", 1);
     launch_t0 = plat_now_ms();
     launch_prev_ms = launch_t0;
     launch_pct = 0;
@@ -698,7 +699,7 @@ static void draw_game(void) {
     }
     const char *lab[GAME_N] = {
         "LANGUAGE", "FAST-FORWARD", "FAST LOAD", "SKIP DIALOGUES", "SKIP BATTLE ANIMS",
-        "   HIT REACTION", "BATTLE TEXT", "FLOATING PAD", "DISC IMAGE"
+        "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "FLOATING PAD", "DISC IMAGE"
     };
     const char *val[GAME_N] = {
         lang_label[c.lang < 0 || c.lang > 6 ? 0 : c.lang],
@@ -708,6 +709,7 @@ static void draw_game(void) {
         c.battles ? "ON" : "OFF",
         c.battles ? (c.hit ? "ON" : "OFF") : "-",
         bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext],
+        c.raider ? "ON" : "OFF",
         c.touch_pad ? "ON" : "OFF",
         disc_short
     };
@@ -719,6 +721,7 @@ static void draw_game(void) {
         "Battle moves play without their animation.",
         "Keep the hit flinch while animations are skipped.",
         "SKIP: battle text hidden. ASYNC: queued in the HUD without pausing.",
+        "Ghost invasion. Spawns randomly when ON.",
         "On-screen floating touch controls during gameplay.",
         "Pick or change your .cue / .bin disc file."
     };
@@ -1280,6 +1283,7 @@ static void activate_game_row(int row, int dir) {
     case GAME_BATTLES: c.battles = !c.battles; if (!c.battles) c.hit = 0; break;
     case GAME_HIT: if (c.battles) c.hit = !c.hit; break;
     case GAME_BTEXT: c.btext = c.btext == 2 ? 1 : 2; (void)dir; break;
+    case GAME_RAIDER: c.raider = !c.raider; break;
     case GAME_TOUCHPAD: c.touch_pad = !c.touch_pad; break;
     case GAME_DISC: pick_disc_android(); break;
     }

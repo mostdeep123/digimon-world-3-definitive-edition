@@ -207,6 +207,7 @@ void cfg_defaults(Cfg *c) {
     c->ff = 3;
     c->load = 3; /* faster loading on at 8x */
     c->btext = 1; /* skip: default */
+    c->raider = 0; /* opt-in until the player enables AI Raider */
     c->ff_n = 2; /* turbo: SELECT + R1, toggled */
     c->ff_btns[0] = K_SELECT;
     c->ff_btns[1] = K_R1;
@@ -529,6 +530,7 @@ static void cfg_read_settings(Cfg *c, const char *j) {
     c->skip = j_bool(j, "mods/skip_dialogues/enabled", c->skip);
     c->battles = j_bool(j, "mods/battle_animations/enabled", c->battles);
     c->hit = c->battles && j_bool(j, "mods/battle_animations/hit_reaction", c->hit);
+    c->raider = j_bool(j, "mods/ai_raider/enabled", c->raider);
     if (j_str(j, "mods/battle_text/mode", s, sizeof(s))) c->btext = idx_of(btext_names, 3, s, c->btext) == 2 ? 2 : 1; /* "off" reads as skip */
     if (j_bool(j, "mods/preset_language/enabled", 1) && j_str(j, "mods/preset_language/language", s, sizeof(s)))
         c->lang = !strcmp(s, "usa") ? 0 : idx_of(lang_names, 7, s, c->lang);
@@ -794,6 +796,7 @@ static int write_settings(const Cfg *c) {
         "    \"skip_dialogues\": { \"enabled\": %s, \"fast_forward_waits\": false },\n"
         "    \"battle_animations\": { \"enabled\": %s, \"hit_reaction\": %s },\n"
         "    \"battle_text\": { \"enabled\": true, \"mode\": \"%s\" },\n"
+        "    \"ai_raider\": { \"enabled\": %s },\n"
         "    \"preset_language\": { \"enabled\": true, \"language\": \"%s\" },\n"
         "    \"widescreen\": { \"enabled\": %s },\n"
         "    \"battle_menu\": { \"enabled\": true, \"fight\": \"%s\", \"tech\": \"%s\", \"digivolve\": \"%s\", \"tag\": \"%s\", "
@@ -810,6 +813,7 @@ static int write_settings(const Cfg *c) {
         c->load ? "true" : "false", load_names[c->load ? c->load : 3],
         c->skip ? "true" : "false", c->battles ? "true" : "false", c->battles && c->hit ? "true" : "false",
         btext_names[c->btext == 2 ? 2 : 1],
+        c->raider ? "true" : "false",
         lang_names[c->lang < 0 || c->lang > 6 ? 0 : c->lang], vw ? "true" : "false",
         hud_name(c->hud[H_FIGHT]), hud_name(c->hud[H_TECH]), hud_name(c->hud[H_DV]),
         hud_name(c->hud[H_TAG]), hud_name(c->hud[H_ITEM]), hud_name(c->hud[H_RUN]), hud_name(c->hud[H_INSPECT]), hud_name(c->hud[H_BLAST]),

@@ -52,6 +52,22 @@
 #define fieldstg_ghost_last_sprite_file (fieldstg_ghost_state_get()->last_sprite_file)
 #define fieldstg_ghost_last_anim_scripts (fieldstg_ghost_state_get()->last_anim_scripts)
 #define fieldstg_ghost_has_last_sample (fieldstg_ghost_state_get()->has_last_sample)
+#define fieldstg_ghost_playback_rng (fieldstg_ghost_state_get()->playback_rng)
+
+/* Ghost playback must not consume the game's RNG: doing so changes encounters, drops and
+ * replay state hashes. This stream is deliberately local and reset with the Ghost state. */
+static u32 fieldstg_ghost_random(void) {
+    u32 value = fieldstg_ghost_playback_rng;
+
+    if (value == 0) {
+        value = 0x6D2B79F5;
+    }
+    value ^= value << 13;
+    value ^= value >> 17;
+    value ^= value << 5;
+    fieldstg_ghost_playback_rng = value;
+    return value;
+}
 
 static FieldstgGhostMapStorage *fieldstg_ghost_find_map(s32 map_id, s32 create) {
     FieldstgGhostMapStorage *free_slot = NULL;
@@ -232,17 +248,10 @@ static void fieldstg_ghost_record_local_sample(FieldstgActor *player) {
     sample->frame_file = (u32)player->frame_file;
     sample->frame_x = player->frame_x;
     sample->frame_y = player->frame_y;
-    sample->anim = player->anim;
-    sample->step =
-        (player->base.step == 0x4D || player->base.step == 0x4E) ? 1 : 0;
-    sample->sprite_file = (u32)player->sprite_file;
-    memcpy(sample->anim_scripts, player->anim_scripts,
-           sizeof(sample->anim_scripts));
-
     if ((fieldstg_ghost_recording_count % 60) == 1) {
-        port_log("ghost record: map=%d sample=%d dir=%d anim=%d frame=%08X pos=(%d,%d) time=%u",
+        port_log("ghost record: map=%d sample=%d dir=%d frame=%08X pos=(%d,%d) time=%u",
                  map_id, fieldstg_ghost_recording_count,
-                 sample->dir, sample->anim, sample->frame_file,
+                 sample->dir, sample->frame_file,
                  sample->x, sample->y, sample->timestamp);
     }
 
@@ -250,7 +259,8 @@ static void fieldstg_ghost_record_local_sample(FieldstgActor *player) {
     fieldstg_ghost_last_y = player->pixel_pos.y << 8;
     fieldstg_ghost_last_dir = player->dir;
     fieldstg_ghost_last_anim = player->anim;
-    fieldstg_ghost_last_anim_slow = sample->step;
+    fieldstg_ghost_last_anim_slow =
+        (player->base.step == 0x4D || player->base.step == 0x4E) ? 1 : 0;
     fieldstg_ghost_last_sprite_file = (u32)player->sprite_file;
     memcpy(fieldstg_ghost_last_anim_scripts, player->anim_scripts,
            sizeof(fieldstg_ghost_last_anim_scripts));
@@ -288,6 +298,7 @@ void fieldstg_ghost_reset(void) {
     memset(fieldstg_ghost_last_anim_scripts, 0,
            sizeof(fieldstg_ghost_last_anim_scripts));
     fieldstg_ghost_has_last_sample = 0;
+    fieldstg_ghost_playback_rng = 0x6D2B79F5;
 
     fieldstg_ghost_config.enabled = 0;
     fieldstg_ghost_config.actor_id = 0;
@@ -408,7 +419,7 @@ void fieldstg_ghost_playback_update(void) {
 
             if (map->playback_elapsed[i] >= map->track_duration[i]) {
                 map->playback_active[i] = 0;
-                map->playback_wait_frames[i] = 300 + (pad_random.next() % 301);
+                map->playback_wait_frames[i] = 300 + (fieldstg_ghost_random() % 301);
             }
         } else if (map->playback_wait_frames[i] > 0) {
             map->playback_wait_frames[i]--;
@@ -841,6 +852,11 @@ FieldstgSprite *fieldstg_sprites_find_next(void);
 s32 fieldstg_loader_run(Object *obj);
 void fieldstg_manager_update();
 void fieldstg_start_battle(s32 battle);
+#ifdef PC_PORT
+void def_raider_battle_prepare(int battle);
+void def_raider_rush_float_begin(void);
+void def_raider_rush_float_end(void);
+#endif
 void fieldstg_actor_effect_update();
 void fieldstg_launch_update();
 void fieldstg_spots_hint_update();
@@ -2575,6 +2591,12 @@ void fieldstg_start_battle(s32 battle) {
     if (mgr == NULL) {
         return;
     }
+#ifdef PC_PORT
+    /* A random encounter may be triggered by the player's actor after the
+     * camera already ran the Raider. Disarm it before FIELDSTG replaces its
+     * heap, otherwise returning from the battle can run a stale actor pointer. */
+    def_raider_battle_prepare(battle);
+#endif
     fieldstg_stage.event_running = 1;
     fieldstg_stage.battle_starting = 1;
     mgr->next_map = gamestate_data.progress != 0x2B ? 0x600 : 0xE0A;
@@ -3608,6 +3630,11 @@ void fieldstg_camera_apply(FieldstgCamera *obj) {
 
 #ifdef PC_PORT
 void fieldstg_rush_frame(void);
+int def_raider_is_actor(const void *actor);
+void def_raider_collision_log(FieldstgActor *actor, s32 attempted_x, s32 attempted_y);
+#endif
+#ifdef PC_PORT
+void def_raider_frame(void);
 #endif
 
 void fieldstg_camera_update(FieldstgCamera *obj) {
@@ -3630,6 +3657,9 @@ void fieldstg_camera_update(FieldstgCamera *obj) {
     case OBJECT_STATE_DONE:
         break;
     case OBJECT_STATE_RUN:
+#ifdef PC_PORT
+        def_raider_frame(); /* opt-in AI Raider; separate from passive Local Ghosts on the host ports */
+#endif
         switch (obj->base.step) {
         case 0:
 #ifdef PC_PORT
@@ -4671,6 +4701,7 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
     s32 dx;
 #ifdef PC_PORT
     s32 own_art;
+    static int raider_draw_probe_count;
 #endif
 
     if (obj->base.state == OBJECT_STATE_RUN) {
@@ -4684,6 +4715,12 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
          * before the sprite's packet is taken; the game's figure is then left out, its shadow kept */
         own_art = dw3_velvet_actor_art(obj, ot, pos.x, pos.y - (obj->height >> 8));
         def_story_npc_indicator_draw(obj->base.key1, layer, pos.x, pos.y - (obj->height >> 8) + obj->frame_y);
+        if (def_raider_is_actor(obj) && raider_draw_probe_count++ < 8) {
+            port_log("raider draw callback: state=%d id=%d type=%d own_art=%d pos=%d,%d frame=%dx%d frame_file=%08X vram=%d,%d uv=%d,%d depth=%d",
+                     obj->base.state, obj->base.key1, obj->base.key2, own_art,
+                     pos.x, pos.y, obj->frame_w, obj->frame_h, obj->frame_file,
+                     vram->image_x, vram->image_y, vram->u, vram->v, obj->depth);
+        }
 #endif
         poly = gfx_module.funcs.get_packet();
         pos.y -= obj->height >> 8;
@@ -4721,6 +4758,12 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
         poly->clut = getClut(vram->clut_x, vram->clut_y);
         poly->tpage = getTPage(0, 0, vram->tpage_x, vram->tpage_y);
 #ifdef PC_PORT
+        if (def_raider_is_actor(obj)) {
+            /* Use the field's normal textured-actor path; tint it spectral red without injecting
+             * extra packets into the alert's UI layer. */
+            setSemiTrans(poly, 1);
+            setRGB0(poly, 0xFF, 0x48, 0x50);
+        }
         if (!own_art) {
             POLY_FT4 base_poly = *poly;
             addPrim(ot, poly);
@@ -4786,9 +4829,8 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
                     ghost_state = &fieldstg_ghost_anim[track_slot];
 
                     if ((ghost_debug_draw_count % 120) == 1) {
-                        port_log("ghost playback: slot=%d dir=%d player_dir=%d anim=%d player_anim=%d frame=%08X player_frame=%08X",
+                        port_log("ghost playback: slot=%d dir=%d player_dir=%d frame=%08X player_frame=%08X",
                                  track_slot, ghost_sample.dir, obj->dir,
-                                 ghost_sample.anim, obj->anim,
                                  ghost_sample.frame_file, (u32)obj->frame_file);
                     }
 
@@ -5200,8 +5242,32 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
                 obj->pos.y += run.y;
                 obj->pixel_pos.x = obj->pos.x >> 8;
                 obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
-                if (gamestate_data.funcs.get_map() != 0x22D && obj->base.key2 == 0) {
-                    fieldstg_actor_collide(obj);
+                /* WSTAG415/map 0x22D has a game-specific collision exception (the ride
+                 * sequence), but the standalone Raider still needs terrain/tree collision
+                 * there so its pursuit cannot pass through the forest obstacles. */
+                if ((gamestate_data.funcs.get_map() != 0x22D || def_raider_is_actor(obj)) &&
+                    (obj->base.key2 == 0 || def_raider_is_actor(obj))) {
+                    s32 raider_actor = def_raider_is_actor(obj);
+                    s32 saved_key2 = obj->base.key2;
+                    s32 attempted_x = obj->pos.x;
+                    s32 attempted_y = obj->pos.y;
+                    s32 collided;
+                    if (raider_actor) {
+                        /* The NPC collision cache includes key2==1 actors. Temporarily remove
+                         * the raider from that set while probing its own hitbox. */
+                        obj->base.key2 = 0;
+                        fieldstg_actor_boxes_frame = -1;
+                    }
+                    collided = fieldstg_actor_collide(obj);
+                    /* A zero-height actor can be pushed back by a blocked probe while
+                     * fieldstg_actor_collide() still returns 0; observe the corrected position too. */
+                    if (raider_actor && (collided || obj->pos.x != attempted_x || obj->pos.y != attempted_y)) {
+                        def_raider_collision_log(obj, attempted_x, attempted_y);
+                    }
+                    if (raider_actor) {
+                        obj->base.key2 = saved_key2;
+                        fieldstg_actor_boxes_frame = -1;
+                    }
                     obj->pixel_pos.x = obj->pos.x >> 8;
                     obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
                 }
@@ -5779,6 +5845,18 @@ void fieldstg_actor_update(FieldstgActor *obj, void **data) {
         obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
         if (obj->sprite_file != 0) {
             fieldstg_actor_update_sprite(obj);
+#ifdef PC_PORT
+            if (def_raider_is_actor(obj)) {
+                static int raider_sprite_probe_count;
+                if (raider_sprite_probe_count++ < 8) {
+                    port_log("raider sprite update: state=%d id=%d type=%d file=%08X loaded=%08X frame=%08X size=%dx%d pos=%d,%d vram=%d,%d uv=%d,%d",
+                             obj->base.state, obj->base.key1, obj->base.key2,
+                             (u32)obj->sprite_file, obj->loaded_frame_file, obj->frame_file,
+                             obj->frame_w, obj->frame_h, obj->pixel_pos.x, obj->pixel_pos.y,
+                             obj->vram->image_x, obj->vram->image_y, obj->vram->u, obj->vram->v);
+                }
+            }
+#endif
             if (obj->pixel_pos.x + obj->pixel_pos.y != 0) {
                 layer = gfx_module.funcs.get_layer(0x1002);
                 layer->add_callback(layer, (void (*)(void *, GfxLayer *, s32))fieldstg_actor_draw, obj, obj->pixel_pos.y, 0);
@@ -6370,7 +6448,9 @@ static void fieldstg_rush_float(FieldstgRush *obj, FieldstgManager *mgr) {
     s32 next_map = mgr->next_map;
     s32 map_entry = mgr->map_entry;
 
+    def_raider_rush_float_begin();
     fieldstg_start_battle(obj->battle);
+    def_raider_rush_float_end();
     mgr->base.state = state;
     mgr->base.step = step;
     mgr->base.substep = substep;

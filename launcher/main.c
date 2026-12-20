@@ -127,7 +127,7 @@ static int home_step(void) {
 }
 
 /* The GAME screen's rows; the last is the disc image, which PortMaster does not show. */
-enum { GAME_DISC_ROW = 7 };
+enum { GAME_RAIDER_ROW = 7, GAME_DISC_ROW = 8 };
 static int game_n(void) { return is_portmaster ? GAME_DISC_ROW : GAME_DISC_ROW + 1; }
 static int game_step(void) { return is_portmaster ? 27 : 24; }
 
@@ -507,9 +507,9 @@ static void draw_game(void) {
     }
     const char *v[GAME_DISC_ROW + 1] = {lang_label[c.lang < 0 || c.lang > 6 ? 0 : c.lang], ff_label[c.ff], load_label[c.load],
                         c.skip ? "ON" : "OFF", c.battles ? "ON" : "OFF", c.battles ? (c.hit ? "ON" : "OFF") : "-",
-                        bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext], disc_lbl};
+                        bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext], c.raider ? "ON" : "OFF", disc_lbl};
     const char *lab[GAME_DISC_ROW + 1] = {"LANGUAGE", "FAST-FORWARD", "FAST LOAD", "SKIP DIALOGUES", "SKIP BATTLE ANIMS",
-                          "   HIT REACTION", "BATTLE TEXT", "DISC IMAGE"};
+                          "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "DISC IMAGE"};
     int n = game_n(), st = game_step();
     int gy = (int)(cur_y >= 0 && cur_screen == S_GAME ? cur_y : row_target_y(S_GAME, sel));
     draw_focus(40, gy, W - 80, st < 30 ? 28 : 34, 8, 0);
@@ -523,6 +523,7 @@ static void draw_game(void) {
         "Dialogue boxes close on their own.",
         "Battle moves play without their animation.", "Keep the hit flinch while animations are skipped.",
         "SKIP: battle text hidden. ASYNC: queued in the HUD without pausing.",
+        "Ghost invasion. Spawns randomly when ON.",
         "Pick or change your .cue / .bin disc file."};
     /* The chord that turns fast-forward on and off in the game (cfg.c writes it as the runtime's toggle binding), in the
      * player's buttons and glyphs; the PC's TAB toggles it too. */
@@ -1894,6 +1895,9 @@ static void start_game(void) {
 #endif
     }
     setenv("DW3_LOG", c.logs == 2 ? "heavy" : c.logs == 1 ? "soft" : "off", 1);
+    /* The AI Raider is a launcher-controlled runtime feature. Keep it explicit
+     * so Android, Windows, and future ports share the same saved toggle. */
+    setenv("DW3_RAIDER_TEST", c.raider ? "1" : "0", 1);
     if (getenv("DW3_NOEXEC")) { /* test hook: the loading screen without a game */
         launch_pid = -2;
     } else {
@@ -2229,6 +2233,7 @@ static void on_press(int code) {
             case 4: c.battles = !c.battles; if (!c.battles) c.hit = 0; break;
             case 5: if (c.battles) c.hit = !c.hit; break;
             case 6: c.btext = c.btext == 2 ? 1 : 2; break; /* SKIP <-> ASYNC: the original boxes are gone */
+            case GAME_RAIDER_ROW: c.raider = !c.raider; break;
             case GAME_DISC_ROW:
                 if (ok) {
                     browse_start_dir(b_dir, sizeof(b_dir));

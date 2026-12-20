@@ -2828,7 +2828,7 @@ FightstgCameraSetting *fightstg_camera_get_preset(FightstgCamera *obj, s32 slot,
         id = list->get_model_id(list, slot);
 #ifdef PC_PORT
         if ((slot & 0xF0) && id != 0) { /* an enemy's cameras are a type B record's: a player form fighting as one borrows its stand-in's */
-            id = def_enemy_camera_model(id);
+            id = def_raider_camera_model(def_enemy_camera_model(id));
         }
 #endif
         if (id != 0) {
@@ -2875,7 +2875,7 @@ FightstgCameraSetting *fightstg_camera_get_default(FightstgCamera *obj) {
     if (list != NULL) {
         id = list->get_model_id(list, 0x10);
 #ifdef PC_PORT
-        id = def_enemy_camera_model(id); /* as fightstg_camera_get_preset's */
+        id = def_raider_camera_model(def_enemy_camera_model(id)); /* as fightstg_camera_get_preset's */
 #endif
         if (id != 0) {
             fightstg_models.get(id);
@@ -11912,7 +11912,9 @@ FightstgEnemyRecord *fightstg_enemy_get_record(s32 id) {
     { /* a player form as an enemy (a dark form in a purification, a DRI stage): no record on the disc, the port's */
         FightstgEnemyRecord *made = def_purify_record(id);
 
-        return made != NULL ? made : def_dri_record(id);
+        if (made == NULL) made = def_dri_record(id);
+        if (made == NULL) made = def_raider_record(id);
+        return made;
     }
 #else
     return NULL;

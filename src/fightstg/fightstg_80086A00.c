@@ -1644,6 +1644,8 @@ FightstgEffect *fightstg_effect_create(s32 id, SVECTOR *pos) {
 }
 
 #ifdef PC_PORT
+extern int def_raider_battle_active(void);
+
 static s32 def_digivolve_hold;
 static s32 def_digivolve_skipped;
 

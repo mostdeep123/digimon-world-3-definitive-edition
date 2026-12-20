@@ -65,6 +65,7 @@ typedef struct FieldstgGhostState {
     u32 last_sprite_file;
     u32 last_anim_scripts[5];
     s32 has_last_sample;
+    u32 playback_rng;
 } FieldstgGhostState;
 
 FieldstgGhostState *fieldstg_ghost_state_get(void);

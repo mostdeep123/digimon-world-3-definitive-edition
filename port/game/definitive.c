@@ -1207,6 +1207,7 @@ void def_savestate(struct PortState *s) {
     def_respec_savestate(s); /* the pig's stat swap */
     def_midi_savestate(s);   /* Etemon's list */
     def_recolor_savestate(s); /* which model is the rare foe's, for its palette */
+    def_raider_savestate(s);
     def_persona_savestate(s); /* the enemy personas: who is fought, each slot's phase and what was learnt */
     def_skin_savestate(s);
     port_girls_savestate(s); /* what the hero's files in memory were painted for (Kail, the skin) */

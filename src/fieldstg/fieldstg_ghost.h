@@ -12,10 +12,6 @@ typedef struct FieldstgGhostSample {
     unsigned int frame_file;
     int frame_x;
     int frame_y;
-    int anim;
-    int step;
-    unsigned int sprite_file;
-    unsigned int anim_scripts[5];
 } FieldstgGhostSample;
 typedef struct FieldstgGhostConfig {
     int enabled;

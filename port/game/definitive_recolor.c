@@ -38,7 +38,7 @@ extern void port_log(const char *fmt, ...);
 
 /* The turn of the colour wheel, in degrees, per kind: the regional Rare's and the Super Rare's. An
  * enemy persona with its own colours (definitive_persona.h HUES) is DEF_RECOLOR_PERSONA, turned rc_persona_deg. */
-static const int rc_degrees[DEF_RECOLOR_KINDS] = { 0, 120, 200, 0, 0, 0, 0, 0 };
+static const int rc_degrees[DEF_RECOLOR_KINDS] = { 0, 120, 200, 0, 0, 0, 0, 0, 0 };
 static int rc_persona_deg;
 /* The Cyber Arenas' stage theme (removed in 0.9.6): never set now, kept only so a save state keeps its blocks. */
 static const void *rc_stage_model;
@@ -87,6 +87,12 @@ void def_recolor_model_added(const void *model, int id) {
         rc_party_kind = DEF_RECOLOR_NONE;
     }
     if (id < RC_ENEMY_SLOT_ID) {
+        return;
+    }
+    if (def_raider_battle_active()) {
+        rc_model = model;
+        rc_kind = DEF_RECOLOR_GHOST_RED;
+        port_log("recolor: Ghost battle enemy, red");
         return;
     }
     if (def_finale_enemy_dark()) { /* Extended Final Act: Dark / Mega Galacticmon painted black */
@@ -153,12 +159,10 @@ static unsigned short rotate(unsigned short c, const double m[3][3]) {
     return (unsigned short)(o | (c & 0x8000));
 }
 
-/* The Blast Gauge's dark forms ("paint them black"): the colour's luminance, dimmed to
- * RC_DARK_PCT and tinted RC_DARK_TINT (a little purple), so the shapes still read. 0 stays 0, the STP bit stays, and a
- * colour never becomes 0 (transparent). */
+/* The Blast Gauge's dark forms: keep their original black/dim palette. */
 #define RC_DARK_PCT 40
 static unsigned short darken(unsigned short c) {
-    static const int tint[3] = { 95, 70, 120 }; /* per cent of the dimmed grey for red, green and blue */
+    static const int tint[3] = { 95, 70, 120 };
     int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31, l, v[3], i;
     unsigned short o;
 
@@ -170,6 +174,28 @@ static unsigned short darken(unsigned short c) {
         v[i] = l * tint[i] / 100;
         v[i] = v[i] > 31 ? 31 : v[i];
     }
+    o = (unsigned short)(v[0] | v[1] << 5 | v[2] << 10);
+    if (o == 0) {
+        o = 1 | 1 << 5 | 1 << 10;
+    }
+    return (unsigned short)(o | (c & 0x8000));
+}
+
+/* Red Ghost roster only: a separate kind keeps Blast and other dark forms out of this palette. */
+static unsigned short ghost_red(unsigned short c) {
+    int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31, l, v[3];
+    unsigned short o;
+
+    if ((c & 0x7FFF) == 0) {
+        return c;
+    }
+    l = (r * 299 + g * 587 + b * 114) / 1000;
+    v[0] = l + 4;
+    v[1] = l / 4;
+    v[2] = l / 5;
+    v[0] = v[0] > 31 ? 31 : v[0];
+    v[1] = v[1] > 31 ? 31 : v[1];
+    v[2] = v[2] > 31 ? 31 : v[2];
     o = (unsigned short)(v[0] | v[1] << 5 | v[2] << 10);
     if (o == 0) {
         o = 1 | 1 << 5 | 1 << 10;
@@ -260,6 +286,12 @@ const unsigned short *def_recolor_clut(const unsigned short *src, int n, int kin
             } else {
                 out[i] = (unsigned short)((2 | (4 << 5) | (9 << 10)) | (src[i] & 0x8000));
             }
+        }
+        return out;
+    }
+    if (kind == DEF_RECOLOR_GHOST_RED) {
+        for (i = 0; i < n; i++) {
+            out[i] = ghost_red(src[i]);
         }
         return out;
     }

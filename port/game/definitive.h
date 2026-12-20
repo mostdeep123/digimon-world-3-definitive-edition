@@ -646,7 +646,7 @@ void def_superhunt_compass(void);           /* the hunt's compass, once no scree
 void def_superhunt_screen_savestate(struct PortState *s);
 /* The rare foes' palette swap (definitive_recolor.c): the kinds, and its save-state part (the hooks are in port.h). */
 enum { DEF_RECOLOR_NONE, DEF_RECOLOR_RARE, DEF_RECOLOR_SUPER, DEF_RECOLOR_DARK, DEF_RECOLOR_BLACK, DEF_RECOLOR_GOLD,
-       DEF_RECOLOR_PERSONA, DEF_RECOLOR_SILHOUETTE, DEF_RECOLOR_KINDS };
+       DEF_RECOLOR_PERSONA, DEF_RECOLOR_SILHOUETTE, DEF_RECOLOR_GHOST_RED, DEF_RECOLOR_KINDS };
 void def_recolor_enemy_hue(int degrees); /* an enemy persona's phase colour (definitive_persona.h HUES) */
 int def_persona_model_hue(void);         /* the colour of the enemy model being added, 0 none (definitive.c) */
 void def_recolor_savestate(struct PortState *s);
@@ -1010,6 +1010,19 @@ void def_map_banner_frame(void);
 void def_map_banner_reset(void);
 int def_map_banner_up(void);
 void def_map_banner_savestate(struct PortState *s);
+void def_fieldstg_ghost_reset(void);
+void def_fieldstg_ghost_savestate(struct PortState *s);
+/* Windows AI-raider prototype: called once per field camera frame; ghosts remain passive. */
+void def_raider_frame(void);
+int def_raider_is_actor(const void *actor);
+int def_raider_battle_active(void);
+void def_raider_battle_end(void);
+void def_raider_reset(void);
+void def_raider_savestate(struct PortState *s);
+int def_raider_camera_model(int id);
+void def_raider_battle_prepare(int battle);
+void def_raider_rush_float_begin(void);
+void def_raider_rush_float_end(void);
 /* The battle's escape asks first (definitive_flee_ask.c): on (not in a replay script), one frame of the question (0
  * open, 1 run, -1 back to the menu; it closes itself on an answer), close, a new battle's reset, the save state. */
 int def_flee_ask_on(void);

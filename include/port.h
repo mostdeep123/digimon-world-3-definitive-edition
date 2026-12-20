@@ -151,6 +151,8 @@ extern int port_mod_battle_animations;
  * never waits for its message box; async pushes its formatted lines into the HUD notice queue
  * (src/fightstg/fightstg_8008D3B4.c). */
 extern int port_mod_battle_text;
+/* port_mod_ai_raider: opt-in Red Ghost invasion, controlled by the built-in mod registry. */
+extern int port_mod_ai_raider;
 void port_battle_text_log(const u8 *text);
 s32 port_battle_cut(const s16 *stream, s32 stage, const s32 *results, s32 hit_sound, s32 *sound_id, s32 *sound_arg);
 /* The inn's save screen (STGMCARD's 0xC.. map) for a field map, or 0 off an inn (port/game/game_mods.c). */
@@ -563,6 +565,8 @@ int def_dri_defeat(void);
 struct FightstgEnemyRecord *def_purify_record(s32 id);
 /* The DRI Gauntlet's stages that are player forms: their enemy records, made from a base species' (definitive_dri_screen.c). */
 struct FightstgEnemyRecord *def_dri_record(s32 id);
+struct FightstgEnemyRecord *def_raider_record(s32 id);
+s32 def_raider_camera_model(s32 id);
 /* The model whose cameras an enemy slot reads (type B records only): a DRI stage's player form, its base species'. */
 s32 def_enemy_camera_model(s32 model_id);
 /* A player form fighting as an enemy (a DRI simulator, the Blast's purification) plays animations authored for the

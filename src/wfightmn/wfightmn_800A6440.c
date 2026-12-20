@@ -10,6 +10,11 @@
 #include "overlay_common.h"
 #include "fightstg.h"
 
+#ifdef PC_PORT
+extern int def_raider_battle_active(void);
+extern void def_raider_battle_end(void);
+#endif
+
 /* WFIGHTMN: the battle overlay FIGHTSTG loads (file 0x208) for a normal battle. Its main object
  * (wfightmn_main_update) sets the battle up, then runs FIGHTSTG's event queue (fightstg_events): one
  * handler per event type (wfightmn_handlers). */
@@ -204,7 +209,7 @@ void wfightmn_init_members(s32 leader) {
 #endif
             members[i].mp = members[i].max_mp = records_state.enemies[i].mp;
             digimon = fightstg_enemy_records.get(members[i].digimon);
-            if (digimon->item != 0) {
+            if (digimon != NULL && digimon->item != 0) {
                 members[i].item = digimon->item;
             }
         }
@@ -335,7 +340,11 @@ void wfightmn_main_update(WfightmnMain *obj, WfightmnMainData *data) {
                 /* fallthrough */
             case 1:
                 if (sound_module.is_loading() == 0) {
+#ifdef PC_PORT
                     sound_module.play(records_state.music);
+#else
+                    sound_module.play(records_state.music);
+#endif
                     obj->base.next_step(obj);
                 }
                 break;
@@ -869,6 +878,11 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
         break;
     case 2:
         wfightmn_end_blast();
+#ifdef PC_PORT
+        if (def_raider_battle_active()) {
+            sound_module.stop_all();
+        }
+#endif
         switch (fightstg_events.result) {
         case 0:
         default:
@@ -876,6 +890,11 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
             break;
         case 1:
 #ifdef PC_PORT
+            if (def_raider_battle_active()) {
+                /* A Raider victory ends the invasion and returns to the field announcement. */
+                gamestate_data.funcs.set_next_map(gamestate_data.field_map, 0);
+                break;
+            }
             if (def_purify_won_wave() || def_time_won()) { /* the Blast quest's simulator, the Time Room's trials:
                                                            * no results screen (between waves; no prize) */
                 gamestate_data.funcs.set_next_map(gamestate_data.field_map, 0);
@@ -894,6 +913,11 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
             break;
         case 2:
 #ifdef PC_PORT
+            if (def_raider_battle_active()) {
+                /* Raider defeat is a normal player defeat: continue to the game's Game Over map. */
+                gamestate_data.funcs.set_next_map(0xE00, 0);
+                break;
+            }
             /* The Gauntlet, the purification, the Time Room, the Oikawa's arc, the Extended Final Act: a lost
              * simulation, purification, trial, Oikawa fight or scripted Dark Galacticmon defeat is no game over */
             if (def_dri_defeat() || def_purify_defeat() || def_time_defeat() || def_story_defeat() ||
@@ -905,6 +929,9 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
             gamestate_data.funcs.set_next_map(0xE00, 0);
             break;
         }
+#ifdef PC_PORT
+        def_raider_battle_end();
+#endif
         break;
     }
 }

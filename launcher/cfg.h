@@ -31,6 +31,7 @@ typedef struct Cfg {
     int ff_btns[2];          /* those buttons, as places (K_*) */
     int hh_video;            /* handhelds: the game's video path 0 auto (the script's), 1 fbdev, 2 sdl2 */
     int btext;               /* battle text: 1 skip, 2 async (0 from an old file reads as skip) */
+    int raider;              /* AI Raider invasion: 1 enabled, 0 disabled */
     int bmem, bbuf;          /* remember cursor; buffer input 0 off 1 short 2 long */
     int logs;                /* 0 off 1 soft 2 heavy */
     int led;                 /* the led_bar mod's switch in settings.json */

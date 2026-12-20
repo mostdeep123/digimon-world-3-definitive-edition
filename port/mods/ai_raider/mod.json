@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "ai_raider",
+  "name": "AI Raider",
+  "version": "0.1",
+  "kind": "builtin",
+  "applies": "restart",
+  "requires_port": 1,
+  "description": "An opt-in Red Ghost invasion that appears randomly in field maps and starts a three-enemy battle.",
+  "options": [
+    { "id": "enabled", "name": "Enable AI Raider",
+      "description": "Allow the Red Ghost to appear after its cooldown.",
+      "type": "bool", "default": false, "applies": "restart" }
+  ]
+}
