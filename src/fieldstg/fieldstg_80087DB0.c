@@ -4760,8 +4760,11 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
 #ifdef PC_PORT
         if (def_raider_is_actor(obj)) {
             /* Use the field's normal textured-actor path; tint it spectral red without injecting
-             * extra packets into the alert's UI layer. */
-            setSemiTrans(poly, 1);
+             * extra packets into the alert's UI layer.  Keep this opaque: on Android GPU the
+             * Raider is only a small actor, but semi-transparent textured quads force the
+             * renderer down its expensive blending path and caused a visible frame-time spike
+             * whenever the Raider entered the field. */
+            setSemiTrans(poly, 0);
             setRGB0(poly, 0xFF, 0x48, 0x50);
         }
         if (!own_art) {
