@@ -8,7 +8,7 @@ Server target: isolated Windows Server 2012 R2 experiment; the game client remai
 
 Player A joins as the raider. Player B opens a world as the defender. The server matches both clients and relays a session. The defender's game owns the live map and applies the Raider's movement through its normal FIELDSTG actor and collision code. The invader sees the defender's player and the authoritative Raider state as remote entities. Contact starts a shared raid battle in a later phase.
 
-Start with a private, two-client test room and one map. The first playable slice synchronizes a remote ghost trail and proves identity, map compatibility, timing, and disconnect handling. Next, make the remote player control the Red Ghost actor on the defender's client. Defer network battles until field synchronization is stable.
+Start with a private, two-client test room and one map. The first playable slice is an AI Raider raid: the invader controls the Red Ghost actor running in the defender's game, while the defender's game owns collision and authoritative position. The invader receives the defender's minimal world/player state and authoritative Raider snapshots; it does not need a Local Ghost recording or playback track. Prove session identity, build/map compatibility, timing, and disconnect cleanup before enabling battle. Defer Local Ghost sample sync and network battles.
 
 The server is a matchmaker and relay. It does not run the PS1 game, load game assets, own a memory card, or decide the result of a game simulation. The defender's running game is the authority for its map, collision, player location, and local actor lifecycle. This is a private prototype trust model, not cheat resistant.
 
@@ -29,6 +29,7 @@ The server is a matchmaker and relay. It does not run the PS1 game, load game as
 - `raider_start_battle()` calls the game's battle start, prepares a roster and seed locally, then uses `RAIDER_BATTLE_SENTINEL` plus `raider_battle_flag` to keep the encounter distinct from story battle index 1. `def_raider_battle_end()`, map transition, reset, and savestate hooks clear or disarm local pointers.
 - The actor animation, collision, map transitions, and battle result are currently all local decisions. There is one Raider per process, and its target is the local player actor.
 - The launcher persists the `ai_raider` option and `game_mods.c` maps it to `port_mod_ai_raider`. This setting can gate the multiplayer feature, but it is not a multiplayer identity or session state.
+- Local Ghost and AI Raider are separate feature/state systems, but both run inside FIELDSTG and use local actor/rendering infrastructure. Multiplayer Raider control should not depend on Local Ghost recording/playback APIs; a later remote Ghost feature can consume the same session snapshots through a separate presentation path.
 
 ### Existing networking
 
@@ -72,10 +73,10 @@ Initial message types:
 - `hello` / `hello_ack`: protocol and game build compatibility, auth, and heartbeat interval.
 - `room_create`, `raid_queue`, `match_found`, `leave`: matchmaking and lifecycle.
 - `world_state`: defender map ID, map epoch, player entity ID, fixed-point position/direction, and active actor state.
-- `ghost_samples`: bounded batch of semantic movement/animation samples with their map ID, timebase, and sequence range.
 - `raider_intent`: invader movement/action intent only; never accept arbitrary final position as truth.
 - `raider_snapshot`: defender-authoritative Raider position, direction, state, and sequence.
 - `map_transition`, `battle_start`, `battle_input`, `battle_snapshot`, `battle_end`: reserved for later milestones; battle messages include a unique battle session ID and deterministic seed.
+- `ghost_samples`: deferred optional message for Local Ghost replay/cosmetic sync; do not make it a prerequisite for a Red Ghost raid.
 
 Use a monotonic per-session sequence and map epoch so packets from a prior transition cannot revive an actor. Clamp and validate coordinates against current map dimensions before touching game arrays. Enforce a message cap and sample cap on both server and client.
 
@@ -104,21 +105,24 @@ All new game hooks must remain inside the existing host-port guard boundary so P
 - Add protocol encode/decode tests and malformed-packet tests without linking them into game overlays.
 - Add a local loopback relay that can drop, delay, duplicate, and reorder packets. Keep private save data out of the protocol.
 
-### Phase 1: remote ghost sync
+### Phase 1: remote AI Raider raid
 
-- Connect two clients to a private room and send bounded movement/animation sample batches.
-- Show the remote participant as a passive ghost in the defender's current map. Reject stale map epochs and unsupported build IDs.
-- Measure latency and jitter; tune interpolation and sample rate without allocating from per-frame render code.
-- Keep Local Ghost recording/playback available offline and verify resets on map/savestate transitions.
+- Connect invader and defender to a private room on one map; validate protocol/build/map compatibility and session ownership.
+- Let the invader send movement/action intent for the defender's locally spawned Raider actor. Defender checks bounds/collision and publishes authoritative snapshots.
+- Give the invader minimal defender world/player snapshots for context. Use a simple remote presentation proxy if needed; do not route it through Local Ghost playback or synchronize recorded trails.
+- Measure latency/jitter and test late/duplicate packets, disconnect, map change, Raider teardown, and reconnect. Keep network I/O off FIELDSTG/game/render threads.
+- Preserve offline Local Ghost recording/playback and offline AI Raider behavior when multiplayer is disabled.
 
-### Phase 2: remote Red Ghost control
+### Phase 2: optional Local Ghost sync
 
-- Add a session-controlled intent source to the existing Raider actor. The invader sends desired direction/action; defender applies movement/collision and publishes snapshots.
-- Add spawn/ownership events and make actor teardown idempotent for disconnect, map transition, battle start, and reset.
-- Test one map, then map transitions and disconnects. Keep battle trigger disabled until both clients agree on the same authoritative contact event.
+- If useful for spectator feedback or asynchronous traces, add bounded ghost sample batches with semantic animation IDs and interpolation.
+- Keep remote Ghost state separate from `RaiderNetState` and from local `FieldstgGhostMapStorage`; do not serialize `frame_file` as a portable asset identity.
+- Test map epoch changes, track limits, and render-buffer cleanup independently of Raider control.
 
-### Phase 3: raid battle
+### Phase 3: shared raid battle
 
+- Add spawn/ownership events and make Raider teardown idempotent for disconnect, map transition, battle start, reset, and savestate load.
+- Enable a battle trigger only after both clients agree on the same defender-authoritative contact event.
 - Specify who owns the battle and whether the invader controls an enemy, joins as a party, or only initiates an NPC challenge. This is a product/gameplay decision, not implied by the current Raider code.
 - Give each battle a network session ID and seed. Decide whether battle uses server-relayed inputs, lockstep, or a host-authoritative snapshot model; do not assume local RNG state produces matching results.
 - Apply save rewards/losses only once, from a validated battle-end event with idempotency key and save backup. Define host disconnect behavior.
@@ -137,8 +141,9 @@ If using .NET Framework for the prototype, Microsoft lists .NET Framework 4.8 as
 ## Initial acceptance checks
 
 - Two clients with matching protocol/build can create/join a private room and see disconnect/rejoin behavior without freezing the game loop.
-- A remote ghost appears on the correct map, follows the incoming sample timeline, and disappears on leave/map epoch change.
-- Invader intent cannot move the Raider through defender collision or bounds checks.
+- Invader intent drives a Raider actor in the defender's world; defender collision/bounds checks remain authoritative.
+- The invader receives a current world/player view and authoritative Raider state without Local Ghost playback being enabled.
+- Disconnect/map transition tears down the Raider cleanly, and no stale actor pointer is used afterward.
 - No network worker mutates FIELDSTG objects or follows a `FieldstgActor *` across a heap transition.
 - Packet fuzz/oversize/old-sequence cases are rejected and do not crash either client.
 - Offline Local Ghost and AI Raider continue to work when multiplayer is disabled.
