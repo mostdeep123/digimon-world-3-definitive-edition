@@ -188,6 +188,46 @@ public class Dw3Activity extends SDLActivity {
         });
     }
 
+    public void exportLogs(String gameLogPath) {
+        runOnUiThread(() -> {
+            new Thread(() -> {
+                File diagnostic = new File(getCacheDir(), "dw3-diagnostic-logs.txt");
+                try (FileOutputStream out = new FileOutputStream(diagnostic)) {
+                    writeLogSection(out, "ANDROID LOGCAT (most recent 4000 lines)");
+                    Process process = new ProcessBuilder("/system/bin/logcat", "-d", "-v", "threadtime", "-t", "4000")
+                        .redirectErrorStream(true).start();
+                    try (InputStream in = process.getInputStream()) {
+                        byte[] buffer = new byte[32768];
+                        int n;
+                        while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                    }
+                    int exitCode = process.waitFor();
+                    if (exitCode != 0) {
+                        out.write(("\nlogcat exited with status " + exitCode + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                    File gameLog = gameLogPath == null || gameLogPath.isEmpty() ? null : new File(gameLogPath);
+                    if (gameLog != null && gameLog.isFile()) {
+                        out.write("\n\n===== GAME LOG =====\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        try (InputStream in = new FileInputStream(gameLog)) {
+                            byte[] buffer = new byte[32768];
+                            int n;
+                            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                        }
+                    }
+                } catch (Throwable t) {
+                    try (FileOutputStream out = new FileOutputStream(diagnostic)) {
+                        out.write(("Could not collect Android logcat: " + t + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    } catch (Throwable ignored) {}
+                }
+                runOnUiThread(() -> beginExportPicker(diagnostic.getAbsolutePath(), "dw3-android-logs.txt", "text/plain", true));
+            }).start();
+        });
+    }
+
+    private void writeLogSection(OutputStream out, String title) throws java.io.IOException {
+        out.write(("===== " + title + " =====\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     private void addZipEntry(ZipOutputStream zip, File source, String entryName)
             throws java.io.IOException {
         if (!source.isFile()) throw new java.io.IOException("Missing " + entryName);

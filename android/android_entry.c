@@ -127,6 +127,40 @@ int android_export_save(const char *card, const char *json, const char *name) {
         card, json, name);
 }
 
+int android_export_logs(const char *game_log_path) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity) return -1;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID mid = cls ? (*env)->GetMethodID(env, cls, "exportLogs", "(Ljava/lang/String;)V") : NULL;
+    if (!mid) {
+        if (cls) (*env)->DeleteLocalRef(env, cls);
+        (*env)->DeleteLocalRef(env, activity);
+        return -1;
+    }
+    jstring path = (*env)->NewStringUTF(env, game_log_path ? game_log_path : "");
+    if (!path) {
+        (*env)->DeleteLocalRef(env, cls);
+        (*env)->DeleteLocalRef(env, activity);
+        return -1;
+    }
+    export_done = 0;
+    export_ok = 0;
+    (*env)->CallVoidMethod(env, activity, mid, path);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        export_done = 1;
+    }
+    (*env)->DeleteLocalRef(env, path);
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
+    while (!export_done) {
+        SDL_PumpEvents();
+        SDL_Delay(25);
+    }
+    return export_ok ? 0 : -1;
+}
+
 int android_pick_memory_card(char *out, size_t out_n) {
     if (!out || out_n == 0) return -1;
     out[0] = 0;

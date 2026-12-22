@@ -34,6 +34,7 @@ extern int android_pick_disc_files(void);
 extern int android_pick_memory_card(char *out, size_t out_n);
 extern int android_export_file(const char *source, const char *name, const char *mime);
 extern int android_export_save(const char *card, const char *json, const char *name);
+extern int android_export_logs(const char *game_log_path);
 #else
 static int android_pick_disc_files(void) { return -1; }
 static int android_pick_memory_card(char *out, size_t out_n) { (void)out; (void)out_n; return -1; }
@@ -43,6 +44,7 @@ static int android_export_file(const char *source, const char *name, const char 
 static int android_export_save(const char *card, const char *json, const char *name) {
     (void)card; (void)json; (void)name; return -1;
 }
+static int android_export_logs(const char *game_log_path) { (void)game_log_path; return -1; }
 #endif
 
 enum {
@@ -1040,18 +1042,14 @@ static void send_logs(void) {
     app_send_logs(&cloud, port_version, 0, status, sizeof(status));
 }
 
-static void export_game_log(void) {
+static void export_logs(void) {
     char path[1200];
     snprintf(path, sizeof(path), "%s/logs/game.log", game_dir);
-    if (access(path, R_OK) != 0) {
-        snprintf(status, sizeof(status), "GAME LOG NOT FOUND");
-        return;
-    }
-    snprintf(status, sizeof(status), "SELECT A LOCATION FOR game.log");
-    if (android_export_file(path, "dw3-game.log", "text/plain") == 0)
-        snprintf(status, sizeof(status), "GAME LOG EXPORTED");
+    snprintf(status, sizeof(status), "SELECT A LOCATION FOR DIAGNOSTIC LOGS");
+    if (android_export_logs(path) == 0)
+        snprintf(status, sizeof(status), "DIAGNOSTIC LOGS EXPORTED");
     else
-        snprintf(status, sizeof(status), "GAME LOG EXPORT CANCELLED OR FAILED");
+        snprintf(status, sizeof(status), "LOG EXPORT CANCELLED OR FAILED");
 }
 
 static void export_memory_card(void) {
@@ -1098,7 +1096,7 @@ static void draw_debug(void) {
     draw_focus(32, gy, W - 64, 44, 10, 0);
     row_touch(86, 44, "LOGS", log_label[c.logs], sel == DEBUG_LOGS, 0, c.logs > 0, 0, 1);
     row_touch(140, 44, "SEND LOGS", "UPLOAD", sel == DEBUG_SAVE_LOGS, 0, 0, 0, 0);
-    row_touch(194, 44, "EXPORT GAME LOG", "FILE", sel == DEBUG_EXPORT_LOGS, 0, 0, 0, 0);
+    row_touch(194, 44, "EXPORT LOGS", "LOGCAT + GAME", sel == DEBUG_EXPORT_LOGS, 0, 0, 0, 0);
     row_touch(248, 44, "CLEAN LOGS", "ASK", sel == DEBUG_CLEAN_LOGS, 0, 0, 0, 0);
     row_touch(302, 44, "CHECK FOR UPDATES", c.update_check ? "ON" : "OFF", sel == DEBUG_UPDATES, 0, c.update_check, 0, 1);
     if (dn > DEBUG_N) {
@@ -1869,7 +1867,7 @@ static void on_touch(int code, int x, int y) {
                 else if (i == DEBUG_SAVE_LOGS) {
                     send_logs();
                 } else if (i == DEBUG_EXPORT_LOGS) {
-                    export_game_log();
+                    export_logs();
                 } else if (i == DEBUG_CLEAN_LOGS) {
                     go(S_CLEAN, 0, +1);
                 } else if (i == DEBUG_UPDATES) {
@@ -2048,7 +2046,7 @@ static void on_key(int code) {
         else if (screen == S_DEBUG) {
             if (sel == DEBUG_LOGS) { c.logs = (c.logs + 1) % 3; cfg_save(&c); }
             else if (sel == DEBUG_SAVE_LOGS) send_logs();
-            else if (sel == DEBUG_EXPORT_LOGS) export_game_log();
+            else if (sel == DEBUG_EXPORT_LOGS) export_logs();
             else if (sel == DEBUG_CLEAN_LOGS) go(S_CLEAN, 0, +1);
             else if (sel == DEBUG_UPDATES) toggle_update_check();
             else if (sel == DEBUG_N) open_update_page();
