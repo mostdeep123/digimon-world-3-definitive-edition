@@ -89,12 +89,13 @@ if [[ $launcher -eq 1 ]]; then
     log "launcher: configuring $launcher_dir"
     cmake -S "$ROOT/launcher" -B "$launcher_dir" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
         -DCMAKE_BUILD_TYPE=Release -DSDL3_DIR="$sdl/lib/cmake/SDL3" -DPSXSTACK_TOOLS_DIR="$PSXSTACK_TOOLS_DIR" \
+        -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$port_dir" \
         >"$launcher_dir.configure.log" 2>&1 ||
         { tail -30 "$launcher_dir.configure.log" >&2; die "launcher: configure failed (see $launcher_dir.configure.log)"; }
     if [[ $configure_only -eq 0 ]]; then
         log "launcher: building"
         if ninja -C "$launcher_dir" -j"$JOBS" >"$launcher_dir.build.log" 2>&1; then
-            log "launcher: $launcher_dir/dw2003-launcher.exe linked ($(du -h "$launcher_dir/dw2003-launcher.exe" | cut -f1), PDB beside it)"
+            log "launcher: $port_dir/dw2003-launcher.exe linked ($(du -h "$launcher_dir/dw2003-launcher.exe" | cut -f1), PDB beside it)"
         else
             status=1
             log "launcher: build failed (see $launcher_dir.build.log)"
@@ -110,7 +111,7 @@ if [[ $launcher -eq 1 ]]; then
         # Wine sees the Unix tree as drive Z:; forward slashes are fine for the Windows API. The self-test draws
         # headless (no window). `timeout`: a hang fails instead of holding the runner.
         if WINEPREFIX="$ROOT/build/wine-prefix" WINEDEBUG=-all \
-            timeout 600 wine "$launcher_dir/dw2003-launcher.exe" --self-test "Z:$selftest" >"$selftest.log" 2>&1; then
+            timeout 600 wine "$port_dir/dw2003-launcher.exe" --self-test "Z:$selftest" >"$selftest.log" 2>&1; then
             log "launcher: self-test passed under wine: $(grep -o '[0-9]* of [0-9]* checks passed' "$selftest.log" || true)"
         else
             status=1

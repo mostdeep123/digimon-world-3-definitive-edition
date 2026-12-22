@@ -69,6 +69,25 @@ int w32_pick_disc(const char *start_dir, char *out, size_t n) {
     return narrow(file, out, n);
 }
 
+int w32_pick_memory_card(const char *start_dir, char *out, size_t n) {
+    wchar_t file[MAX_PATH * 4] = L"";
+    wchar_t *dir = start_dir && start_dir[0] ? wide(start_dir) : NULL;
+    OPENFILENAMEW ofn;
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = GetActiveWindow();
+    ofn.lpstrFilter = L"Memory card or save ZIP (*.mcd, *.zip)\0*.mcd;*.zip\0All files\0*.*\0";
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = (DWORD)(sizeof(file) / sizeof(file[0]));
+    ofn.lpstrInitialDir = dir;
+    ofn.lpstrTitle = L"Import Memory Card";
+    ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+    BOOL ok = GetOpenFileNameW(&ofn);
+    free(dir);
+    if (!ok || !file[0]) return -1;
+    return narrow(file, out, n);
+}
+
 /* ---- the game's process ---- */
 
 /* One argument as the UCRT's command-line parser reads it back (CommandLineToArgvW's rules): quoted when it has a

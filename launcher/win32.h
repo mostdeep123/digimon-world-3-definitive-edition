@@ -10,6 +10,7 @@ int w32_exe_path(char *out, size_t n);
 
 /* The system's Open dialog for a .cue / .bin, starting in start_dir (or NULL). 0 when a file was picked. */
 int w32_pick_disc(const char *start_dir, char *out, size_t n);
+int w32_pick_memory_card(const char *start_dir, char *out, size_t n);
 
 /* The game as a child process: its stdout and stderr on one pipe (out), and the loading status the runtime writes to
  * its CRT file descriptor `status_fd` (psxstack/runtime/main.c status_emit: DW3_STATUS_FD) on another. */

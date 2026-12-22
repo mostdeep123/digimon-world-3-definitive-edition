@@ -905,6 +905,33 @@ int browse_disc(void) {
 #endif
 }
 
+int browse_memory_card(char *out, size_t n) {
+    if (!out || n == 0) return -1;
+    out[0] = 0;
+#ifdef _WIN32
+    char start[1200] = "";
+    browse_start_dir(start, sizeof(start));
+    return w32_pick_memory_card(start, out, n);
+#else
+    const char *cmds[] = {
+        "zenity --file-selection --title='Import Memory Card' --file-filter='Memory card or ZIP | *.mcd *.zip' 2>/dev/null",
+        "kdialog --getopenfilename . '*.mcd *.zip|Memory Card or ZIP' 2>/dev/null",
+    };
+    for (unsigned i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
+        FILE *fp = popen(cmds[i], "r");
+        if (!fp) continue;
+        char buf[1200] = "";
+        if (fgets(buf, sizeof(buf), fp)) buf[strcspn(buf, "\r\n")] = 0;
+        int rc = pclose(fp);
+        if (rc == 0 && buf[0] && access(buf, F_OK) == 0) {
+            snprintf(out, n, "%s", buf);
+            return 0;
+        }
+    }
+    return -1;
+#endif
+}
+
 static int cmp_browse(const void *a, const void *b) {
     const BrowseItem *x = a, *y = b;
     if (strcmp(x->name, "..") == 0) return -1;

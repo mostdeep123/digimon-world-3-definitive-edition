@@ -22,6 +22,11 @@ extern int dw3_game_main(int argc, char **argv);
 static char android_files_dir[512];
 static volatile int saf_done;
 static volatile int saf_ok;
+static volatile int export_done;
+static volatile int export_ok;
+static volatile int import_done;
+static volatile int import_ok;
+static char import_path[1200];
 
 JNIEXPORT void JNICALL Java_com_al4xdev_dw2003_Dw3Activity_nativeSetFilesDir(JNIEnv *env, jclass cls, jstring jdir) {
     (void)cls;
@@ -38,6 +43,120 @@ JNIEXPORT void JNICALL Java_com_al4xdev_dw2003_Dw3Activity_nativeOnDiscPicked(JN
     (void)cls;
     saf_ok = ok ? 1 : 0;
     saf_done = 1;
+}
+
+JNIEXPORT void JNICALL Java_com_al4xdev_dw2003_Dw3Activity_nativeOnExportDone(
+    JNIEnv *env, jclass cls, jboolean ok) {
+    (void)env;
+    (void)cls;
+    export_ok = ok ? 1 : 0;
+    export_done = 1;
+}
+
+JNIEXPORT void JNICALL Java_com_al4xdev_dw2003_Dw3Activity_nativeOnMemoryCardPicked(
+    JNIEnv *env, jclass cls, jstring path, jboolean ok) {
+    (void)cls;
+    import_path[0] = 0;
+    if (ok && path) {
+        const char *s = (*env)->GetStringUTFChars(env, path, NULL);
+        if (s) {
+            snprintf(import_path, sizeof(import_path), "%s", s);
+            (*env)->ReleaseStringUTFChars(env, path, s);
+        }
+    }
+    import_ok = ok && import_path[0] ? 1 : 0;
+    import_done = 1;
+}
+
+static int android_export_call(const char *method, const char *signature,
+                               const char *a, const char *b, const char *c) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity) return -1;
+
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID mid = cls ? (*env)->GetMethodID(env, cls, method, signature) : NULL;
+    if (!mid) {
+        if (cls) (*env)->DeleteLocalRef(env, cls);
+        (*env)->DeleteLocalRef(env, activity);
+        return -1;
+    }
+
+    jstring ja = (*env)->NewStringUTF(env, a ? a : "");
+    jstring jb = (*env)->NewStringUTF(env, b ? b : "");
+    jstring jc = (*env)->NewStringUTF(env, c ? c : "");
+    if (!ja || !jb || !jc) {
+        if (ja) (*env)->DeleteLocalRef(env, ja);
+        if (jb) (*env)->DeleteLocalRef(env, jb);
+        if (jc) (*env)->DeleteLocalRef(env, jc);
+        (*env)->DeleteLocalRef(env, cls);
+        (*env)->DeleteLocalRef(env, activity);
+        return -1;
+    }
+
+    export_done = 0;
+    export_ok = 0;
+    (*env)->CallVoidMethod(env, activity, mid, ja, jb, jc);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        export_done = 1;
+    }
+
+    (*env)->DeleteLocalRef(env, ja);
+    (*env)->DeleteLocalRef(env, jb);
+    (*env)->DeleteLocalRef(env, jc);
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
+
+    while (!export_done) {
+        SDL_PumpEvents();
+        SDL_Delay(25);
+    }
+    return export_ok ? 0 : -1;
+}
+
+int android_export_file(const char *source, const char *name, const char *mime) {
+    return android_export_call("exportFile",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+        source, name, mime);
+}
+
+int android_export_save(const char *card, const char *json, const char *name) {
+    return android_export_call("exportSave",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+        card, json, name);
+}
+
+int android_pick_memory_card(char *out, size_t out_n) {
+    if (!out || out_n == 0) return -1;
+    out[0] = 0;
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity) return -1;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID mid = cls ? (*env)->GetMethodID(env, cls, "pickMemoryCard", "()V") : NULL;
+    if (!mid) {
+        if (cls) (*env)->DeleteLocalRef(env, cls);
+        (*env)->DeleteLocalRef(env, activity);
+        return -1;
+    }
+    import_done = 0;
+    import_ok = 0;
+    import_path[0] = 0;
+    (*env)->CallVoidMethod(env, activity, mid);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        import_done = 1;
+    }
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
+    while (!import_done) {
+        SDL_PumpEvents();
+        SDL_Delay(25);
+    }
+    if (!import_ok) return -1;
+    snprintf(out, out_n, "%s", import_path);
+    return out[0] ? 0 : -1;
 }
 
 int android_pick_disc_files(void) {

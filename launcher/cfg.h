@@ -72,6 +72,7 @@ void cfg_load(Cfg *c);
 int cfg_save(const Cfg *c);          /* tui.state, pad.map, keys.map and (with a disc) settings.json; 0 on success */
 int cfg_auto_scale(const Cfg *c);    /* integer game scale fitting the detected monitor */
 int browse_disc(void);               /* opens OS file picker on PC; 0 when disc_path updated */
+int browse_memory_card(char *out, size_t n); /* opens OS file picker for .mcd/.zip */
 int browse_read(const char *dir, BrowseItem *out, int max_items);
 void browse_start_dir(char *out, size_t n);
 void cfg_set_layout(Cfg *c, int layout);

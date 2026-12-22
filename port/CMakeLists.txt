@@ -160,6 +160,7 @@ if(ANDROID)
         "${DW3_ROOT}/launcher/migrate.c"
         "${DW3_ROOT}/launcher/loading.c"
         "${DW3_ROOT}/launcher/cloud.c"
+        "${DW3_ROOT}/launcher/third_party/miniz/miniz.c"
         "${DW3_ROOT}/launcher/update.c"
         "${DW3_ROOT}/launcher/sha256.c"
         "${DW3_ROOT}/launcher/assets/assets.c"
