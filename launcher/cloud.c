@@ -19,7 +19,6 @@
 #include "migrate.h"
 #include "sha256.h"
 #include "win32.h"
-#include "third_party/miniz/miniz.h"
 
 #ifdef __ANDROID__
 #include <sys/system_properties.h>
@@ -384,123 +383,6 @@ int save_backup_restore(const char *game_dir, const char *backup_name, int max_k
         return -1;
     }
     return 0;
-}
-
-static int path_has_suffix_ci(const char *path, const char *suffix) {
-    size_t a = strlen(path), b = strlen(suffix);
-    return a >= b && strcasecmp(path + a - b, suffix) == 0;
-}
-
-/* Import into memory first. In particular, never let an archive path control where anything is written. */
-static char *load_import_pair(const char *source_path, size_t *ext_len_out) {
-    *ext_len_out = 0;
-    if (path_has_suffix_ci(source_path, ".mcd")) {
-        size_t n = 0;
-        char *card = read_all(source_path, &n);
-        if (!card || n != PS1_MC_SIZE || (uint8_t)card[0] != 0x4d || (uint8_t)card[1] != 0x43) {
-            free(card);
-            return NULL;
-        }
-        return card;
-    }
-    if (!path_has_suffix_ci(source_path, ".zip")) return NULL;
-
-    struct stat archive_st;
-    if (stat(source_path, &archive_st) != 0 || archive_st.st_size < 0 || archive_st.st_size > 64 * 1024 * 1024) return NULL;
-    mz_zip_archive zip;
-    mz_zip_zero_struct(&zip);
-    if (!mz_zip_reader_init_file(&zip, source_path, 0)) return NULL;
-    int card_index = -1, json_index = -1, bad = 0;
-    mz_uint files = mz_zip_reader_get_num_files(&zip);
-    for (mz_uint i = 0; i < files; i++) {
-        mz_zip_archive_file_stat st;
-        if (!mz_zip_reader_file_stat(&zip, i, &st)) { bad = 1; break; }
-        if (st.m_is_encrypted || !st.m_is_supported) { bad = 1; break; }
-        size_t name_len = strlen(st.m_filename);
-        while (name_len > 0 && st.m_filename[name_len - 1] == '/') name_len--;
-        int is_card = name_len == sizeof("card1.mcd") - 1 && memcmp(st.m_filename, "card1.mcd", name_len) == 0;
-        int is_json = name_len == sizeof("card1.def.json") - 1 && memcmp(st.m_filename, "card1.def.json", name_len) == 0;
-        if (!is_card && !is_json) continue;
-        if (st.m_is_directory) { bad = 1; break; }
-        if (is_card) {
-            if (card_index >= 0 || st.m_uncomp_size != PS1_MC_SIZE) { bad = 1; break; }
-            card_index = (int)i;
-        } else {
-            if (json_index >= 0 || st.m_uncomp_size == 0 || st.m_uncomp_size > EXPANSION_MAX) { bad = 1; break; }
-            json_index = (int)i;
-        }
-    }
-
-    char *pair = NULL;
-    size_t ext_len = 0;
-    if (!bad && card_index >= 0) {
-        pair = malloc((size_t)PS1_MC_SIZE + (json_index >= 0 ? EXPANSION_MAX : 0));
-        if (!pair || !mz_zip_reader_extract_to_mem(&zip, (mz_uint)card_index, pair, PS1_MC_SIZE, 0) ||
-            (uint8_t)pair[0] != 0x4d || (uint8_t)pair[1] != 0x43) {
-            free(pair);
-            pair = NULL;
-        } else if (json_index >= 0) {
-            mz_zip_archive_file_stat st;
-            if (!mz_zip_reader_file_stat(&zip, (mz_uint)json_index, &st) ||
-                !mz_zip_reader_extract_to_mem(&zip, (mz_uint)json_index, pair + PS1_MC_SIZE,
-                                              (size_t)st.m_uncomp_size, 0) || pair[PS1_MC_SIZE] != '{') {
-                free(pair);
-                pair = NULL;
-            } else {
-                ext_len = (size_t)st.m_uncomp_size;
-            }
-        }
-    }
-    mz_zip_reader_end(&zip);
-    if (pair) *ext_len_out = ext_len;
-    return pair;
-}
-
-int save_import_mc(const char *game_dir, const char *source_path, int backup_max, char *err, size_t err_n) {
-    if (!game_dir || !source_path || !err || err_n == 0) return -1;
-    err[0] = 0;
-    size_t imported_ext_len = 0;
-    char *imported = load_import_pair(source_path, &imported_ext_len);
-    if (!imported) {
-        snprintf(err, err_n, "INVALID MCD OR ZIP (NEEDS ROOT card1.mcd)");
-        return -1;
-    }
-
-    char card_path[1200];
-    snprintf(card_path, sizeof(card_path), "%s/card1.mcd", game_dir);
-    size_t old_size = 0, old_ext_len = 0;
-    char *old_pair = NULL;
-    struct stat current_st;
-    if (stat(card_path, &current_st) == 0) {
-        old_pair = pair_load(card_path, &old_size, &old_ext_len);
-        if (!old_pair) {
-            free(imported);
-            snprintf(err, err_n, "EXISTING SAVE IS INVALID; LEFT UNCHANGED");
-            return -1;
-        }
-        if (save_backup_rotate(game_dir, "card1.mcd", backup_max) != 0) {
-            free(old_pair);
-            free(imported);
-            snprintf(err, err_n, "COULD NOT BACK UP EXISTING SAVE");
-            return -1;
-        }
-    } else if (errno != ENOENT) {
-        free(imported);
-        snprintf(err, err_n, "COULD NOT READ EXISTING SAVE");
-        return -1;
-    }
-
-    int rc = pair_write(card_path, imported, imported_ext_len);
-    if (rc != 0) {
-        /* pair_write updates the JSON before the card; put the old pair back if that second write failed. */
-        if (old_pair) pair_write(card_path, old_pair, old_ext_len);
-        snprintf(err, err_n, "COULD NOT WRITE IMPORTED SAVE");
-    } else {
-        snprintf(err, err_n, "MEMORY CARD IMPORTED");
-    }
-    free(old_pair);
-    free(imported);
-    return rc;
 }
 
 /* ---- RecompLauncher mirror (see cloud.h) ---- */

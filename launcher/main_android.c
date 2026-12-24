@@ -31,17 +31,11 @@ extern const char port_version[];
 
 #ifdef __ANDROID__
 extern int android_pick_disc_files(void);
-extern int android_pick_memory_card(char *out, size_t out_n);
 extern int android_export_file(const char *source, const char *name, const char *mime);
-extern int android_export_save(const char *card, const char *json, const char *name);
 #else
 static int android_pick_disc_files(void) { return -1; }
-static int android_pick_memory_card(char *out, size_t out_n) { (void)out; (void)out_n; return -1; }
 static int android_export_file(const char *source, const char *name, const char *mime) {
     (void)source; (void)name; (void)mime; return -1;
-}
-static int android_export_save(const char *card, const char *json, const char *name) {
-    (void)card; (void)json; (void)name; return -1;
 }
 #endif
 
@@ -60,7 +54,7 @@ enum { VIDEO_WIDESCREEN, VIDEO_SCALING, VIDEO_HZ, VIDEO_RENDERER, VIDEO_FILTER, 
 #define CTRL_ROW_STEP 26 /* glyphs, eight buttons, TURBO, WIND DASH and CANDY: the last clears the footer */
 #define VIDEO_ROW_Y 76
 #define VIDEO_ROW_STEP 38
-enum { SAVES_SYNC, SAVES_INTERVAL, SAVES_BACKUPS, SAVES_NOW, SAVES_RESTORE, SAVES_ACCOUNT, SAVES_IMPORT, SAVES_EXPORT, SAVES_N };
+enum { SAVES_SYNC, SAVES_INTERVAL, SAVES_BACKUPS, SAVES_NOW, SAVES_RESTORE, SAVES_ACCOUNT, SAVES_N };
 /* CLOUD ACCOUNT rows: the first two when this device has no live key, all four once it has one. */
 enum { CLOUD_REGISTER_OR_ADD, CLOUD_LINK, CLOUD_DEVICES, CLOUD_RENEW };
 #define CLOUD_ROW_Y 182
@@ -201,7 +195,7 @@ static int row_target_y(int s, int idx) {
     case S_VIDEO: return VIDEO_ROW_Y + idx * VIDEO_ROW_STEP;
     case S_HUD: return 174 + idx * 23; /* 23, not 25: the eleventh row (Fight button) clears the footer */
     case S_CONTROLS: return idx == 0 ? 74 : 116 + (idx - 1) * CTRL_ROW_STEP;
-    case S_SAVES: return 68 + idx * 42;
+    case S_SAVES: return 86 + idx * 52;
     case S_BACKUPS: return 114 + (idx - bk_scroll) * 44;
     case S_BROWSE: return 116 + (idx - b_scroll) * 44;
     case S_DEBUG: return 86 + idx * 54;
@@ -830,19 +824,17 @@ static void draw_saves(void) {
     int bk_n = save_backup_list(game_dir, bk_items, BACKUP_MAX_LIST);
     snprintf(bk_val, sizeof(bk_val), "%d SAVED", bk_n);
     snprintf(sl_val, sizeof(sl_val), "%d / 100", c.backup_max);
-    row_touch(68, 40, "CLOUD SYNC", sync_val, sel == SAVES_SYNC, cloud.revoked, cloud.registered && !cloud.revoked && c.sync_enabled, 0, 0);
-    row_touch(110, 40, "SYNC INTERVAL", iv_val, sel == SAVES_INTERVAL, 0, c.sync_interval_min > 0, 0, 1);
-    row_touch(152, 40, "LOCAL BACKUPS", sl_val, sel == SAVES_BACKUPS, 0, 1, 0, 1);
-    row_touch(194, 40, "SYNC NOW", cloud.registered && !cloud.revoked ? "RUN" : "-", sel == SAVES_NOW, 0, 0, 0, 0);
-    row_touch(236, 40, "RESTORE BACKUP", bk_val, sel == SAVES_RESTORE, 0, bk_n > 0, 0, 0);
+    row_touch(86, 44, "CLOUD SYNC", sync_val, sel == SAVES_SYNC, cloud.revoked, cloud.registered && !cloud.revoked && c.sync_enabled, 0, 0);
+    row_touch(138, 44, "SYNC INTERVAL", iv_val, sel == SAVES_INTERVAL, 0, c.sync_interval_min > 0, 0, 1);
+    row_touch(190, 44, "LOCAL BACKUPS", sl_val, sel == SAVES_BACKUPS, 0, 1, 0, 1);
+    row_touch(242, 44, "SYNC NOW", cloud.registered && !cloud.revoked ? "RUN" : "-", sel == SAVES_NOW, 0, 0, 0, 0);
+    row_touch(294, 44, "RESTORE BACKUP", bk_val, sel == SAVES_RESTORE, 0, bk_n > 0, 0, 0);
     char acc_val[32];
     if (cloud.revoked) snprintf(acc_val, sizeof(acc_val), "REVOKED");
     else if (cloud.registered) snprintf(acc_val, sizeof(acc_val), "REV #%d", cloud.cloud_seq > 0 ? cloud.cloud_seq : cloud.last_seq);
     else snprintf(acc_val, sizeof(acc_val), "NOT LINKED");
-    row_touch(278, 40, "CLOUD ACCOUNT", acc_val, sel == SAVES_ACCOUNT, cloud.revoked, cloud_active(), 0, 0);
-    row_touch(320, 40, "IMPORT MEMORY CARD", ".MCD / ZIP", sel == SAVES_IMPORT, 0, 1, 0, 0);
-    row_touch(362, 40, "EXPORT MEMORY CARD", "ZIP", sel == SAVES_EXPORT, 0, 1, 0, 0);
-    if (status[0]) text(40, 410, status, 13, C_CYAN);
+    row_touch(346, 44, "CLOUD ACCOUNT", acc_val, sel == SAVES_ACCOUNT, cloud.revoked, cloud_active(), 0, 0);
+    if (status[0]) text(40, 398, status, 14, C_CYAN);
     footer_touch(0, 1, NULL);
 }
 
@@ -1059,35 +1051,6 @@ static void export_game_log(void) {
         snprintf(status, sizeof(status), "GAME LOG EXPORTED");
     else
         snprintf(status, sizeof(status), "GAME LOG EXPORT CANCELLED OR FAILED");
-}
-
-static void export_memory_card(void) {
-    char card[1200], json[1200];
-    snprintf(card, sizeof(card), "%s/card1.mcd", game_dir);
-    snprintf(json, sizeof(json), "%s/card1.def.json", game_dir);
-    if (access(card, R_OK) != 0) {
-        snprintf(status, sizeof(status), "MEMORY CARD NOT FOUND");
-        return;
-    }
-    snprintf(status, sizeof(status), "SELECT A LOCATION FOR SAVE ZIP");
-    if (android_export_save(card, json, "dw3-memory-card-save.zip") == 0)
-        snprintf(status, sizeof(status), "MEMORY CARD EXPORTED");
-    else
-        snprintf(status, sizeof(status), "SAVE EXPORT CANCELLED OR FAILED");
-}
-
-static void import_memory_card(void) {
-    char source[1200] = "", err[160] = "";
-    snprintf(status, sizeof(status), "SELECT A MEMORY CARD OR SAVE ZIP");
-    if (android_pick_memory_card(source, sizeof(source)) != 0 || !source[0]) {
-        snprintf(status, sizeof(status), "IMPORT CANCELLED");
-        return;
-    }
-    if (save_import_mc(game_dir, source, c.backup_max, err, sizeof(err)) == 0) {
-        if (recomp_active()) recomp_mirror_write(game_dir, cloud.device_id, cloud.device_name, cloud.last_seq, 1);
-    }
-    unlink(source);
-    snprintf(status, sizeof(status), "%s", err[0] ? err : "IMPORT FAILED");
 }
 
 static int debug_n(void) {
@@ -1359,12 +1322,6 @@ static void activate_saves_row(int row, int dir) {
         return;
     case SAVES_ACCOUNT:
         open_cloud_account();
-        return;
-    case SAVES_IMPORT:
-        import_memory_card();
-        return;
-    case SAVES_EXPORT:
-        export_memory_card();
         return;
     }
     cfg_save(&c);

@@ -245,7 +245,7 @@ static int row_target_y(int s, int idx) {
     case S_VIDEO: return 90 + idx * video_step() - 4;
     case S_DEBUG: return 92 + idx * 48 - 4;
     case S_COMMUNITY: return 112 + idx * 54 - 4;
-    case S_SAVES: return 78 + idx * 41 - 4;
+    case S_SAVES: return 86 + idx * 46 - 4;
     case S_CLOUD: return 206 + idx * 44 - 4;
     case S_CONFLICT: return (conflict_n > 3 ? 186 + idx * 44 : 194 + idx * 52) - 4;
     case S_NOTICE: return 194 + idx * 52 - 4;
@@ -726,11 +726,11 @@ static void draw_saves(void) {
     else if (cloud.registered) snprintf(acc_val, sizeof(acc_val), "REV #%d", cloud.cloud_seq > 0 ? cloud.cloud_seq : cloud.last_seq);
     else snprintf(acc_val, sizeof(acc_val), "NOT LINKED");
 
-    row(78, "CLOUD SYNC", sync_val, sel == 0, cloud.revoked, cloud.registered && !cloud.revoked && c.sync_enabled, 0);
-    row(119, "SYNC INTERVAL", iv_val, sel == 1, 0, c.sync_interval_min > 0, 0);
+    row(86, "CLOUD SYNC", sync_val, sel == 0, cloud.revoked, cloud.registered && !cloud.revoked && c.sync_enabled, 0);
+    row(132, "SYNC INTERVAL", iv_val, sel == 1, 0, c.sync_interval_min > 0, 0);
 
     /* Row 2: Slider for 1..100 rotating local backups */
-    int sy = 160;
+    int sy = 178;
     text(64, sy + 2, "LOCAL BACKUPS", 20, sel == 2 ? C_GOLD : C_TEXT);
     int sx = 290, sw = 180;
     rrect(sx, sy + 10, sw, 8, 4, C_EDGE, 256);
@@ -743,25 +743,23 @@ static void draw_saves(void) {
     snprintf(sl_val, sizeof(sl_val), "%d / 100", c.backup_max);
     text_r(W - 64, sy + 2, sl_val, 19, sel == 2 ? C_GOLD : C_GREEN);
 
-    row(201, "SYNC NOW", cloud.registered && !cloud.revoked ? "RUN" : "-", sel == 3, 0, 0, 0);
-    row(242, "RESTORE BACKUP", bk_val, sel == 4, 0, bk_n > 0, 0);
-    row(283, "CLOUD ACCOUNT", acc_val, sel == 5, cloud.revoked, cloud.registered && !cloud.revoked, 0);
-    row(324, "IMPORT MEMORY CARD", ".MCD / ZIP", sel == 6, 0, 1, 0);
+    row(224, "SYNC NOW", cloud.registered && !cloud.revoked ? "RUN" : "-", sel == 3, 0, 0, 0);
+    row(270, "RESTORE BACKUP", bk_val, sel == 4, 0, bk_n > 0, 0);
+    row(316, "CLOUD ACCOUNT", acc_val, sel == 5, cloud.revoked, cloud.registered && !cloud.revoked, 0);
 
-    rect(40, 366, W - 80, 1, C_EDGE, 256);
+    rect(40, 368, W - 80, 1, C_EDGE, 256);
     if (status[0]) {
-        text(44, 372, status, 15, C_CYAN);
+        text(44, 376, status, 15, C_CYAN);
     } else {
-        static const char *desc[7] = {
+        static const char *desc[6] = {
             "Automatically pull before play and push when saving.",
             "Periodic cloud + local save check while playing.",
             "Slider (1-100): L1/R1 jumps by 10. Protects against corruption.",
             "Compare local card1.mcd with the cloud and sync right now.",
             "Browse local rotating snapshots and restore an older save.",
-            "Register, pair a 2nd console (2FA code) or revoke devices.",
-            "Import a raw PS1 memory card or an Android save ZIP."
+            "Register, pair a 2nd console (2FA code) or revoke devices."
         };
-        text(44, 372, desc[sel], 15, C_NOTE);
+        text(44, 376, desc[sel], 15, C_NOTE);
     }
     text(44, 398, "HOT STORAGE: CLOUD SAVES EXPIRE AFTER 40 DAYS INACTIVE.", 13, C_GOLD);
     char ga[16], gb[16], gl[16], gr[16], sh[36];
@@ -1745,18 +1743,6 @@ static void game_log_end(int code, const char *why) {
     fflush(game_log);
 }
 
-static void import_memory_card(void) {
-    char source[1200], err[160] = "";
-    if (browse_memory_card(source, sizeof(source)) != 0) {
-        snprintf(status, sizeof(status), "IMPORT CANCELLED");
-        return;
-    }
-    if (save_import_mc(game_dir, source, c.backup_max, err, sizeof(err)) == 0) {
-        if (recomp_active()) recomp_mirror_write(game_dir, cloud.device_id, cloud.device_name, cloud.last_seq, 1);
-    }
-    snprintf(status, sizeof(status), "%s", err[0] ? err : "IMPORT FAILED");
-}
-
 /* The periodic cloud push while the game runs (it only pushes: the running game's card is never overwritten): a child
  * process on Linux, a thread on Windows (a copy of the cloud state; the launcher reloads the file afterwards). */
 #ifdef _WIN32
@@ -2191,7 +2177,7 @@ static void on_press(int code) {
     case S_VIDEO: n = video_rows(NULL); break;
     case S_HUD: n = HUD_ROWS; break;
     case S_CONTROLS: n = 1 + A_COUNT + 3; break;
-    case S_SAVES: n = 7; break;
+    case S_SAVES: n = 6; break;
     case S_BACKUPS: n = bk_count; break;
     case S_CLOUD: n = cloud_n(); break;
     case S_CONFLICT: n = conflict_n; break;
@@ -2336,7 +2322,7 @@ static void on_press(int code) {
             if (!cloud.registered || cloud.revoked) {
                 char err[128] = "";
                 if (cloud.registered && !cloud.revoked) cloud_refresh_me(&cloud, game_dir, err, sizeof(err));
-                go(S_CLOUD, 0, 1, 78 + 14);
+                go(S_CLOUD, 0, 1, 86 + 14);
             } else {
                 c.sync_enabled = !c.sync_enabled;
             }
@@ -2367,18 +2353,16 @@ static void on_press(int code) {
         } else if (sel == 4 && ok) {
             bk_count = save_backup_list(game_dir, bk_items, BACKUP_MAX_LIST);
             bk_scroll = 0;
-            go(S_BACKUPS, 0, 1, 242 + 14);
+            go(S_BACKUPS, 0, 1, 270 + 14);
         } else if (sel == 5 && ok) {
             char err[128] = "";
             if (cloud.registered) cloud_refresh_me(&cloud, game_dir, err, sizeof(err));
-            go(S_CLOUD, 0, 1, 283 + 14);
+            go(S_CLOUD, 0, 1, 316 + 14);
             if (err[0]) snprintf(status, sizeof(status), "%s", err);
-        } else if (sel == 6 && ok) {
-            import_memory_card();
         }
         break;
     case S_BACKUPS:
-        if (back) go(S_SAVES, 4, -1, 242 + 14);
+        if (back) go(S_SAVES, 4, -1, 270 + 14);
         if (ok && bk_count > 0) {
             start_trans(1, row_target_y(S_BACKUPS, sel) + 14);
             screen = S_BACKUP_CONFIRM;
@@ -2406,7 +2390,7 @@ static void on_press(int code) {
         }
         break;
     case S_CLOUD:
-        if (back) go(S_SAVES, 5, -1, 283 + 14);
+        if (back) go(S_SAVES, 5, -1, 316 + 14);
         if (ok) {
             char err[128] = "";
             if (!cloud.registered || cloud.revoked) {

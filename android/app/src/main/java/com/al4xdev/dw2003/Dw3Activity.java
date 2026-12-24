@@ -18,22 +18,17 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
 public class Dw3Activity extends SDLActivity {
     private static final int REQ_PICK_DISC = 9001;
     private static final int REQ_EXPORT_FILE = 9002;
-    private static final int REQ_IMPORT_CARD = 9003;
 
     private static native void nativeSetFilesDir(String dir);
     private static native void nativeOnDiscPicked(boolean ok);
     private static native void nativeOnExportDone(boolean ok);
-    private static native void nativeOnMemoryCardPicked(String path, boolean ok);
     private String pendingExportPath;
-    private boolean pendingExportIsTemp;
 
     @Override
     protected String[] getLibraries() {
@@ -142,66 +137,11 @@ public class Dw3Activity extends SDLActivity {
         });
     }
 
-    public void pickMemoryCard() {
-        runOnUiThread(() -> {
-            try {
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/octet-stream", "application/zip", "application/x-zip-compressed"});
-                startActivityForResult(Intent.createChooser(i, "Select a PS1 memory card (.mcd) or save ZIP"), REQ_IMPORT_CARD);
-            } catch (Throwable t) {
-                nativeOnMemoryCardPicked("", false);
-            }
-        });
-    }
-
     public void exportFile(String sourcePath, String fileName, String mimeType) {
-        runOnUiThread(() -> beginExportPicker(sourcePath, fileName, mimeType, false));
+        runOnUiThread(() -> beginExportPicker(sourcePath, fileName, mimeType));
     }
 
-    public void exportSave(String cardPath, String jsonPath, String fileName) {
-        runOnUiThread(() -> {
-            new Thread(() -> {
-                File archive = new File(getCacheDir(), "dw3-memory-card-export.zip");
-                boolean ok = false;
-                try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(archive))) {
-                    addZipEntry(zip, new File(cardPath), "card1.mcd");
-                    File json = jsonPath == null || jsonPath.isEmpty() ? null : new File(jsonPath);
-                    if (json != null && json.isFile()) {
-                        addZipEntry(zip, json, "card1.def.json");
-                    }
-                    zip.finish();
-                    ok = true;
-                } catch (Throwable ignored) {}
-
-                final boolean prepared = ok;
-                runOnUiThread(() -> {
-                    if (!prepared) {
-                        nativeOnExportDone(false);
-                        return;
-                    }
-                    beginExportPicker(archive.getAbsolutePath(), fileName,
-                        "application/zip", true);
-                });
-            }).start();
-        });
-    }
-
-    private void addZipEntry(ZipOutputStream zip, File source, String entryName)
-            throws java.io.IOException {
-        if (!source.isFile()) throw new java.io.IOException("Missing " + entryName);
-        zip.putNextEntry(new ZipEntry(entryName));
-        try (InputStream in = new FileInputStream(source)) {
-            byte[] buffer = new byte[32768];
-            int n;
-            while ((n = in.read(buffer)) != -1) zip.write(buffer, 0, n);
-        }
-        zip.closeEntry();
-    }
-
-    private void beginExportPicker(String sourcePath, String fileName,
-                                   String mimeType, boolean isTemp) {
+    private void beginExportPicker(String sourcePath, String fileName, String mimeType) {
         try {
             File source = new File(sourcePath);
             if (!source.isFile()) {
@@ -209,7 +149,6 @@ public class Dw3Activity extends SDLActivity {
                 return;
             }
             pendingExportPath = sourcePath;
-            pendingExportIsTemp = isTemp;
 
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -218,12 +157,11 @@ public class Dw3Activity extends SDLActivity {
             startActivityForResult(intent, REQ_EXPORT_FILE);
         } catch (Throwable t) {
             pendingExportPath = null;
-            pendingExportIsTemp = false;
             nativeOnExportDone(false);
         }
     }
 
-    private void exportResult(Uri destination, String sourcePath, boolean isTemp) {
+    private void exportResult(Uri destination, String sourcePath) {
         new Thread(() -> {
             boolean success = false;
             try (InputStream in = new FileInputStream(sourcePath);
@@ -236,10 +174,6 @@ public class Dw3Activity extends SDLActivity {
                     success = true;
                 }
             } catch (Throwable ignored) {}
-
-            if (isTemp) {
-                try { new File(sourcePath).delete(); } catch (Throwable ignored) {}
-            }
 
             final boolean result = success;
             runOnUiThread(() -> {
@@ -280,70 +214,14 @@ public class Dw3Activity extends SDLActivity {
 
         if (requestCode == REQ_EXPORT_FILE) {
             String source = pendingExportPath;
-            boolean isTemp = pendingExportIsTemp;
             pendingExportPath = null;
-            pendingExportIsTemp = false;
 
             if (resultCode != Activity.RESULT_OK || data == null ||
                 data.getData() == null || source == null) {
-                if (isTemp && source != null) {
-                    try { new File(source).delete(); } catch (Throwable ignored) {}
-                }
                 nativeOnExportDone(false);
                 return;
             }
-            exportResult(data.getData(), source, isTemp);
-            return;
-        }
-
-        if (requestCode == REQ_IMPORT_CARD) {
-            if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
-                nativeOnMemoryCardPicked("", false);
-                return;
-            }
-            final Uri uri = data.getData();
-            final String displayName = queryDisplayName(uri);
-            final ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            bar.setIndeterminate(true);
-            bar.setMax(1000);
-            bar.setPadding(48, 32, 48, 32);
-            final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Reading the save file")
-                .setView(bar)
-                .setCancelable(false)
-                .create();
-            dialog.show();
-            new Thread(() -> {
-                File copied = null;
-                boolean ok = false;
-                String lowerName = displayName.toLowerCase(java.util.Locale.ROOT);
-                boolean zip = lowerName.endsWith(".zip");
-                File target = new File(getCacheDir(), zip ? "dw3-import.zip" : "dw3-import.mcd");
-                File part = new File(target.getAbsolutePath() + ".part");
-                long total = 0;
-                try (InputStream in = getContentResolver().openInputStream(uri);
-                     FileOutputStream out = new FileOutputStream(part)) {
-                    if (in != null) {
-                        byte[] buf = new byte[32768];
-                        int n;
-                        while ((n = in.read(buf)) != -1) {
-                            total += n;
-                            if (total > 64L * 1024 * 1024) throw new java.io.IOException("Save archive is too large");
-                            out.write(buf, 0, n);
-                        }
-                        out.flush();
-                        ok = true;
-                    }
-                } catch (Throwable ignored) { ok = false; }
-                if (ok && part.renameTo(target)) copied = target;
-                else { ok = false; part.delete(); }
-                final String path = copied == null ? "" : copied.getAbsolutePath();
-                final boolean result = ok;
-                runOnUiThread(() -> {
-                    dialog.dismiss();
-                    nativeOnMemoryCardPicked(path, result);
-                });
-            }).start();
+            exportResult(data.getData(), source);
             return;
         }
 
