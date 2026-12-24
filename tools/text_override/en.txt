@@ -160,7 +160,7 @@ $MsgBreak: Resistance lowered!
 $MsgPlugLastStand: Revived by DV Plug! Blast up!
 $Bestiary: Bestiary
 $BestiaryMenu: BESTIARY
-$BestiaryHint: L1/R1: Page
+$BestiaryHint: {TAB_PREV}/{TAB_NEXT}: Page
 $Slash: /
 SKLINF 53: Fire magic.
 SKLINF 54: Physical attack. Crit chance.
@@ -211,7 +211,7 @@ SKLINF 98: Machine magic.
 SKLINF 99: Dark magic. KO chance.
 SKLINF 100: Chance to revive allies (Wisdom).
 SKLINF 101: Magic attack. Paralysis chance.
-SKLINF 102: Magic attack.
+SKLINF 102: Physical attack.
 SKLINF 103: Dark magic. 3 hits.
 SKLINF 104: Dark magic.
 SKLINF 105: Fire magic.
@@ -329,7 +329,7 @@ $TrainPityReady: Next 100%!
 # The Digi-Lab's "Next Forms" panel (port/game/definitive_evohint.c)
 $EvoOpen: □ Next Forms
 $EvoTitle: Next Forms
-$EvoKeys: ↑↓ Form   L1/R1 Partner   △ Back
+$EvoKeys: ↑↓ Form   {TAB_PREV}/{TAB_NEXT} Partner   △ Back
 $EvoLv: Lv
 $EvoLevel: Level
 $EvoReady: Ready
@@ -459,9 +459,9 @@ $BMTierLow: Core too weak for this material tier.
 $BMNoBits: Not enough Bits.
 $BMBagFull: You can't carry any more of it.
 $BMOwned: You already hold the Mark.
-$BMKeysTrade: ↑↓ Choose   L1/R1 Tab<1>× Trade   △ Back
+$BMKeysTrade: ↑↓ Choose   {TAB_PREV}/{TAB_NEXT} Tab<1>× Trade   △ Back
 $BMKeysPick: ↑↓ Material<1>× Trade one   △ Back
-$BMKeysReplica: ↑↓ Choose   L1/R1 Tab<1>× Buy   △ Back
+$BMKeysReplica: ↑↓ Choose   {TAB_PREV}/{TAB_NEXT} Tab<1>× Buy   △ Back
 $BMKeysArmed: × Buy<1>△ Back
 
 # The equipment variants (shop items converted in place), their names and descriptions; the entry is
@@ -680,8 +680,8 @@ $GuideTabAuctions: Auctions
 $GuideMain: Main Quest
 $GuideGoTo: "Go to: "
 $GuideSep: " - "
-$GuideKeysQuest: L1/R1: Auctions<1>△ button: Back
-$GuideKeysAuctions: L1/R1: Quest<1>△ button: Back
+$GuideKeysQuest: {TAB_PREV}/{TAB_NEXT}: Auctions<1>△ button: Back
+$GuideKeysAuctions: {TAB_PREV}/{TAB_NEXT}: Quest<1>△ button: Back
 $GuideKeysTravel: × button: Travel to El Dorado<1>△ button: Back
 $GuideKeysTravel2: × button: Confirm the travel<1>△ button: Back
 $GuideBit: " BIT"
@@ -961,10 +961,10 @@ $SupFled: "   Fled "
 $SupHeld: "Crystals held "
 $SupPrice: "   Sells for "
 $SupBits: " Bits"
-$SupKeysStart: × button: Hunt   □ button: Sell a crystal<1>△ button: Leave   R1: Skins
-$SupKeysCancel: × button: Cancel the hunt<1>△ button: Leave   R1: Skins
+$SupKeysStart: × button: Hunt   □ button: Sell a crystal<1>△: Leave   {TAB_PREV}: Where to find it   {TAB_NEXT}: Skins
+$SupKeysCancel: × button: Cancel the hunt<1>△: Leave   {TAB_PREV}: Where to find it   {TAB_NEXT}: Skins
 $SupKeysConfirm: × button: Cancel it (it heals)<1>△ button: Back
-$SupKeysLocked: □ button: Sell a crystal<1>△ button: Leave   R1: Skins
+$SupKeysLocked: □ button: Sell a crystal<1>△: Leave   {TAB_PREV}: Where to find it   {TAB_NEXT}: Skins
 $SupBusy: Finish or cancel your hunt first.
 $SupStarted: The hunt is on. Follow the compass!
 $SupTutGiven: Your first hunt is on. Follow the compass!
@@ -988,7 +988,15 @@ $SupSkinOwn: Yours, from a hunt you won.
 $SupSkinOriginal: Your own colours.
 $SupSkinSet: Done. Walk to see it.
 $SupSkinLocked: Win its hunt first.
-$SupKeysSkins: × button: Wear it<1>△ button: Leave   L1: Hunts
+$SupKeysSkins: × button: Wear it   △ button: Leave<1>{TAB_PREV}: Hunts   {TAB_NEXT}: Where to find it
+# The Sepikmon's third page: where each rare item the shops and the Black Market ask for is found (definitive_superhunt_screen.c).
+$IlTitle: Where to find it
+$IlWhere: Found in
+$IlHeld: "Held "
+$IlNeeds: "Needs "
+$IlMore: " more"
+$IlNoPlace: No wild place found
+$IlKeys: ←→: Town   ↑↓: Item<1>{TAB_PREV}: Skins   {TAB_NEXT}: Hunts   △ button: Leave
 # The Velvet Room's pig (port/game/definitive_velvet.c): actor 318, the one figure whose art no stage of the game uses.
 TALK05 79: <7>????<7>Someone found me in a<1>pile of unused toys<1>and put me here.<2,2><3>...It beats the box.<2,2><3>From 1,000 Bits, I<1>move 100 points from<1>one stat to another.<2,2><3>The price climbs each<1>time, up to 100,000.<2,2>
 # A talk box holds 3 lines (<1>); a longer line is split into boxes (<2,2><3>), or its first lines scroll away unread.
@@ -1001,9 +1009,12 @@ TALK05 12: <7>Oikawa<7>Use it with care.<1>That kind of power<1>charges a price.
 TALK05 13: <7>Oikawa<7>Perhaps it is better<1>that way.<2,2><3>Not everyone is ready<1>to cross that line.<2,2>
 
 # Revive tiers (DEF_REVIVE_*): the chance and the HP returned are in the description; high max HP lowers the chance.
-ITMINF 67: Revive 40%, 30%HP (nerf: heal)
-ITMINF 70: Revive 65%, 60%HP (nerf: heal)
+ITMINF 67: Revives the fallen: 40%, 30% HP.
+ITMINF 70: Revives the fallen: 65%, 60% HP.
 ITMINF 46: In battle: revives, 100%, full HP.
+# Life Plug (DEF_LIFE_PLUG_ITEM): restores half MP and no HP (the disc item healed half HP too).
+ITMINF 71: Restore half of MP.
+MFIGHT 59: MP restored!
 # The Demon Bell's keeper (Super Hard Mode, port/game/definitive_super.c): entries 77 and 78 of the same file (also the
 # letter "a" on the disc), and the Bell itself, item 26 (a Japanese tag slot the US disc never gives).
 TALK05 77: <7>Guilmon<7>Take the Demon Bell.<1>Foes grow stronger, faster,<1>and direct hits do half!<2,2><3>Master Weak, One More,<1>and Baton Pass...<2,2><3>...for 3x materials,<1>2x XP/Bits, and<1>2x hunt bonus.<2,2>
@@ -1055,6 +1066,8 @@ $GrNode9: One does not simply walk<1>into the mountains. First,<1>one saves at t
 $GrNode10: I used to be a tamer like<1>you. Then I took a Trojan<1>to the knee.
 $GrNode11: This is the Matrix, tamer.<1>Blue pill: you save and<1>stay. Red pill: you go on.
 $GrNode12: Slow and steady wins the<1>race. Unless a blue shell<1>shows up. Save first.
+$GrSouthA: <7>Guardromon<7>I'm a leftover debug<1>Guardromon. The devs<1>forgot to delete me.<2,2><3>I only save cool<1>tamers. You're not<1>cool enough. So...<2,2><3>YOU SHALL NOT<1>PASS! Come back<1>when you're cool.
+$GrSouthB: <7>Guardromon<7>This is not the<1>Guardromon you are<1>looking for.<2,2><3>I'm a bug the devs<1>forgot to remove.<1>No save for you:<2,2><3>you're not cool<1>enough. Only cool<1>guys save. Bye, tamer.
 
 # The standing Guardromon's line (one per region's talk file)
 TALK01 3: <7>Guardromon<7>Save officer<1>Guardromon, online.<2,2><3>Save, or warp to a<1>node you've met?<1>Talk to me.<2,2>
@@ -1105,7 +1118,7 @@ ITMINF 359: Raises Dark Affinity (+200).
 # The pig's stat swap (port/game/definitive_respec_screen.c): after his line (TALK05 79) his board moves 100 raw
 # points of one stat of a partner to another of the same partner, for a price that climbs from 1,000 to 100,000 Bits.
 $RsTitle: The Pig's Stat Swap
-$RsKeysFrom: × button: Take 100 from this   △ button: Leave<1>L1/R1: Digimon
+$RsKeysFrom: × button: Take 100 from this   △ button: Leave<1>{TAB_PREV}/{TAB_NEXT}: Digimon
 $RsKeysTo: × button: Give 100 to this<1>△ button: Back
 $RsKeysPay: × button: Pay<1>△ button: Back
 $RsPrice: "Price "
@@ -1175,7 +1188,7 @@ $GymT6: Special enemies
 $GymT6P0: In INFO, a ! before the name says<1>the enemy has a rule of its own,<1>with a picture and its meaning:<1>- Shield: takes little damage<1>  until you hit its weakness.<1>- Red shield: only the weakness<1>  goes through whole, always.
 $GymT6P1: - SHIFT!: its weakness changes.<1>  Look at INFO again.<1>In INFO, a queue shows who acts:<1>the red diamond is the enemy, the<1>blue disc is you. Two diamonds<1>before the disc: it acts twice.<1>Tip: heal or defend first.
 $GymT7: Buffs and debuffs
-$GymT7P0: A BUFF raises a stat (attack,<1>defense, speed); a DEBUFF lowers it.<1>An arrow up or down beside the<1>Digimon shows each one.<1>The same kind does not stack: the<1>strongest wins. Resist Down (a<1>technique) opens a new weakness.<1>Tip: bosses take debuffs in full.
+$GymT7P0: A BUFF raises a stat (attack,<1>defense, speed); a DEBUFF lowers it.<1>Arrows beside the Digimon show it:<1>one to three, its level. The same<1>kind does not stack: the strongest<1>wins. Resist Down opens a weakness,<1>one level deeper each use (max 3).<1>Tip: bosses take debuffs in full.
 $GymT8: Tempered by fire
 $GymT8P0: Against stronger foes, their<1>elemental hits (☆ ★ ● ◆ ■ ▲ ▼)<1>strike much harder when your main<1>stats are still low for that area.
 $GymT8P1: Your ☆ Fire affinity tempers that<1>blow: the more ☆ Fire you train,<1>the less extra damage ANY enemy<1>element deals, down to none at all.<1>Tip: train ☆ Fire when enemy magic<1>starts hitting too hard.

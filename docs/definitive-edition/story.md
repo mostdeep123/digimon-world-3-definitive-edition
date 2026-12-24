@@ -81,7 +81,7 @@ and its 3 recall pages. A new dream is a row plus its `$Dr*` lines in `tools/tex
 |---|---|---|---|---|
 | 1 | 0 | 12..18 | game flag 0x1C0E (set by WSTAG305's event 351, the Game Master blames Lucky Mouse, DMG305:1) | Act I, the Game Master's lie: the eyes see the shadow on the wall, not every mask is the culprit's; every answer goes on hunting Lucky Mouse (at 19 his side is heard) |
 | 2 | 1 | 27 | the first free frame once the Oikawa no longer bars the Bug Maze (maps 0x244..0x246, `oikawa_ahead`) | Act II, the burden: past this threshold there is no easy way back; do you carry it by your own will? |
-| 3 | 3 | 0x26 | WSTAG226's event 935 (DMG200:41 "Wait here. I'll look into it.") ends at 0x26 leaving the player free on map 0x270; the step lasts until the Master Room's events (0x27), Qing Long's restoration machine (flag 0x1A0A) inside it | the Oinkmon: the Destromon stopped, yet Teddy and Kurt are still Oinkmon; recalls the Act I answer and asks what carries the hero, alone now (`$Dr4*`) |
+| 3 | 3 | 0x27 | WSTAG310's event 961 (stage 0x219, Asuka's A.o.A Headquarters, reached through the Master Room 0x218's door; DMG300:20 "Why are there Vemmon here?"), played during step 0x26 and ending by setting 0x27 and sending the player to map 0x218 (Asuka's Master Room), where the Guide's "Vemmon" quest (Q39) opens | the Oinkmon: the Vemmon seen in Asuka, yet Teddy and Kurt are still Oinkmon; recalls the Act I answer and asks what carries the hero, alone now (`$Dr4*`) |
 | 4 | 2 | 0x2B | the end of WSTAG820's event 1080 on map 0x2DF (Snatchmon fuses with the Gunslinger, DMG800:17) | Act III, the abyss: accept defeat, or forge a miracle at the edge of the abyss (the canonical defeat becomes the Chosen's awakening); recalls the Act II answer |
 
 Strings: `$DrIgor` (the plate) and 34 `$Dr1*`..`$Dr4*` keys (`Dr1` Act I, `Dr2` Act II, `Dr3` Act III, `Dr4` the Oinkmon; `Ask`,
@@ -137,8 +137,9 @@ reaches level 5, and the Guide sends the player to the Velvet Room (`DEF_STORY_C
 market behind the counter (`TALK05` 99, `def_story_market_opened`, `DEF_STORY_MARKET_OPEN`). The Velvet Room's Black
 Market is closed before that (he is not in the room); the houses' traders of maps 0x20C/0x27B are unchanged.
 
-**The Time Room (step 40, the gatekeeper before the point of no return).** In the Master Room of Asuka (map 0x288, WSTAG311,
-talk file `TALK03` 0xDA) Megadeath's voice opens the Warp Gate to the Gunslinger (a map event of type 14 to map 0x2DD), and
+**The Time Room (step 40, the gatekeeper before the point of no return).** In the Headquarters of Amaterasu City (map 0x288,
+WSTAG311, reached from the city's Master Room, map 0x287; talk file `TALK03` 0xDA) Megadeath's voice opens the Warp Gate to
+the Gunslinger (a map event of type 14 to map 0x2DD), and
 nothing there leads back. While the step is 0x28..0x2A and `DEF_STORY_GATE_PASSED` is unset, the port holds the gate shut
 (`def_time_warp_closed`); stepping onto it, Igor's voice stops the player, once per step onto it (`TALK03` 311 while the
 Blast quest is not done: finish Gennai's road or prove your own strength; 312 with it; `DEF_STORY_GATE_WARNED`), and the
@@ -247,3 +248,11 @@ How it is built, phase by phase:
   you.
 - **The Guardromon network's lore**: the first time you register a Guardromon it tells, in two pages, why
   the network opens to a Tamer who walked up to it, with a pop-culture joke for each of the 13 places (English only).
+- **Asuka's Master Room door after the Vemmon**: the door at the top of the stairs (WSTAG305, map 0x218, event 965,
+  DMG305:10 entry 1) is the way into the Vemmon room (map 0x219) at step 0x26. From step 0x27 that room is empty and the
+  story is in Amaterasu City, but on the disc the door still enters 0x219, whose exit returns the player to (376,252) at
+  0x218 (the edge of the door's event cell; the cell is a type 8 event that starts again as soon as the hero stands on
+  it), so walking up to the door keeps sending them in again. The story layer swaps the script in
+  `def_story_event_script` (`st_asuka_door`: the same walk and line, no `GOTO_MAP`, then the hero steps back out to
+  376,252) and serves DMG305:10 entry 2 in `def_story_line` (the rewrite's hint, e.g. PT "A Sala do Mestre é a de
+  Amaterasu.", in all six languages) instead of the disc's entry 1.

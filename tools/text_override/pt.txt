@@ -586,7 +586,7 @@ ITMINF 65: Aumenta TP em 5.
 ITMINF 66: Cura Veneno durante a batalha.
 ITMINF 68: Cura Confusão durante a batalha.
 ITMINF 69: Cura todos os males na batalha.
-ITMINF 71: Recupera metade do HP e MP.
+ITMINF 71: Recupera metade do MP.
 ITMINF 72: Temp: aumenta Velocidade
 ITMINF 73: Temp: aumenta Força, diminui Defesa.
 ITMINF 74: Temp: aumenta Defesa, diminui Força.
@@ -836,7 +836,7 @@ ITMINF 359: Afinidade de Trevas +200.
 # The pig's stat swap (port/game/definitive_respec_screen.c): after his line (TALK05 79) his board moves 100 raw
 # points of one stat of a partner to another of the same partner, for a price that climbs from 1,000 to 100,000 Bits.
 $RsTitle: Troca de Status
-$RsKeysFrom: Botão ×: Tirar 100 daqui   Botão △: Sair<1>L1/R1: Digimon
+$RsKeysFrom: Botão ×: Tirar 100 daqui   Botão △: Sair<1>{TAB_PREV}/{TAB_NEXT}: Digimon
 $RsKeysTo: Botão ×: Pôr 100 aqui<1>Botão △: Voltar
 $RsKeysPay: Botão ×: Pagar<1>Botão △: Voltar
 $RsPrice: "Preço "
@@ -1347,7 +1347,7 @@ MFIGHT 55: Digivolved! <5,1>!
 MFIGHT 56: Volte!
 MFIGHT 57: Vamos lá!
 MFIGHT 58: DNA DV!
-MFIGHT 59: HP & MP restaurados!
+MFIGHT 59: MP restaurados!
 MFIGHT 60: Foco no ataque!
 MFIGHT 61: Foco na defesa!
 MFIGHT 62: Efeito especial aumentado!
@@ -4224,7 +4224,7 @@ $MsgRelay: Próxima troca grátis!
 $MsgBreak: Resistência caiu!
 $Bestiary: Bestiário
 $BestiaryMenu: BESTIÁRIO
-$BestiaryHint: L1/R1: Página
+$BestiaryHint: {TAB_PREV}/{TAB_NEXT}: Página
 $Slash: /
 $LevelTpFull: <5,1><1>Nível <5,2>! TP cheio: treine!<2,2>
 $TrainPityPrefix: Pity:
@@ -4233,7 +4233,7 @@ $TrainPityDigits: 0123456789
 $TrainPityReady: Próx. 100%!
 $EvoOpen: □ Próx. Formas
 $EvoTitle: Próx. Formas
-$EvoKeys: ↑↓ Forma   L1/R1 Parceiro   △ Voltar
+$EvoKeys: ↑↓ Forma   {TAB_PREV}/{TAB_NEXT} Parceiro   △ Voltar
 $EvoLv: Nv
 $EvoLevel: Nível
 $EvoReady: Pronto
@@ -4335,9 +4335,9 @@ $BMNoRoom: Sem espaço: limite de 99 por material.
 $BMTierLow: Core fraco demais para este tier.
 $BMNoBits: Bits insuficientes.
 $BMBagFull: Não cabe mais na mochila.
-$BMKeysTrade: ↑↓ Escolher   L1/R1 Aba<1>× Trocar   △ Voltar
+$BMKeysTrade: ↑↓ Escolher   {TAB_PREV}/{TAB_NEXT} Aba<1>× Trocar   △ Voltar
 $BMKeysPick: ↑↓ Material<1>× Trocar um   △ Voltar
-$BMKeysReplica: ↑↓ Escolher   L1/R1 Aba<1>× Comprar   △ Voltar
+$BMKeysReplica: ↑↓ Escolher   {TAB_PREV}/{TAB_NEXT} Aba<1>× Comprar   △ Voltar
 $BMKeysArmed: × Comprar<1>△ Voltar
 $RushPlus:
 $RushExp: " EXP"
@@ -4444,8 +4444,8 @@ $GuideTabAuctions: Leilões
 $GuideMain: Rota Principal
 $GuideGoTo: "Ir para: "
 $GuideSep: " - "
-$GuideKeysQuest: L1/R1: Leilões<1>Botão △: Voltar
-$GuideKeysAuctions: L1/R1: Missão<1>Botão △: Voltar
+$GuideKeysQuest: {TAB_PREV}/{TAB_NEXT}: Leilões<1>Botão △: Voltar
+$GuideKeysAuctions: {TAB_PREV}/{TAB_NEXT}: Missão<1>Botão △: Voltar
 $GuideKeysTravel: Botão ×: Ir para El Dorado<1>Botão △: Voltar
 $GuideKeysTravel2: Botão ×: Confirmar viagem<1>Botão △: Voltar
 $GuideBit: " BIT"
@@ -4664,10 +4664,10 @@ $SupFled: "   Fugiu "
 $SupHeld: "Cristais atuais "
 $SupPrice: "   Vende por "
 $SupBits: " Bits"
-$SupKeysStart: Botão ×: Caçar   Botão □: Vender cristal<1>Botão △: Sair   R1: Visuais
-$SupKeysCancel: Botão ×: Cancelar caçada<1>Botão △: Sair   R1: Visuais
+$SupKeysStart: Botão ×: Caçar   Botão □: Vender cristal<1>Botão △: Sair   {TAB_PREV}: Onde achar   {TAB_NEXT}: Visuais
+$SupKeysCancel: Botão ×: Cancelar caçada<1>Botão △: Sair   {TAB_PREV}: Onde achar   {TAB_NEXT}: Visuais
 $SupKeysConfirm: Botão ×: Cancelar (ele se cura)<1>Botão △: Voltar
-$SupKeysLocked: Botão □: Vender cristal<1>Botão △: Sair   R1: Visuais
+$SupKeysLocked: Botão □: Vender cristal<1>Botão △: Sair   {TAB_PREV}: Onde achar   {TAB_NEXT}: Visuais
 $SupBusy: Termine ou cancele a caçada antes.
 $SupStarted: A caçada começou. Siga a bússola!
 $SupTutGiven: Sua primeira caçada começou. Siga a bússola!
@@ -4686,7 +4686,15 @@ $SupSkinOwn: Conquistado em uma caçada.
 $SupSkinOriginal: Cores originais.
 $SupSkinSet: Pronto. Ande para ver.
 $SupSkinLocked: Vença a caçada antes.
-$SupKeysSkins: Botão ×: Usar<1>Botão △: Sair   L1: Caçadas
+$SupKeysSkins: Botão ×: Usar   Botão △: Sair<1>{TAB_PREV}: Caçadas   {TAB_NEXT}: Onde achar
+# The Sepikmon's third page: where each rare item the shops and the Black Market ask for is found (definitive_superhunt_screen.c).
+$IlTitle: Onde achar
+$IlWhere: Encontrado em
+$IlHeld: "Tem "
+$IlNeeds: "Pede "
+$IlMore: " mais"
+$IlNoPlace: Nenhum lugar selvagem
+$IlKeys: ←→: Cidade   ↑↓: Item<1>{TAB_PREV}: Visuais   {TAB_NEXT}: Caçadas   Botão △: Sair
 $MaterialsMenu: MATERIAIS
 $Materials: Materiais
 $MatCommon: Material de Caça
@@ -4749,8 +4757,8 @@ ITMINF 298: Mais Sabedoria, menos Vel.
 ITMINF 295: Muito mais Força, menos Defesa.
 ITMINF 297: Muito mais Sabedoria, menos Vel.
 ITMINF 76: Enche Blast; revive último caído.
-ITMINF 67: Revive 40%, 30%HP (nerf: cura)
-ITMINF 70: Revive 65%, 60%HP (nerf: cura)
+ITMINF 67: Revive caídos: 40%, 30% de HP.
+ITMINF 70: Revive caídos: 65%, 60% de HP.
 ITMINF 46: Em batalha: revive, 100%, HP cheio
 ITMINF 26: Super Hard: inim. +fortes, 2x drop
 ITMNAM 167: Lança da Brisa
@@ -4844,7 +4852,7 @@ SKLINF 98: Magia de Máquina.
 SKLINF 99: Magia de Trevas. Chance de KO.
 SKLINF 100: Chance de reviver aliados (Sab).
 SKLINF 101: Atq Mágico. Chance de Paralisia.
-SKLINF 102: Ataque Mágico.
+SKLINF 102: Ataque físico.
 SKLINF 103: Magia de Trevas. 3 acertos.
 SKLINF 104: Magia de Trevas.
 SKLINF 105: Magia de Fogo.
@@ -5018,6 +5026,8 @@ $GrNode9: Não se entra simplesmente<1>nas montanhas. Primeiro<1>se salva na est
 $GrNode10: Eu já fui Tamer igual a<1>você. Aí levei um Trojan<1>bem no joelho.
 $GrNode11: Isso é a Matrix, Tamer.<1>Pílula azul: salva e fica.<1>Vermelha: segue em frente.
 $GrNode12: Devagar se vai ao longe.<1>Até aparecer um casco<1>azul. Salve antes.
+$GrSouthA: <7>Guardromon<7>Sou um Guardromon<1>de debug. Os devs<1>me deixaram aqui.<2,2><3>Só salvo Tamer legal.<1>Você não é legal<1>o bastante. Então...<2,2><3>VOCÊ NÃO<1>PASSARÁ! Volte<1>quando for legal.
+$GrSouthB: <7>Guardromon<7>Este não é o<1>Guardromon que<1>você procura.<2,2><3>Sou um bug que os<1>devs nunca apagaram.<1>Nada de save: você<2,2><3>não é legal o<1>bastante. Só caras<1>legais salvam. Tchau!
 TALK01 3: <7>Guardromon<7>Oficial de save<1>Guardromon, online.<2,2><3>Quer salvar ou viajar<1>a um ponto conhecido?<1>Fala comigo.<2,2>
 TALK05 395: <7>Guardromon<7>Rede Guardiã: tudo<1>certo. Quer salvar ou<1>usar o teleporte?<2,2><3>Fale com qualquer um<1>de nós. Compartilhamos<1>nossos pontos.<2,2>
 TALK06 361: <7>Guardromon<7>Outro Tamer! Meu<1>buffer tá pronto.<2,2><3>Salve aqui ou viaje a<1>qualquer ponto que<1>você já visitou.<2,2>
@@ -5087,7 +5097,7 @@ $GymT6: Inimigos especiais
 $GymT6P0: No INFO, um ! antes do nome diz<1>que o inimigo tem regra própria,<1>com um ícone e a explicação:<1>- Escudo: toma pouco dano até<1>  você acertar a fraqueza.<1>- Escudo vermelho: só a fraqueza<1>  passa inteira, sempre.
 $GymT6P1: - SHIFT!: a fraqueza dele muda.<1>  Olhe o INFO de novo.<1>No INFO, a fila mostra quem age:<1>losango vermelho é o inimigo,<1>círculo azul é você. Dois losangos<1>antes do círculo: ele age 2 vezes.<1>Dica: cure ou defenda antes.
 $GymT7: Buffs e debuffs
-$GymT7P0: BUFF sobe um atributo (ataque,<1>defesa, velocidade); DEBUFF baixa.<1>Uma seta para cima ou para baixo<1>ao lado do Digimon mostra cada um.<1>Iguais não somam: vale o maior.<1>Resist Down (uma técnica) cria<1>uma fraqueza nova no inimigo.<1>Dica: chefe recebe debuff inteiro.
+$GymT7P0: BUFF sobe um atributo (ataque,<1>defesa, velocidade); DEBUFF baixa.<1>Setas ao lado do Digimon mostram:<1>de uma a três, o nível dele.<1>Iguais não somam: vale o maior.<1>Resist Down cria uma fraqueza no<1>inimigo, um nível a mais por uso.<1>Dica: chefe recebe debuff inteiro.
 $GymT8: Moldado pelas chamas
 $GymT8P0: Contra inimigos mais fortes, golpes<1>elementais deles (☆ ★ ● ◆ ■ ▲ ▼)<1>podem bater muito mais pesado se<1>os seus atributos principais ainda<1>estiverem baixos para aquela área.
 $GymT8P1: A afinidade com ☆ Fogo tempera<1>esse impacto: quanto mais ☆ Fogo<1>você treina, menor o dano extra de<1>QUALQUER elemento inimigo, até<1>sumir por completo.<1>Dica: treine ☆ Fogo se a magia<1>inimiga começar a doer demais.

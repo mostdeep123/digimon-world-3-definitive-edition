@@ -36,16 +36,16 @@ at the moment of the hit, so a debuff that takes a neutral family to 80 or less 
 recalibrated to the magic table (MP costs unchanged), so a physical technique or a basic attack is purely physical. The
 technique lists show it where the game drew its red (physical) and blue (magic) class marks: a fist for a physical
 technique, the element's picture for elemental magic, the Spirit picture for magic with no element; healing and support
-keep the game's mark. An enemy using one of these techniques casts it as magic too. Thirteen player signature
+keep the game's mark. An enemy using one of these techniques casts it as magic too. Twelve player signature
 techniques that had no element as physical blows became magic, with elements that fit each one: Fire:
 WarGreymon's Terra Force, Taomon, Marsmon, Seraphimon; Machine: Armormon, Paildramon, Cannondramon, Imperialdramon-F;
-Dark: Beelzemon, Devimon, Imperialdramon, GranKuwagamon; and no element: Omnimon's T-Sword and Imperialdramon-P's Omega
-Blade. Each one's power (times its hits) keeps the rank its physical blow had among the signatures of about the same
+Dark: Beelzemon, Devimon, Imperialdramon, GranKuwagamon; plus Omnimon's T-Sword as magic with no element.
+Each one's power (times its hits) keeps the rank its physical blow had among the signatures of about the same
 MP, carried to the same rank among the player's magic of that MP (ratio kept within 0.7..1.4, a hit never past 800).
 Left physical on purpose: the counter stance of Gallantmon's Final Purification and Grizzmon's Maul Attack (a counter
 does not go through the technique's damage), Hookmon's Captain Cannon (its critical chance is a physical blow's) and
 the ones that stay pure physical blows (Kumamon, Monmon, Veemon, Dinohumon, Stingmon, GrapLeomon, Rosemon,
-GuardiAngemon).
+GuardiAngemon, Imperialdramon-P's Omega Blade).
 
 Hitting a weakness with elemental magic **staggers** the enemy (the game's word for it is the `WEAK!` callout, then the
 enemy takes its tired pose) and gives you **one more** action. Each weak family gives its extra action once per round (a round starts with each normal action; an
@@ -548,6 +548,13 @@ The chance scales down by rated max HP / the target's max HP when its max HP is 
 
 Max Charge is 100% at any max HP. On a 3000 max HP ally a success costs about 10,000 Bits in Revive Disks (5 of them)
 or 15,400 in Life Disks (1.5).
+
+### Life Plug
+
+The Life Plug (item 71, `DEF_LIFE_PLUG_ITEM`) is a battle item: on the disc it heals half the target's max HP and half
+its max MP. The port restores **half the max MP only** (`def_life_plug_mp`, `DEF_LIFE_PLUG_MP_PCT` 50; 0 if there is
+no MP to restore), leaving HP alone and consuming the item only when the member's MP is not full. The item description
+(ITMINF 71) and its battle message (MFIGHT 59) say so in every language.
 
 ### Revive techniques
 

@@ -138,7 +138,7 @@ $MsgBreak: Resistenza abbassata!
 $MsgPlugLastStand: Rianimato dal DV Plug! Blast su!
 $Bestiary: Bestiario
 $BestiaryMenu: BESTIARIO
-$BestiaryHint: L1/R1: Pagina
+$BestiaryHint: {TAB_PREV}/{TAB_NEXT}: Pagina
 $Slash: /
 SKLINF 53: Magia di fuoco.
 SKLINF 54: Attacco fisico. Critico.
@@ -189,7 +189,7 @@ SKLINF 98: Magia macchina.
 SKLINF 99: Magia oscura. Prob. KO.
 SKLINF 100: Prob. rianimare alleati (Sagg.).
 SKLINF 101: Attacco magico. Prob. paralisi.
-SKLINF 102: Attacco magico.
+SKLINF 102: Attacco fisico.
 SKLINF 103: Magia oscura. 3 colpi.
 SKLINF 104: Magia oscura.
 SKLINF 105: Magia di fuoco.
@@ -301,7 +301,7 @@ $TrainPityDigits: 0123456789
 $TrainPityReady: Certo 100%!
 $EvoOpen: □ Prossime forme
 $EvoTitle: Prossime forme
-$EvoKeys: ↑↓ Forma   L1/R1 Partner   △ Torna
+$EvoKeys: ↑↓ Forma   {TAB_PREV}/{TAB_NEXT} Partner   △ Torna
 $EvoLv: Liv
 $EvoLevel: Livello
 $EvoReady: Pronto
@@ -404,9 +404,9 @@ $BMTierLow: Nucleo troppo debole per questo grado.
 $BMNoBits: Bits insufficienti.
 $BMBagFull: Non puoi portarne altri.
 $BMOwned: Possiedi già il Marchio.
-$BMKeysTrade: ↑↓ Scegli   L1/R1 Scheda<1>× Scambia   △ Indietro
+$BMKeysTrade: ↑↓ Scegli   {TAB_PREV}/{TAB_NEXT} Scheda<1>× Scambia   △ Indietro
 $BMKeysPick: ↑↓ Materiale<1>× Scambia uno   △ Indietro
-$BMKeysReplica: ↑↓ Scegli   L1/R1 Scheda<1>× Compra   △ Indietro
+$BMKeysReplica: ↑↓ Scegli   {TAB_PREV}/{TAB_NEXT} Scheda<1>× Compra   △ Indietro
 $BMKeysArmed: × Compra<1>△ Indietro
 ITMNAM 167: Lancia Brezza
 ITMINF 167: Veloce. Boost con meno Potenza.
@@ -595,8 +595,8 @@ $GuideTabAuctions: Aste
 $GuideMain: Trama
 $GuideGoTo: "Vai a: "
 $GuideSep: " - "
-$GuideKeysQuest: L1/R1: Aste<1>△ Indietro
-$GuideKeysAuctions: L1/R1: Quest<1>△ Indietro
+$GuideKeysQuest: {TAB_PREV}/{TAB_NEXT}: Aste<1>△ Indietro
+$GuideKeysAuctions: {TAB_PREV}/{TAB_NEXT}: Quest<1>△ Indietro
 $GuideKeysTravel: × Vai a El Dorado<1>△ Indietro
 $GuideKeysTravel2: × Conferma il viaggio<1>△ Indietro
 $GuideBit: " BIT"
@@ -846,10 +846,10 @@ $SupFled: "   Fuggito "
 $SupHeld: "Cristalli: "
 $SupPrice: "   Vale "
 $SupBits: " Bits"
-$SupKeysStart: × Caccia   □ Vendi cristallo<1>△ Esci   R1: Skin
-$SupKeysCancel: × Annulla la caccia<1>△ Esci   R1: Skin
+$SupKeysStart: × Caccia   □ Vendi cristallo<1>△ Esci   {TAB_PREV}: Dove trovarli   {TAB_NEXT}: Skin
+$SupKeysCancel: × Annulla la caccia<1>△ Esci   {TAB_PREV}: Dove trovarli   {TAB_NEXT}: Skin
 $SupKeysConfirm: × Annulla (cura)<1>△ Indietro
-$SupKeysLocked: □ Vendi cristallo<1>△ Esci   R1: Skin
+$SupKeysLocked: □ Vendi cristallo<1>△ Esci   {TAB_PREV}: Dove trovarli   {TAB_NEXT}: Skin
 $SupBusy: Finisci o annulla prima la caccia.
 $SupStarted: La caccia è iniziata. Segui la bussola!
 $SupTutGiven: La tua prima caccia è iniziata. Segui la bussola!
@@ -870,15 +870,25 @@ $SupSkinOwn: Tua, da una caccia vinta.
 $SupSkinOriginal: I tuoi colori.
 $SupSkinSet: Fatto. Cammina per vederlo.
 $SupSkinLocked: Vinci la caccia.
-$SupKeysSkins: × Indossa<1>△ Esci   L1: Cacce
+$SupKeysSkins: × Indossa   △ Esci<1>{TAB_PREV}: Cacce   {TAB_NEXT}: Dove trovarli
+# The Sepikmon's third page: where each rare item the shops and the Black Market ask for is found (definitive_superhunt_screen.c).
+$IlTitle: Dove trovarli
+$IlWhere: Si trova in
+$IlHeld: "Hai "
+$IlNeeds: "Serve "
+$IlMore: " altri"
+$IlNoPlace: Nessun luogo selvatico
+$IlKeys: ←→: Città   ↑↓: Oggetto<1>{TAB_PREV}: Skin   {TAB_NEXT}: Cacce   △ Esci
 TALK05 79: <7>????<7>Qualcuno mi ha trovato<1>tra vecchi giochi<1>e mi ha messo qui.<2,2><3>...Meglio della<1>scatola.<2,2><3>Da 1.000 Bits<1>sposto 100 punti<1>tra due valori.<2,2><3>Il prezzo sale ogni<1>volta, fino a 100.000.<2,2>
 TALK05 8: <7>Oikawa<7>Non chiedere come l'ho<1>avuto...<2,2><3>Nel Mondo Digitale<1>anche i dati scartati<1>valgono qualcosa...<2,2><3>...per chi sa come<1>usarli.<2,2>
 TALK05 9: <7>Oikawa<7>Anche tu cerchi potere<1>proibito?<2,2><3>Guarda in fretta.<1>Non mi piace attirare<1>l'attenzione.<2,2>
 TALK05 12: <7>Oikawa<7>Usalo con cura.<1>Quel tipo di potere<1>esige un prezzo...<2,2><3>...da chi lo porta.<1>Lo so bene.<2,2>
 TALK05 13: <7>Oikawa<7>Forse è meglio<1>così.<2,2><3>Non tutti sono pronti<1>a varcare quella<1>linea.<2,2>
-ITMINF 67: Rianima i caduti: 60%, 30% HP.
-ITMINF 70: Rianima i caduti: 85%, 60% HP.
+ITMINF 67: Rianima i caduti: 40%, 30% HP.
+ITMINF 70: Rianima i caduti: 65%, 60% HP.
 ITMINF 46: In lotta: rianima 100%, HP pieni.
+ITMINF 71: Ripristina metà dei PM.
+MFIGHT 59: PM recuperati!
 TALK05 77: <7>Guilmon<7>Prendi la Campana<1>Demone. I nemici<1>diventano più forti<2,2><3>e più veloci...<2,2><3>...ma pagano di più<1>in Bits e materiali.<2,2>
 TALK05 78: <7>Guilmon<7>Rinunci alla Campana?<1>Va bene.<1>Tutto torna com'era.<2,2>
 ITMNAM 26: Campana Demone
@@ -919,6 +929,8 @@ $GrNode9: Non si entra semplicemente<1>tra le montagne. Prima<1>si salva alla lo
 $GrNode10: Ero un tamer come te.<1>Poi un Trojan mi ha<1>colpito al ginocchio.
 $GrNode11: Questa è la Matrix, tamer.<1>Pillola blu: salvi e<1>resti. Pillola rossa: vai avanti.
 $GrNode12: Chi va piano va sano<1>e lontano. A meno che<1>un guscio blu... Salva.
+$GrSouthA: <7>Guardromon<7>Sono un debug<1>Guardromon. I devs<1>mi hanno lasciato.<2,2><3>Salvo solo Tamer<1>fighi. Tu non sei<1>abbastanza figo.<2,2><3>NON PASSERAI!<1>Torna quando sarai<1>davvero figo.
+$GrSouthB: <7>Guardromon<7>Questo non è il<1>Guardromon che<1>stai cercando.<2,2><3>Sono un bug che i<1>devs non hanno mai<1>tolto. Niente save:<2,2><3>non sei abbastanza<1>figo. Salvano solo<1>i fighi. Ciao!
 TALK01 3: <7>Guardromon<7>Agente di salvataggio<1>Guardromon, online.<2,2><3>Salvo o teleporto<1>verso un nodo visto?<1>Parlami.<2,2>
 TALK05 395: <7>Guardromon<7>Rete Guardiani: tutto<1>verde. Serve salvare<1>o teletrasportarsi?<2,2><3>Avvicinati a uno<1>di noi. Condividiamo<1>i nodi con i tamer.<2,2>
 TALK06 361: <7>Guardromon<7>Un altro tamer! Il mio<1>buffer è pronto.<2,2><3>Salva qui, o vai con<1>il teletrasporto<1>verso un nodo visto.<2,2>
@@ -963,7 +975,7 @@ ITMINF 359: Aumenta Affinità Oscurità (+200).
 # The pig's stat swap (port/game/definitive_respec_screen.c): after his line (TALK05 79) his board moves 100 raw
 # points of one stat of a partner to another of the same partner, for a price that climbs from 1,000 to 100,000 Bits.
 $RsTitle: Scambio valori
-$RsKeysFrom: × Togli 100 da qui   △ Esci<1>L1/R1: Digimon
+$RsKeysFrom: × Togli 100 da qui   △ Esci<1>{TAB_PREV}/{TAB_NEXT}: Digimon
 $RsKeysTo: × Dai 100 a questo<1>△ Indietro
 $RsKeysPay: × Paga<1>△ Indietro
 $RsPrice: "Prezzo "
@@ -1028,7 +1040,7 @@ $GymT6: Nemici speciali
 $GymT6P0: In INFO, un ! prima del nome dice<1>che il nemico ha una regola sua,<1>con un'icona e la spiegazione:<1>- Scudo: subisce poco danno finché<1>  non colpisci la sua debolezza.<1>- Scudo rosso: solo la debolezza<1>  passa intera, sempre.
 $GymT6P1: - SHIFT!: la sua debolezza cambia.<1>  Guarda di nuovo INFO.<1>In INFO una fila mostra chi agisce:<1>il rombo rosso è il nemico, il disco<1>blu sei tu. Due rombi prima del<1>disco: agisce due volte.<1>Consiglio: curati o difenditi prima.
 $GymT7: Buff e debuff
-$GymT7P0: Un BUFF alza una stat (attacco,<1>difesa, velocità); un DEBUFF la<1>abbassa. Una freccia su o giù<1>accanto al Digimon mostra ognuno.<1>Uguali non si sommano: vale il più<1>forte. Resist Down (una tecnica)<1>apre una nuova debolezza.<1>Consiglio: i boss subiscono tutto.
+$GymT7P0: Un BUFF alza una stat (attacco,<1>difesa, velocità); un DEBUFF la<1>abbassa. Da una a tre frecce accanto<1>al Digimon ne mostrano il livello.<1>Uguali non si sommano: vale il più<1>forte. Resist Down apre una<1>debolezza, un livello in più a uso.<1>Consiglio: i boss subiscono tutto.
 $GymT8: Temprato dal fuoco
 $GymT8P0: Contro nemici più forti, i loro<1>colpi elementali (☆ ★ ● ◆ ■ ▲ ▼)<1>colpiscono molto più duro se le tue<1>stat principali sono ancora basse.
 $GymT8P1: L'affinità ☆ Fuoco tempra il colpo:<1>più ☆ Fuoco alleni, meno danni<1>extra infligge OGNI elemento<1>nemico, fino ad azzerarli.<1>Consiglio: allena ☆ Fuoco se la<1>magia nemica fa troppo male.

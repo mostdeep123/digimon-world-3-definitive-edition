@@ -47,7 +47,7 @@ enum { HI_PLAY, HI_GAME, HI_VIDEO, HI_HUD, HI_CONTROLS, HI_SAVES, HI_DEBUG, HI_R
 enum { GAME_LANG, GAME_FF, GAME_LOAD, GAME_SKIP, GAME_BATTLES, GAME_HIT, GAME_BTEXT, GAME_RAIDER, GAME_TOUCHPAD, GAME_DISC, GAME_N };
 #define GAME_ROW_STEP 31
 enum { VIDEO_WIDESCREEN, VIDEO_SCALING, VIDEO_HZ, VIDEO_RENDERER, VIDEO_FILTER, VIDEO_RESOLUTION, VIDEO_SUBPIXEL, VIDEO_FMV_CROP, VIDEO_N };
-#define CTRL_ROW_STEP 33 /* glyphs, eight buttons and TURBO */
+#define CTRL_ROW_STEP 26 /* glyphs, eight buttons, TURBO, WIND DASH and CANDY: the last clears the footer */
 #define VIDEO_ROW_Y 76
 #define VIDEO_ROW_STEP 38
 enum { SAVES_SYNC, SAVES_INTERVAL, SAVES_BACKUPS, SAVES_NOW, SAVES_RESTORE, SAVES_ACCOUNT, SAVES_N };
@@ -760,6 +760,7 @@ static void draw_hud(void) {
         if (i < H_COUNT) {
             glyph(c.hud[i], g);
             if (capture && i == sel) snprintf(v, sizeof(v), "%s", S("PRESS A BUTTON..."));
+            else if (i == H_BLAST) snprintf(v, sizeof(v), "%s %s [%s]", S("LOCKED"), place_display(c.hud[i]), g);
             else snprintf(v, sizeof(v), "< %s [%s] >", place_display(c.hud[i]), g);
         } else if (i == H_COUNT) {
             snprintf(v, sizeof(v), "< %s >", S(c.bmem ? "ON" : "OFF"));
@@ -772,7 +773,8 @@ static void draw_hud(void) {
         text(54, y + 3, S(rl[i]), 16, bd ? C_RED : i == sel ? C_GOLD : C_TEXT);
         text_r(W - 54, y + 3, v, 16, bd ? C_RED : i == sel ? C_GOLD : C_NOTE);
     }
-    if (msg[0]) text_c(W / 2, H - 72, S(msg), 13, C_RED);
+    if (msg[0]) text_c(W / 2, H - 72, S(msg), 13, strncmp(msg, "LOCKED", 6) ? C_RED : C_GOLD);
+    else if (c.lock_notice) text_c(W / 2, H - 72, S("BLAST WAS MOVED BACK TO R2: IT IS THE CHOSEN BUTTON AND STAYS THERE"), 13, C_GOLD);
     footer_touch(0, 1, bad ? "RESET" : "CYCLE");
 }
 
@@ -792,12 +794,17 @@ static void draw_controls(void) {
         glyph(c.pad[a].code, g);
         if (capture && isel) snprintf(v, sizeof(v), "%s", S("PRESS A BUTTON..."));
         else snprintf(v, sizeof(v), "%s [%s]", place_display(c.pad[a].code), g);
-        row_touch(y, 30, act_label[a], v, isel, bd, 0, 0, 0);
+        row_touch(y, CTRL_ROW_STEP - 3, act_label[a], v, isel, bd, 0, 0, 0);
     }
     /* TURBO: the preset buttons for fast-forward (a pad's chord can be captured on the desktop launcher only). */
     char tb[48];
     cfg_fmt_ff(&c, tb, sizeof(tb));
-    row_touch(116 + A_COUNT * CTRL_ROW_STEP, 30, "TURBO", tb, sel == A_COUNT + 1, 0, c.ff_n > 0, 0, 1);
+    row_touch(116 + A_COUNT * CTRL_ROW_STEP, CTRL_ROW_STEP - 3, "TURBO", tb, sel == A_COUNT + 1, 0, c.ff_n > 0, 0, 1);
+    /* The field's buttons (settings.json's field_controls): cycled, as TURBO is. */
+    int fon = cfg_fmt_fb(&c, c.dash, tb, sizeof(tb));
+    row_touch(116 + (A_COUNT + 1) * CTRL_ROW_STEP, CTRL_ROW_STEP - 3, "WIND DASH", tb, sel == A_COUNT + 2, 0, fon, 0, 1);
+    fon = cfg_fmt_fb(&c, c.candy, tb, sizeof(tb));
+    row_touch(116 + (A_COUNT + 2) * CTRL_ROW_STEP, CTRL_ROW_STEP - 3, "CANDY", tb, sel == A_COUNT + 3, 0, fon, 0, 1);
     if (msg[0]) text_c(W / 2, H - 72, S(msg), 13, C_RED);
     footer_touch(0, 1, "RESET");
 }
@@ -1533,7 +1540,11 @@ static void do_clean_logs(void) {
 }
 
 static void do_hud_step(int row, int dir) {
-    if (row < H_COUNT) c.hud[row] = hud_cycle(c.hud[row], dir);
+    if (row == H_BLAST) { /* fixed on R2: the Chosen's charge cells only fit its tab there */
+        snprintf(msg, sizeof(msg), "LOCKED: THE BLAST / CHOSEN BUTTON STAYS ON R2");
+        return;
+    }
+    if (row < H_COUNT) c.hud[row] = hud_cycle_free(&c, row, dir);
     else if (row == H_COUNT) c.bmem = !c.bmem;
     else if (row == H_COUNT + 1) c.bbuf = (c.bbuf + dir + 3) % 3;
     else cfg_set_fight_place(&c, cfg_fight_place(&c) != 1);
@@ -1693,8 +1704,11 @@ static void on_touch(int code, int x, int y) {
             if (dup_hud(&c, &dm)) {
                 Cfg d; cfg_defaults(&d);
                 memcpy(c.hud, d.hud, sizeof(c.hud));
+            } else if (sel == H_BLAST) {
+                snprintf(msg, sizeof(msg), "LOCKED: THE BLAST / CHOSEN BUTTON STAYS ON R2");
+                return;
             } else if (sel < H_COUNT) {
-                c.hud[sel] = hud_cycle(c.hud[sel], +1);
+                c.hud[sel] = hud_cycle_free(&c, sel, +1);
             }
             cfg_save(&c);
             return;
@@ -1710,6 +1724,8 @@ static void on_touch(int code, int x, int y) {
         if (in_rect(x, y, 240, H - 46, 160, 36)) {
             Cfg d; cfg_defaults(&d);
             memcpy(c.pad, d.pad, sizeof(c.pad));
+            c.dash = d.dash;
+            c.candy = d.candy;
             cfg_save(&c);
             return;
         }
@@ -1736,6 +1752,16 @@ static void on_touch(int code, int x, int y) {
             cfg_ff_cycle(&c, touch_dir(x));
             cfg_save(&c);
             return;
+        }
+        for (int r = 0; r < 2; r++) {
+            if (in_rect(x, y, 32, 116 + (A_COUNT + 1 + r) * CTRL_ROW_STEP, W - 64, CTRL_ROW_STEP - 1)) {
+                int *fb = r == 0 ? &c.dash : &c.candy;
+                sel = A_COUNT + 2 + r;
+                capture = 0;
+                *fb = cfg_fb_cycle(*fb, touch_dir(x));
+                cfg_save(&c);
+                return;
+            }
         }
     } else if (screen == S_SAVES) {
         for (int i = 0; i < SAVES_N; i++) {
@@ -1851,7 +1877,7 @@ static void on_back(void) {
     case S_CONFLICT_CONFIRM: conflict_step = 0; go(S_CONFLICT, 0, -1); return;
     case S_HUD:
         if (dup_hud(&c, NULL)) { snprintf(msg, sizeof(msg), "SAME BUTTON ON TWO ROWS - FIX IT BEFORE LEAVING"); return; }
-        cfg_save(&c); go(S_HOME, HI_HUD, -1); return;
+        c.lock_notice = 0; cfg_save(&c); go(S_HOME, HI_HUD, -1); return;
     case S_CONTROLS:
         if (dup_actions(&c, NULL)) { snprintf(msg, sizeof(msg), "SAME BUTTON ON TWO ROWS - FIX IT BEFORE LEAVING"); return; }
         cfg_save(&c); go(S_HOME, HI_CONTROLS, -1); return;
@@ -1876,7 +1902,7 @@ static void on_key(int code) {
         if (code == K_UP || code == K_DOWN) { capture = 0; return; }
         for (unsigned i = 0; i < sizeof(valid) / sizeof(valid[0]); i++) {
             if (valid[i] != code) continue;
-            if (screen == S_CONTROLS && sel > 0) {
+            if (screen == S_CONTROLS && sel > 0 && sel <= A_COUNT) {
                 int a = act_order[sel - 1], lay = cfg_layout(&c);
                 c.pad[a].code = code;
                 if (a <= A_TRIANGLE) c.pad[a].letter = layout_letter(lay == LAYOUT_CUSTOM ? LAYOUT_XBOX : lay, code);
@@ -1919,7 +1945,7 @@ static void on_key(int code) {
         }
         int dir = code == K_UP ? -1 : +1;
         int n = screen == S_HOME ? HI_COUNT : screen == S_GAME ? GAME_N : screen == S_VIDEO ? VIDEO_N :
-                screen == S_HUD ? HUD_ROWS : screen == S_CONTROLS ? (A_COUNT + 2) : screen == S_SAVES ? SAVES_N :
+                screen == S_HUD ? HUD_ROWS : screen == S_CONTROLS ? (A_COUNT + 4) : screen == S_SAVES ? SAVES_N :
                 screen == S_DEBUG ? debug_n() : screen == S_BROWSE ? b_count : screen == S_BACKUPS ? bk_count :
                 screen == S_CLOUD ? cloud_n() : screen == S_DEVICES ? dev_count : 1;
         if (n > 0) sel = (sel + dir + n) % n;
@@ -1936,6 +1962,11 @@ static void on_key(int code) {
         else if (screen == S_HUD) do_hud_step(sel, dir);
         else if (screen == S_CONTROLS && sel == A_COUNT + 1) {
             cfg_ff_cycle(&c, dir);
+            cfg_save(&c);
+        }
+        else if (screen == S_CONTROLS && (sel == A_COUNT + 2 || sel == A_COUNT + 3)) {
+            int *fb = sel == A_COUNT + 2 ? &c.dash : &c.candy;
+            *fb = cfg_fb_cycle(*fb, dir);
             cfg_save(&c);
         }
         else if (screen == S_CONTROLS && sel == 0) {
@@ -1955,6 +1986,10 @@ static void on_key(int code) {
                 cfg_save(&c);
             } else if (sel == A_COUNT + 1) {
                 cfg_ff_cycle(&c, +1);
+                cfg_save(&c);
+            } else if (sel == A_COUNT + 2 || sel == A_COUNT + 3) {
+                int *fb = sel == A_COUNT + 2 ? &c.dash : &c.candy;
+                *fb = cfg_fb_cycle(*fb, +1);
                 cfg_save(&c);
             } else {
                 capture = 1;

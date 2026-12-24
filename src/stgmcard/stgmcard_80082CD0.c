@@ -1291,6 +1291,7 @@ void stgmcard_screen_run(StgmcardScreen *obj, StgmcardScreenData *data) {
 #ifdef PC_PORT
                 def_playclock_anchor();
                 def_gauges_slot_read(stgmcard_module.save);
+                def_postgame_reset();
 #endif
 #ifdef PC_PORT
                 if (def_bestiary_active()) {

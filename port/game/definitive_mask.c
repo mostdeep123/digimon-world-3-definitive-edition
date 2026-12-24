@@ -271,6 +271,17 @@ int def_revive_chance(int chance, int rated, int max_hp) {
     return chance < DEF_REVIVE_MIN_CHANCE ? DEF_REVIVE_MIN_CHANCE : chance;
 }
 
+/* The Life Plug's MP restored on a member with `max_mp`: a share of its maximum (the disc item healed half HP too). */
+int def_life_plug_mp(int max_mp) {
+    int mp;
+
+    if (max_mp <= 0) {
+        return 0;
+    }
+    mp = max_mp * DEF_LIFE_PLUG_MP_PCT / 100;
+    return mp < 1 ? 1 : mp;
+}
+
 int def_revive_tech_chance(int mp_cost, int wisdom) {
     int chance;
 

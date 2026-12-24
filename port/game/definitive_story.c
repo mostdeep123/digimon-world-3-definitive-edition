@@ -96,9 +96,41 @@ extern void *font_get_entry(void *data, s32 i);
 #define ST_SCRIPT_MAX 1400   /* words of a cut script (the opening is 1015) */
 #define ST_ACTORS 8
 
+/* Asuka's Master Room door (map 0x218, WSTAG305, event 965): its text is DMG305 table 10 (the event's text id
+ * 0x012E000A; def_text_override names the table as file | (table + 1) << 16), entry 1. At step 0x26 it leads into the
+ * Vemmon room (0x219) with "OK! Let's go on ahead!". From step 0x27 that room is empty and the story is in Amaterasu
+ * City's Headquarters (0x288), but the disc's door still enters the empty room; its exit returns the player to
+ * (376,252), the edge of the door's type 8 event cell, so walking onto it starts the scene again and again. The story
+ * layer gives the event a hint line (entry 2, the rewrite's own: the disc's table has entries 0 and 1) and a script
+ * that walks the hero up, speaks it without the map change, and walks back out to (376,252). */
+#define ST_ASUKA_DOOR_MAP 0x218
+#define ST_ASUKA_DOOR_EVENT 965
+#define ST_ASUKA_DOOR_TEXT (0x12E | ((10 + 1) << 16))
+#define ST_ASUKA_DOOR_ENTRY 1
+#define ST_ASUKA_DOOR_HINT 2
+#define ST_ASUKA_DOOR_FROM 0x27
+
 /* The opening's two halves, cut from the stage's own script when it is first started (the overlay's data is the same
  * every time: they are cut again after a load). */
 static s16 st_first[ST_SCRIPT_MAX], st_second[ST_SCRIPT_MAX];
+/* Asuka's Master Room door from step 0x27: the disc's event 965 up to its line, without its GOTO_MAP; then the hero
+ * steps back out of the event cell to (376,252), the spot the 0x219 exit returns to (the cell is a type 8 event and
+ * starts again at once while the hero stands on it). */
+static s16 st_asuka_door[] = {
+    FIELDSTG_EVENT_WALK(2, 392, 245, 5),
+    FIELDSTG_EVENT_ANIM(0x32D, 823, 2),
+    FIELDSTG_EVENT_WAIT_WALK(2),
+    FIELDSTG_EVENT_ANIM(2, 1, 5),
+    FIELDSTG_EVENT_WAIT(30),
+    FIELDSTG_EVENT_DIALOG(0, ST_ASUKA_DOOR_ENTRY, 2, 2),
+    FIELDSTG_EVENT_ANIM(2, 7, 5),
+    FIELDSTG_EVENT_WAIT_DIALOG,
+    FIELDSTG_EVENT_ANIM(2, 1, 5),
+    FIELDSTG_EVENT_WAIT(30),
+    FIELDSTG_EVENT_WALK(2, 376, 252, 1),
+    FIELDSTG_EVENT_WAIT_WALK(2),
+    FIELDSTG_EVENT_END,
+};
 static s16 *st_cut_from;
 static struct {
     s16 x, y, dir; /* Junior where the first half left him: the room sends him back there */
@@ -446,10 +478,19 @@ static int opening_cut(const s16 *script) {
     return 1;
 }
 
-/* The script an event runs (fieldstg_event_start): the opening's halves at step 0, its own otherwise. */
+static int story_layer_on(void);
+
+/* The script an event runs (fieldstg_event_start): the opening's halves at step 0, Asuka's Master Room door its hint
+ * once the Vemmon room is behind the story, its own otherwise. */
 short *def_story_event_script(int id, short *script) {
-    if (!def_on() || script == NULL || id != ST_OPENING_EVENT || gamestate_data.progress != 0 ||
-        gamestate_data.funcs.get_map() != ST_OPENING_MAP) {
+    if (!def_on() || script == NULL) {
+        return script;
+    }
+    if (id == ST_ASUKA_DOOR_EVENT && story_layer_on() && gamestate_data.progress >= ST_ASUKA_DOOR_FROM &&
+        gamestate_data.funcs.get_map() == ST_ASUKA_DOOR_MAP) {
+        return st_asuka_door;
+    }
+    if (id != ST_OPENING_EVENT || gamestate_data.progress != 0 || gamestate_data.funcs.get_map() != ST_OPENING_MAP) {
         return script;
     }
     if (st_cut_from != script) {
@@ -633,12 +674,12 @@ static const Dream dreams[] = {
     /* Act II, the burden: the first free moment on the Amaterasu Server (step 27, past the Bug Maze Pit). */
     { 1, 27, 27, 0, def_str_Dr2Ask, { def_str_Dr2Op1, def_str_Dr2Op2, def_str_Dr2Op3 },
       { def_str_Dr2Re1, def_str_Dr2Re2, def_str_Dr2Re3 }, -1, { NULL, NULL, NULL } },
-    /* The Oinkmon: the Destromon stopped, yet Teddy and Kurt are still Oinkmon, as everyone on
-     * the server (WSTAG226's event 935, DMG200:41: "Wait here. I'll look into it."). It ends at step 0x26 and leaves
-     * the player free on map 0x270 (WSTAG201: nothing runs there); the step lasts until the Master Room's events (0x27),
-     * the restoration machine of Qing Long being within it (flag 0x1A0A). Igor recalls Act I's answer (the mask has
-     * fallen) and asks what carries the hero, alone now. Question 3. */
-    { 3, 0x26, 0x26, 0, def_str_Dr4Ask, { def_str_Dr4Op1, def_str_Dr4Op2, def_str_Dr4Op3 },
+    /* The Oinkmon: right after the Vemmon scene in Asuka's A.o.A Headquarters (WSTAG310, stage 0x219, reached through
+     * the Master Room 0x218's door; event 961, played at step 0x26, DMG300:20 "Why are there Vemmon here?"). Its end
+     * sets step 0x27 and leaves the player free on map 0x218 (Asuka's Master Room), which is where the Guide's
+     * "Vemmon" quest (Q39) opens. Igor recalls Act I's answer (the mask has fallen) and asks what carries the hero,
+     * alone now. Question 3. */
+    { 3, 0x27, 0x27, 0, def_str_Dr4Ask, { def_str_Dr4Op1, def_str_Dr4Op2, def_str_Dr4Op3 },
       { def_str_Dr4Re1, def_str_Dr4Re2, def_str_Dr4Re3 }, 0, { def_str_Dr4Rc1, def_str_Dr4Rc2, def_str_Dr4Rc3 } },
     /* Act III, the abyss: Snatchmon fused with the Gunslinger (WSTAG820's event 1080 ends at step 0x2B). In the game
      * Galacticmon's battle starts as that event ends; the port holds it until this dream is over (galactic_hook). Igor
@@ -1078,6 +1119,9 @@ const unsigned char *def_story_line(int file, int index) {
     }
     if (npc_choice.phase == 1 && file == npc_choice.file && index == npc_choice.msg &&
         (c = choice_find(file, index)) != NULL) {
+        if ((e = echo_find(file, index)) != NULL) {
+            return e;
+        }
         const unsigned char *first = choice_line(c, 0);
         const unsigned char *sep = find_hero_reply_sep(first);
 
@@ -1119,6 +1163,17 @@ const unsigned char *def_story_line(int file, int index) {
     }
     if ((e = echo_find(file, index)) != NULL) {
         return e;
+    }
+    /* Asuka's Master Room door from step 0x27: the hint the event's script speaks (def_story_event_script); its own
+     * entry 1 stays the disc's line, which step 0x26 still says on the way into the Vemmon room. */
+    if (file == ST_ASUKA_DOOR_TEXT && index == ST_ASUKA_DOOR_ENTRY && gamestate_data.progress >= ST_ASUKA_DOOR_FROM) {
+        if (lang != 0 &&
+            (l = line_find(def_story_lines[lang], def_story_line_count[lang], file, ST_ASUKA_DOOR_HINT)) != NULL) {
+            return l->bytes;
+        }
+        if ((l = line_find(def_story_lines[0], def_story_line_count[0], file, ST_ASUKA_DOOR_HINT)) != NULL) {
+            return l->bytes;
+        }
     }
     if (lang != 0) { /* the language's rewrite; an entry not translated yet falls through to the English one below */
         if ((l = kail_find(file, index, lang)) != NULL) {
@@ -1520,9 +1575,20 @@ static const DefNpcArc npc_arcs[] = {
     { 76, 0x2C5, 45, 37, 38, 1 },  /* Kenny Corajoso — Stage 1 (prog 37..38: TALK07 340) */
 };
 
+/* The Definitive Edition's NPC mini-arcs are the normal story's; the post-game (0x2D) keeps them off. Their
+ * post-game versions, when they exist, should read the normal story's saved inputs (flags/choices), not progress
+ * alone. The 2D stages already changed the cast and talk files; this also stops the arcs on the normal maps that
+ * stay reachable through the Guardromon network. */
+static int npc_arcs_on(void) {
+    return gamestate_data.progress != 0x2D;
+}
+
 static const DefNpcArc *npc_arc_active(int map, int actor_id) {
     int i, prog = gamestate_data.progress;
 
+    if (!npc_arcs_on()) {
+        return NULL;
+    }
     for (i = 0; i < (int)(sizeof(npc_arcs) / sizeof(npc_arcs[0])); i++) {
         const DefNpcArc *a = &npc_arcs[i];
         if (a->map == map && a->actor_id == actor_id && prog >= a->min_progress && prog <= a->max_progress) {
@@ -1538,7 +1604,7 @@ int def_story_npc_talk(s32 actor_id, s32 msg) {
     const unsigned char *const *labels;
     const DefNpcArc *arc;
 
-    if (!story_layer_on()) {
+    if (!story_layer_on() || !npc_arcs_on()) {
         return 0;
     }
     arc = npc_arc_active(gamestate_data.funcs.get_map(), actor_id);

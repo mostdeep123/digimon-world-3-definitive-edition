@@ -531,6 +531,11 @@ static struct {
     s32 x[2];
     s32 y[2];
 } fieldstg_sprint_trail;
+/* Submarimon (key1 0x147) runs its original tank model's movement and buoyancy at 5x: five original ticks per
+ * rendered frame. Its turning keeps the original cadence (one 45-degree step every 8 frames held), with the first
+ * frame of a press turning at once so a tap is exactly one step instead of spinning with the fast clock. */
+static s32 fieldstg_tank_turn_phase;
+static s32 fieldstg_tank_turn_dir;
 #endif
 
 /* A frame of a sprite animation (fieldstg_actor_effect_anims, fieldstg_spots_open_anim, fieldstg_spots_effect_anims):
@@ -1412,12 +1417,43 @@ void fieldstg_sprites_update(FieldstgSprites *obj, FieldstgSpots **data) {
         sprite_init(&sprite);
         sprite.set_vram_pos(0x140, 0x100);
         sprite.set_clut8_pos(0, 0x1F0);
+#ifdef PC_PORT
+        {
+            s32 *bank_stage = obj->file != 0 ? cdload_module.get_subfile_by_id(obj->file) : NULL;
+            s32 *bank_common = cdload_module.get_subfile_by_id(0x1600000);
+#endif
         for (i = 0; entry->present != 0; entry++, i++) {
             if (entry->shown != 0) {
+                s32 visible;
+
                 x = entry->type == 0xFF ? entry->x - 50 : entry->x;
                 y = entry->type == 0xFF ? entry->y - 100 : entry->y;
-                if (x >= view.x - entry->present && view.x + view.w >= x && y >= view.y - entry->present
-                    && view.y + view.h >= y) {
+                visible = (x >= view.x - entry->present && view.x + view.w >= x && y >= view.y - entry->present
+                    && view.y + view.h >= y);
+#ifdef PC_PORT
+                if (!visible) {
+                    s32 *bank = (entry->type == 0xFF && entry->priority != 0) ? bank_common : bank_stage;
+                    s32 min_x, max_x, min_y, max_y;
+
+                    if (entry->anim_mode == 1 && entry->first_frame <= entry->last_frame) {
+                        s32 f;
+
+                        for (f = entry->first_frame; f <= entry->last_frame; f++) {
+                            if (sprite_frame_bounds(bank, f, &min_x, &max_x, &min_y, &max_y)
+                                && entry->x + max_x > view.x && entry->x + min_x < view.x + view.w
+                                && entry->y + max_y > view.y && entry->y + min_y < view.y + view.h) {
+                                visible = 1;
+                                break;
+                            }
+                        }
+                    } else if (sprite_frame_bounds(bank, entry->sprite, &min_x, &max_x, &min_y, &max_y)
+                        && entry->x + max_x > view.x && entry->x + min_x < view.x + view.w
+                        && entry->y + max_y > view.y && entry->y + min_y < view.y + view.h) {
+                        visible = 1;
+                    }
+                }
+#endif
+                if (visible) {
                     switch (entry->anim_mode) {
                     case 1:
                         if (entry->frame_timer < 0x100) {
@@ -1481,6 +1517,9 @@ void fieldstg_sprites_update(FieldstgSprites *obj, FieldstgSpots **data) {
                 }
             }
         }
+#ifdef PC_PORT
+        }
+#endif
         break;
     }
 }
@@ -2121,7 +2160,11 @@ static inline void fieldstg_manager_setup_screen(void) {
     layer->set_bg_color(layer, 1, 1, 1);
     gfx_module.funcs.create_layer(&rect, 1, 0x1001);
     layer = gfx_module.funcs.create_layer(&rect, 4, 0x1002);
+#ifdef PC_PORT
+    layer->alloc_callbacks(layer, 128);
+#else
     layer->alloc_callbacks(layer, 50);
+#endif
     gfx_module.funcs.create_layer(&rect, 1, 0x1004);
     layer = gfx_module.funcs.create_layer(&rect, 1, 0x1003);
     layer->set_bg_color(layer, 1, 1, 1);
@@ -2332,6 +2375,7 @@ static inline void fieldstg_manager_start(FieldstgManager *obj, FieldstgManagerD
         data->stage = OVERLAY_FN(2, fieldstg_stage.entry)(obj);
     }
 #ifdef PC_PORT
+    def_postgame_fix_music();
     dw3_velvet_field_loaded(); /* the Velvet Room's prompt went with the last stage's objects */
     def_time_stage_setup(); /* the Time Room's trial areas: the stage as the trial has it (definitive_time_room.c) */
     def_story_stage_setup(); /* the Oikawa's arc: he waits in the Bug Maze Pit's hall (definitive_story.c) */
@@ -2944,7 +2988,16 @@ void fieldstg_start_battle(s32 battle) {
 }
 
 Object *fieldstg_start_battle_5(void) {
+#ifdef PC_PORT
+    FieldstgListedBattle *event;
+
+    if (fieldstg_stage.battle_lists == NULL) {
+        return NULL;
+    }
+    event = fieldstg_stage.battle_lists->scripted->events[5];
+#else
     FieldstgListedBattle *event = fieldstg_stage.battle_lists->scripted->events[5];
+#endif
 
     records_state.stage = event->stage;
     records_state.music = event->music;
@@ -3989,10 +4042,43 @@ void fieldstg_player_control_height(FieldstgActor *obj) {
             }
         }
 #ifdef PC_PORT
-        if ((gfx_module.funcs.get_frames() & (def_on() && obj->base.key1 == 0x147 ? 1 : 7)) == 0) {
+        if (def_on() && obj->base.key1 == 0x147) {
+            /* Turning is not part of the 5x clock: a tap turns exactly one 45-degree step, and holding repeats it every
+             * 8 frames as the original's get_frames() & 7 did. Spinning at 5x made a short press swing almost a full
+             * turn and sent the sub in circles. */
+            s32 turn = obj->base.key2 == 0 ? ((held & 0x20) ? 1 : (held & 0x80) ? -1 : 0) : 0;
+
+            if (turn == 0) {
+                fieldstg_tank_turn_phase = 0;
+                fieldstg_tank_turn_dir = 0;
+            } else {
+                if (turn != fieldstg_tank_turn_dir) {
+                    fieldstg_tank_turn_phase = 0;
+                    fieldstg_tank_turn_dir = turn;
+                }
+                if (fieldstg_tank_turn_phase == 0 || fieldstg_tank_turn_phase >= 8) {
+                    fieldstg_tank_turn_phase = 1;
+                    obj->reload = 1;
+                    obj->dir = (obj->dir + turn) & 7;
+                } else {
+                    fieldstg_tank_turn_phase++;
+                }
+            }
+        } else {
+            fieldstg_tank_turn_phase = 0;
+            fieldstg_tank_turn_dir = 0;
+            if ((gfx_module.funcs.get_frames() & 7) == 0) {
+                if (held & 0x20) {
+                    obj->reload = 1;
+                    obj->dir = (obj->dir + 1) & 7;
+                } else if (held & 0x80) {
+                    obj->reload = 1;
+                    obj->dir = (obj->dir - 1) & 7;
+                }
+            }
+        }
 #else
         if ((gfx_module.funcs.get_frames() & 7) == 0) {
-#endif
             if (held & 0x20) {
                 obj->reload = 1;
                 obj->dir = (obj->dir + 1) & 7;
@@ -4001,6 +4087,15 @@ void fieldstg_player_control_height(FieldstgActor *obj) {
                 obj->dir = (obj->dir - 1) & 7;
             }
         }
+#endif
+#ifdef PC_PORT
+        {
+            /* Same 5x clock for climb/descent: five original ticks of the vertical ramp and its collision checks. */
+            s32 ticks = (def_on() && obj->base.key2 == 0 && obj->base.key1 == 0x147) ? 5 : 1;
+            s32 ti;
+
+            for (ti = 0; ti < ticks; ti++) {
+#endif
         if (obj->base.step == 0x4B) {
             if (obj->vertical_speed > -0xC0) {
                 obj->vertical_speed -= 4;
@@ -4094,6 +4189,10 @@ void fieldstg_player_control_height(FieldstgActor *obj) {
         if (obj->height <= 0x1800) {
             obj->height = 0x1800;
         }
+#ifdef PC_PORT
+            }
+        }
+#endif
     }
 }
 
@@ -4916,6 +5015,10 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
         poly++;
 #endif
         if (obj->has_shadow != 0) {
+#ifdef PC_PORT
+            extern int port_video_soft_shadows(void);
+            int soft_sh = port_video_soft_shadows();
+#endif
             ot = layer->get_ot_entry(layer, obj->depth + 1);
             shadow = obj->shadow_vram;
             sprt = (SPRT *)poly;
@@ -4927,11 +5030,21 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
             sprt->v0 = shadow->v;
             sprt->w = 32;
             sprt->h = 16;
+#ifdef PC_PORT
+            if (soft_sh) {
+                setSemiTrans(sprt, 1);
+                sprt->h |= 0x8000;
+            }
+#endif
             sprt->clut = getClut(shadow->clut_x, shadow->clut_y);
             addPrim(ot, sprt);
             poly = (POLY_FT4 *)(sprt + 1);
             tpage = (DR_TPAGE *)poly;
+#ifdef PC_PORT
+            SetDrawTPage(tpage, 0, 1, GetTPage(0, soft_sh ? 2 : 0, shadow->tpage_x, shadow->tpage_y));
+#else
             SetDrawTPage(tpage, 0, 1, GetTPage(0, 0, shadow->tpage_x, shadow->tpage_y));
+#endif
             addPrim(ot, tpage);
             poly = (POLY_FT4 *)(tpage + 1);
         }
@@ -5135,10 +5248,29 @@ void fieldstg_actor_play_climb(FieldstgActor *obj) {
     }
 }
 
+#ifdef PC_PORT
+/* One original tick of the Submarimon's horizontal tank model (the 5x clock in fieldstg_tank_turn_phase): move by
+ * its current speed and resolve collisions, as the original's single per-frame step did. */
+static void fieldstg_tank_move(FieldstgActor *obj) {
+    FieldstgPos slide;
+
+    fieldstg_attr.get_flat_step(&obj->pixel_pos, obj->speed, obj->dir, &slide);
+    obj->pos.x += slide.x;
+    obj->pos.y += slide.y;
+    obj->pixel_pos.x = obj->pos.x >> 8;
+    obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+    fieldstg_actor_collide(obj);
+    obj->pixel_pos.x = obj->pos.x >> 8;
+    obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+}
+#endif
+
 void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
     GamestatePos walk;
     GamestatePos run;
+#ifndef PC_PORT
     GamestatePos slide;
+#endif
     GamestatePos push;
     GamestatePos carry;
     FieldstgTalk *talk;
@@ -5195,7 +5327,7 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
             s32 is_sprint = def_on() && def_dash_unlocked() && obj->base.key2 == 0 && obj->base.key1 != 0x146 &&
                             obj->base.key1 != 0x147 && fieldstg_stage.menu_open == 0 &&
                             fieldstg_stage.event_running == 0 && fieldstg_stage.battle_starting == 0 &&
-                            (pad_state.get_held(0) & 0x2000) != 0;
+                            port_field_button_held(PORT_FIELD_DASH, pad_state.get_held(0));
             s32 substeps = (is_digmon || is_sprint) ? 5 : 1;
             s32 si;
 
@@ -5272,33 +5404,35 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
         case 1:
             break;
         }
+#ifdef PC_PORT
+        {
+            /* Submarimon's 5x clock: five original ticks of the braking ramp, one move and collision each. */
+            s32 ticks = (def_on() && obj->base.key2 == 0 && obj->base.key1 == 0x147) ? 5 : 1;
+            s32 si;
+
+            for (si = 0; si < ticks; si++) {
+                if (obj->speed == 0) {
+                    break;
+                }
+                obj->speed -= 8;
+                if (obj->speed < 0) {
+                    obj->speed = 0;
+                }
+                fieldstg_tank_move(obj);
+            }
+        }
+#else
         if (obj->speed != 0) {
             obj->speed -= 8;
             if (obj->speed < 0) {
                 obj->speed = 0;
             }
-#ifdef PC_PORT
-            {
-                s32 substeps = (def_on() && obj->base.key2 == 0 && obj->base.key1 == 0x147) ? 5 : 1;
-                s32 si;
-                for (si = 0; si < substeps; si++) {
-                    fieldstg_attr.get_flat_step(&obj->pixel_pos, obj->speed, obj->dir, &slide);
-                    obj->pos.x += slide.x;
-                    obj->pos.y += slide.y;
-                    obj->pixel_pos.x = obj->pos.x >> 8;
-                    obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
-                    fieldstg_actor_collide(obj);
-                    obj->pixel_pos.x = obj->pos.x >> 8;
-                    obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
-                }
-            }
-#else
             fieldstg_attr.get_flat_step(&obj->pixel_pos, obj->speed, obj->dir, &slide);
             obj->pos.x += slide.x;
             obj->pos.y += slide.y;
             fieldstg_actor_collide(obj);
-#endif
         }
+#endif
         break;
     case 0x4B:
         switch (obj->base.substep) {
@@ -5311,6 +5445,26 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
         case 1:
             break;
         }
+#ifdef PC_PORT
+        {
+            /* Submarimon's 5x clock: five original ticks of the thrust ramp, one move and collision each. */
+            s32 ticks = (def_on() && obj->base.key2 == 0 && obj->base.key1 == 0x147) ? 5 : 1;
+            s32 si;
+
+            for (si = 0; si < ticks; si++) {
+                obj->speed += 8;
+                if (records_60hz != 0) {
+                    if (obj->speed > 0x200) {
+                        obj->speed = 0x200;
+                    }
+                } else if (obj->speed > 0x266) {
+                    obj->speed = 0x266;
+                }
+                fieldstg_tank_move(obj);
+            }
+        }
+        fieldstg_actor_play_steps(obj, 1, 1);
+#else
         obj->speed += 8;
         if (records_60hz != 0) {
             if (obj->speed > 0x200) {
@@ -5319,23 +5473,6 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
         } else if (obj->speed > 0x266) {
             obj->speed = 0x266;
         }
-#ifdef PC_PORT
-        {
-            s32 substeps = (def_on() && obj->base.key2 == 0 && obj->base.key1 == 0x147) ? 5 : 1;
-            s32 si;
-            for (si = 0; si < substeps; si++) {
-                fieldstg_attr.get_flat_step(&obj->pixel_pos, obj->speed, obj->dir, &slide);
-                obj->pos.x += slide.x;
-                obj->pos.y += slide.y;
-                obj->pixel_pos.x = obj->pos.x >> 8;
-                obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
-                fieldstg_actor_collide(obj);
-                obj->pixel_pos.x = obj->pos.x >> 8;
-                obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
-            }
-        }
-        fieldstg_actor_play_steps(obj, 1, 1);
-#else
         fieldstg_attr.get_flat_step(&obj->pixel_pos, obj->speed, obj->dir, &slide);
         obj->pos.x += slide.x;
         obj->pos.y += slide.y;
@@ -5643,6 +5780,9 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
                 obj->dir = (obj->talker->dir + 4) & 7;
             }
 #ifdef PC_PORT
+            if (!special) {
+                dw3_travel_guardromon_talk(obj);
+            }
             if (!special && def_story_npc_talk(obj->base.key1, talk->message)) {
                 break;
             }
@@ -5662,6 +5802,11 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
             obj->base.next_substep(obj);
             break;
         case 1:
+#ifdef PC_PORT
+            if (!special) {
+                dw3_travel_guardromon_talk_tick(obj);
+            }
+#endif
             if (data[3] == NULL) {
 #ifdef PC_PORT
                 if (!special) {
@@ -5681,7 +5826,11 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
                 }
 #endif
                 if (!special) {
+#ifdef PC_PORT
+                    obj->base.set_step(obj, dw3_travel_guardromon_animating(obj) ? 0 : 1);
+#else
                     obj->base.set_step(obj, 1);
+#endif
                 } else {
                     obj->base.set_state(obj, OBJECT_STATE_END);
                 }
@@ -6226,7 +6375,10 @@ void fieldstg_find_stage(void) {
     s32 id;
 
 #ifdef PC_PORT
-    if (gamestate_data.progress != 0x2D || dw3_velvet_in_room()) {
+    id = gamestate_data.funcs.get_map();
+    if (def_on()) {
+        entry = def_postgame_pick_extra(id) ? fieldstg_stages_2d : fieldstg_stages;
+    } else if (gamestate_data.progress != 0x2D || dw3_velvet_in_room()) {
         entry = fieldstg_stages;
     } else {
         entry = fieldstg_stages_2d;
@@ -6237,8 +6389,8 @@ void fieldstg_find_stage(void) {
     } else {
         entry = fieldstg_stages_2d;
     }
-#endif
     id = gamestate_data.funcs.get_map();
+#endif
     heap_funcs.bzero(&fieldstg_stage, OFFSETOF(FieldstgStageState, return_pos)); /* the fields before return_pos */
     while (1) {
         if (entry->id == id) {
@@ -6260,8 +6412,14 @@ void fieldstg_find_stage(void) {
 
 FieldstgBattleLists *fieldstg_find_battle_lists(FieldstgBattleLists *entries, s32 id) {
     s32 i;
+#ifdef PC_PORT
+    s32 count = def_postgame_battle_lists_count();
+
+    for (i = 0; i < count; i++, entries++) {
+#else
 
     for (i = 0; i < 30; i++, entries++) {
+#endif
         if (entries->id == id) {
             return entries;
         }

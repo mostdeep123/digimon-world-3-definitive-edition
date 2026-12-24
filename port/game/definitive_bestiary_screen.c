@@ -41,6 +41,11 @@ extern const unsigned char def_str_Unknown[], def_str_Weak[], def_str_Resist[], 
 #define BS_LIST_ROWS  11
 #define BS_ROW_H      16
 #define BS_ROW_Y0     34
+/* Width of the ID column at the left of each row: the catalog index (0..max), shown even for an entry still "???", so a
+ * player who cannot find one can name it to others by its number. */
+#define BS_ID_COL_W   17
+/* Glyphs of a name that fit between the ID and the category tag; a longer one on the chosen row scrolls (old games'). */
+#define BS_NAME_MAX   13
 
 #define BS_VP_X       8
 #define BS_VP_Y       136
@@ -58,6 +63,7 @@ typedef struct BestiaryStage {
     Object base;
     s32 step;
     s32 tick;
+    s32 name_key, name_tick0; /* the scrolling name's entry, and when it began */
     s32 open_anim;
     s32 cat;
     s32 sel;
@@ -224,7 +230,11 @@ static void bs_draw_mini_glyph(u32 *ot, s32 x, s32 y, char ch, u8 r, u8 g, u8 b)
         { 'Q', { 0x6, 0x9, 0x9, 0xA, 0x5 } }, { 'U', { 0x9, 0x9, 0x9, 0x9, 0x6 } },
         { 'V', { 0x9, 0x9, 0x9, 0x6, 0x6 } }, { 'W', { 0x9, 0x9, 0xF, 0xF, 0x9 } },
         { 'F', { 0xF, 0x8, 0xE, 0x8, 0x8 } }, { 'J', { 0x1, 0x1, 0x1, 0x9, 0x6 } },
-        { '3', { 0xE, 0x1, 0x6, 0x1, 0xE } },
+        { '3', { 0xE, 0x1, 0x6, 0x1, 0xE } }, { '0', { 0x6, 0x9, 0x9, 0x9, 0x6 } },
+        { '4', { 0x9, 0x9, 0xF, 0x1, 0x1 } }, { '5', { 0xF, 0x8, 0xE, 0x1, 0xE } },
+        { '6', { 0x6, 0x8, 0xE, 0x9, 0x6 } }, { '7', { 0xF, 0x1, 0x2, 0x4, 0x4 } },
+        { '8', { 0x6, 0x9, 0x6, 0x9, 0x6 } }, { '9', { 0x6, 0x9, 0x7, 0x1, 0x6 } },
+        { '/', { 0x1, 0x2, 0x2, 0x4, 0x8 } },
     };
     s32 i, row, col;
 
@@ -345,6 +355,35 @@ static void bs_set_digimon_name(MessageWindow *win, s32 species_id, s32 known, s
     }
 }
 
+/* The chosen row's name, when too long for its column, slides to its end and back instead of running under the tag. */
+static void bs_name_marquee(BestiaryStage *obj) {
+    static u8 shown[BS_LIST_ROWS][48], last[BS_LIST_ROWS][48];
+    const DefBestiaryEntry *e;
+    const u8 *full;
+    s32 row, key;
+
+    if (obj->filtered_count <= 0 || obj->sel < obj->scroll || obj->sel >= obj->scroll + BS_LIST_ROWS) {
+        return;
+    }
+    e = def_bestiary_ext_get(obj->filtered[obj->sel]);
+    full = def_bestiary_ext_seen(e) ? (const u8 *)def_species_name(e->species_id) : NULL;
+    if (full == NULL || def_glyph_chars(full) <= BS_NAME_MAX) {
+        return;
+    }
+    row = obj->sel - obj->scroll;
+    key = obj->filtered[obj->sel] * 8 + obj->cat;
+    if (key != obj->name_key) {
+        obj->name_key = key;
+        obj->name_tick0 = obj->tick;
+        last[row][0] = 0;
+    }
+    def_glyph_marquee(shown[row], sizeof(shown[row]), full, BS_NAME_MAX, obj->tick - obj->name_tick0);
+    if (strcmp((const char *)shown[row], (const char *)last[row]) != 0) { /* a text reflows: only when the slice moved */
+        memcpy(last[row], shown[row], sizeof(last[row]));
+        obj->win_rows[row]->set_text(obj->win_rows[row], shown[row], -1);
+    }
+}
+
 static void bs_refresh_ui(BestiaryStage *obj) {
     static const char *const tab_names[DEF_BS_CAT_COUNT] = {
         "ALL", "WILD", "BOSS", "RARE", "SUPER", "DRI", "DARK",
@@ -361,8 +400,8 @@ static void bs_refresh_ui(BestiaryStage *obj) {
         obj->scroll = obj->sel - BS_LIST_ROWS + 1;
     }
 
-    snprintf(tmp, sizeof(tmp), "%s %s %s", port_button_label(PORT_BUTTON_L1), tab_names[obj->cat],
-             port_button_label(PORT_BUTTON_R1));
+    snprintf(tmp, sizeof(tmp), "%s %s %s", port_button_label(PORT_BUTTON_TAB_PREV), tab_names[obj->cat],
+             port_button_label(PORT_BUTTON_TAB_NEXT));
     bs_ascii_to_glyphs(tmp, buf, sizeof(buf));
     obj->win_tabs->set_palette(obj->win_tabs, 1);
     obj->win_tabs->set_text(obj->win_tabs, buf, -1);
@@ -463,6 +502,8 @@ static void bs_refresh_ui(BestiaryStage *obj) {
             obj->win_drop->set_text(obj->win_drop, (u8 *)def_str_Unknown, -1);
         }
     }
+    obj->name_key = -1; /* the rows were just set whole: the chosen one's scroll begins again */
+    bs_name_marquee(obj);
 }
 
 static void bs_update_camera(BestiaryStage *obj) {
@@ -724,6 +765,28 @@ static void bs_draw_chrome(BestiaryStage *obj) {
         bs_rect(ot_ui1, 312, thumb_y, 2, thumb_h, -1, 56, 224, 255);
     }
 
+    /* The catalog index of each visible row, and the selected one's of the whole range in the top bar */
+    {
+        char idbuf[24];
+
+        for (i = 0; i < BS_LIST_ROWS; i++) {
+            s32 idx = obj->scroll + i;
+            if (idx >= obj->filtered_count) {
+                break;
+            }
+            snprintf(idbuf, sizeof(idbuf), "%03d", obj->filtered[idx]);
+            if (idx == obj->sel) {
+                bs_draw_mini_str(ot_ui0, 165, BS_ROW_Y0 + i * BS_ROW_H + 4, idbuf, 255, 248, 200);
+            } else {
+                bs_draw_mini_str(ot_ui0, 165, BS_ROW_Y0 + i * BS_ROW_H + 4, idbuf, 110, 160, 215);
+            }
+        }
+        if (obj->filtered_count > 0) {
+            snprintf(idbuf, sizeof(idbuf), "ID %03d/%03d", obj->filtered[obj->sel], def_bestiary_ext_count() - 1);
+            bs_draw_mini_str(ot_ui0, 192, 9, idbuf, 255, 248, 200);
+        }
+    }
+
     /* Bottom-right red BACK sticker, with the back button's character */
     bs_draw_mini_glyph(ot_ui0, 260, 225, port_button_mini(PORT_BUTTON_BACK), 255, 248, 248);
     bs_draw_mini_str(ot_ui0, 272, 225, "BACK", 240, 248, 255);
@@ -762,7 +825,7 @@ static void bs_create_windows(BestiaryStage *obj) {
     obj->win_drop = message_create_window(BS_LAYER_UI, 1, 14, 116);
     for (i = 0; i < BS_LIST_ROWS; i++) {
         s32 y = BS_ROW_Y0 + i * BS_ROW_H;
-        obj->win_rows[i] = message_create_window(BS_LAYER_UI, 1, 168, y);
+        obj->win_rows[i] = message_create_window(BS_LAYER_UI, 1, BS_ID_COL_W + 164, y);
         obj->win_row_tags[i] = message_create_window(BS_LAYER_UI, 1, 308, y);
     }
 }
@@ -827,6 +890,7 @@ static void bs_stage_update(BestiaryStage *obj) {
     }
     case OBJECT_STATE_RUN:
         obj->tick++;
+        bs_name_marquee(obj);
         if (obj->step == 0) {
             s32 a = cdload_module.is_loading(0x1CC);
             s32 b = cdload_module.is_loading(0x1CF);
@@ -851,12 +915,12 @@ static void bs_stage_update(BestiaryStage *obj) {
                 obj->step = 2;
                 break;
             }
-            if (PAD_PRESSED(10)) {
+            if (PAD_PRESSED(port_button_game_bit(PORT_BUTTON_TAB_PREV))) {
                 sound_module.play(BS_SND_TAB);
                 obj->cat = (obj->cat + DEF_BS_CAT_COUNT - 1) % DEF_BS_CAT_COUNT;
                 bs_rebuild_filter(obj);
                 bs_refresh_ui(obj);
-            } else if (PAD_PRESSED(11)) {
+            } else if (PAD_PRESSED(port_button_game_bit(PORT_BUTTON_TAB_NEXT))) {
                 sound_module.play(BS_SND_TAB);
                 obj->cat = (obj->cat + 1) % DEF_BS_CAT_COUNT;
                 bs_rebuild_filter(obj);

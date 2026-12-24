@@ -985,9 +985,18 @@ void ststatus_status_create_windows(StstatusStatusPage *obj, StstatusStatusPageD
     for (j = 0; j < 7; j++) {
         data->stats[j + 6] = message_create_window(obj->layer_id, 1, 0x5B, j * 0xE + 0x5B);
     }
+#ifdef PC_PORT
+    /* The TP reaches 999 in the Definitive Edition: the two-digit right-aligned layout cannot fit
+     * a third digit between the label and the box's diagonal right edge. With def on, the label
+     * moves left and the number is left-aligned after it (not measured), leaving room for 999. */
+    data->lv_label = message_create_window(obj->layer_id, 1, def_on() ? 0x0C : 0x10, 0xCB);
+    data->lv_label->set_ot_depth(data->lv_label, obj->ot_depth - 1);
+    data->level = message_create_window(obj->layer_id, 1, def_on() ? 0x1B : 0x2D, 0xCB);
+#else
     data->lv_label = message_create_window(obj->layer_id, 1, 0x10, 0xCB);
     data->lv_label->set_ot_depth(data->lv_label, obj->ot_depth - 1);
     data->level = message_create_window(obj->layer_id, 1, 0x2D, 0xCB);
+#endif
     data->level->set_ot_depth(data->level, obj->ot_depth - 1);
 }
 
@@ -1161,7 +1170,13 @@ void ststatus_status_show_stats(StstatusStatusPage *obj, StstatusStatusPageData 
         }
         data->lv_label->set_text(data->lv_label, cdload_module.files.get_file(records_language + 0xB0), 0x4E);
         data->level->set_line_number(data->level, 0, stats.values[1]);
+#ifdef PC_PORT
+        if (!def_on()) {
+            data->level->measure(data->level, 1);
+        }
+#else
         data->level->measure(data->level, 1);
+#endif
         if (stats.penalties[0] != 0) {
             data->stats[0]->set_palette(data->stats[0], 6);
         }

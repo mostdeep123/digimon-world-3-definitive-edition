@@ -18,6 +18,7 @@ This page covers what you need before you open a pull request. Background on the
 - [Opening a pull request](#opening-a-pull-request)
 - [Reporting issues](#reporting-issues)
 - [AI-assisted contributions](#ai-assisted-contributions)
+  - [Debugging with an agent](#debugging-with-an-agent)
 
 ## Ground rules
 
@@ -181,3 +182,25 @@ any other: you are responsible for the change, you have run the checks above, an
 declare AI tool usage for code (even [the Linux kernel dropped obligatory AI confessions](https://www.theregister.com/ai-and-ml/2026/10/14/linux-kernel-devs-drop-obligatory-confession-of-ai-tool-usage/5303140)).
 Whether it was AI-assisted or typed by hand doesn't matter. Only mention it if you are submitting media assets (images,
 music or video) generated directly by AI models.
+
+### Debugging with an agent
+
+The port has a debug channel, and an MCP server on top of it (`psxstack/tools/mcp`, registered for Claude Code by the
+repository's tracked `.mcp.json`; set it up with the steps in [`.agents/skills/drive-dw2003/SKILL.md`](../.agents/skills/drive-dw2003/SKILL.md),
+which is written for someone who knows neither this codebase nor agents, and keeps the lessons learned doing this): an agent can start the game, press buttons, step frames, read and write memory by symbol name
+and take screenshots, deterministically (every call lands between two vsyncs). What it cannot do well is *get to* a
+screen: a story state, an inn, the right map takes a person seconds and an agent dozens of blind attempts.
+
+So let the agent start from a play session of yours instead of guessing:
+
+1. Play to the problem once with `scripts/play-session.sh` (extra environment variables before it reach the game; a
+   name is optional). It copies your own settings and saves into `.dumps/session/<name>/` **without the cloud-sync
+   file** (nothing syncs, your live card is never touched), runs the windowed port on the copy, and writes the
+   record (`run.json`, every button change by frame) and a live frame log next to it when you close the window.
+2. Give the agent that folder (`.dumps/session/latest` is a link to the newest). It runs
+   `python3 tools/replay_record.py .dumps/session/latest`, which replays your session headless on a fresh copy of the
+   starting saves and saves a state at the end; from there the MCP's `state_load`, `mem_write`, `pad_press` and
+   `screenshot` work on the exact screen you saw, and the agent builds its own debug script on top of it.
+
+An agent that cannot reach a screen should say so and ask the person for such a session, not keep guessing inputs. A
+savestate belongs to one binary (rebuilding invalidates it, replay again); the session folder does not.

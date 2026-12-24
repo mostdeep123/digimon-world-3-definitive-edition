@@ -524,6 +524,7 @@ DMG305:8 24: <7>Lisa<7>Nick, tu resta qui.<2,2>
 DMG305:9 1: <7><9><7>La Signora del Gioco<1>mandava Vemmon da<1>qualche parte.<2,2><3>Forse c’è un indizio.<1>Andiamo più a fondo.<2,2>
 DMG305:9 2: <7><9><7>...Cosa?<2,2>
 DMG305:9 3: <7><9><7>Oinkmon. Qui, sul<1>server Asuka?<2,2>
+DMG305:10 2: <7><9><7>Hmm... non è qui.<1>La Master Room è ad<1>Amaterasu City.<2,2> # Asuka's Master Room door (event 965) from step 0x27: the hint; entry 1 is the disc's line
 DMG400:0 1: <7><9><7>Ehi MasterTyranno!<2,2><3>Fatti sotto, sono qui<1>per la sfida!<2,2>
 DMG400:0 2: <7>MasterTyranno<7>Haha! Ho appena fatto<1>il pieno! Sono carico!<2,2>
 DMG400:0 3: <7><9><7>Ottimo, così dopo non<1>avrai scuse.<2,2><3>Vediamo chi regge il<1>colpo!<2,2>

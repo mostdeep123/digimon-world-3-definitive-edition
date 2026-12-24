@@ -566,11 +566,20 @@ static void tables(void) {
     check("MENU and CARD: triangle and square, the same bit both ways",
           port_button_row(PORT_BUTTON_MENU) == 12 && port_button_game_bit(PORT_BUTTON_MENU) == 12 &&
               port_button_row(PORT_BUTTON_CARD) == 15 && port_button_game_bit(PORT_BUTTON_CARD) == 15);
+    check("TAB and PAGE actions share L1/R1 rows (10/11) and bits (10/11)",
+          port_button_row(PORT_BUTTON_TAB_PREV) == 10 && port_button_game_bit(PORT_BUTTON_TAB_PREV) == 10 &&
+              port_button_row(PORT_BUTTON_TAB_NEXT) == 11 && port_button_game_bit(PORT_BUTTON_TAB_NEXT) == 11 &&
+              port_button_row(PORT_BUTTON_PAGE_PREV) == 10 && port_button_game_bit(PORT_BUTTON_PAGE_PREV) == 10 &&
+              port_button_row(PORT_BUTTON_PAGE_NEXT) == 11 && port_button_game_bit(PORT_BUTTON_PAGE_NEXT) == 11);
     for (a = 0; a < PORT_BUTTON_COUNT; a++) {
         int row = port_button_row((PortButton)a);
-        ok &= a == PORT_BUTTON_TURBO ? row == -1 : port_button_of_row(row) == a;
+        if (a >= PORT_BUTTON_TAB_PREV) {
+            ok &= port_button_of_row(row) == (row == 10 ? PORT_BUTTON_L1 : PORT_BUTTON_R1);
+        } else {
+            ok &= a == PORT_BUTTON_TURBO ? row == -1 : port_button_of_row(row) == a;
+        }
     }
-    check("every action but TURBO has a row, and the row gives the action back", ok);
+    check("every base action but TURBO has a unique row; TAB/PAGE resolve back to L1/R1", ok);
     check("out of range: -1, empty, '?'", port_button_row((PortButton)99) == -1 && port_button_of_row(1) == -1 &&
                                               port_button_label((PortButton)99)[0] == 0 &&
                                               strcmp(port_button_name((PortButton)-1), "?") == 0);
@@ -656,6 +665,64 @@ static void sheet(void) {
     }
 }
 
+static void tab_and_expand(void) {
+    static const unsigned char sample[] = {
+        0x01, PORT_BUTTON_TOK_TAB_PREV, 0x01, 0x0F, 0x01, PORT_BUTTON_TOK_TAB_NEXT, 0x02, 0x01, 0x01, 0x34, 0x00,
+    };
+    static const unsigned char want_pad[] = {
+        0x19, 0x05, 0x01, 0x0F, 0x1F, 0x05, 0x02, 0x01, 0x01, 0x34, 0x00,
+    };
+    static const unsigned char want_kb[] = {
+        0x1E, 0x01, 0x0F, 0x12, 0x02, 0x01, 0x01, 0x34, 0x00,
+    };
+    static const unsigned char want_custom_kb[] = {
+        0x21, 0x01, 0x0F, 0x18, 0x02, 0x01, 0x01, 0x34, 0x00,
+    };
+    unsigned char out[32];
+    int cap, ok = 1;
+
+    port_button_source_layout(&cur_src, "xbox");
+    cur.icons = 1;
+    cur.script = 0;
+    check("TAB and PAGE labels match L1/R1 on gamepad",
+          strcmp(port_button_label(PORT_BUTTON_TAB_PREV), "L1") == 0 &&
+              strcmp(port_button_label(PORT_BUTTON_TAB_NEXT), "R1") == 0 &&
+              strcmp(port_button_label(PORT_BUTTON_PAGE_PREV), "L1") == 0 &&
+              strcmp(port_button_label(PORT_BUTTON_PAGE_NEXT), "R1") == 0);
+    port_button_expand(sample, out, sizeof(out));
+    check("port_button_expand: gamepad expands TAB tokens to L1/R1 and preserves <1> and face symbols",
+          memcmp(out, want_pad, sizeof(want_pad)) == 0);
+
+    port_button_source_keyboard(&cur_src);
+    check("TAB and PAGE labels follow default keyboard (Q/E)",
+          strcmp(port_button_label(PORT_BUTTON_TAB_PREV), "Q") == 0 &&
+              strcmp(port_button_label(PORT_BUTTON_TAB_NEXT), "E") == 0 &&
+              strcmp(port_button_label(PORT_BUTTON_PAGE_PREV), "Q") == 0 &&
+              strcmp(port_button_label(PORT_BUTTON_PAGE_NEXT), "E") == 0);
+    port_button_expand(sample, out, sizeof(out));
+    check("port_button_expand: keyboard expands TAB tokens to Q/E",
+          memcmp(out, want_kb, sizeof(want_kb)) == 0);
+
+    port_button_source_keys(&cur_src, "hints keyboard\nl1 T\nr1 K\n");
+    port_button_expand(sample, out, sizeof(out));
+    check("port_button_expand: custom keys.map expands TAB tokens to T/K",
+          memcmp(out, want_custom_kb, sizeof(want_custom_kb)) == 0);
+
+    port_button_source_pad_map(&cur_src, "l1 south L\nr1 east R\n");
+    check("TAB/PAGE follow pad.map remaps on L1/R1",
+          strcmp(port_button_label(PORT_BUTTON_TAB_PREV), "X") == 0 &&
+              strcmp(port_button_label(PORT_BUTTON_TAB_NEXT), "O") == 0 &&
+              strcmp(port_button_label(PORT_BUTTON_TAB_PREV), port_button_label(PORT_BUTTON_L1)) == 0 &&
+              strcmp(port_button_label(PORT_BUTTON_TAB_NEXT), port_button_label(PORT_BUTTON_R1)) == 0);
+
+    for (cap = 0; cap < 6; cap++) {
+        memset(out, 0xEE, sizeof(out));
+        port_button_expand(sample, out, cap);
+        ok &= out[cap] == 0xEE && (cap == 0 || memchr(out, 0, (size_t)cap) != NULL);
+    }
+    check("port_button_expand: small buffers never overrun and stay NUL-terminated", ok);
+}
+
 int main(int argc, char **argv) {
     char pm[512];
 
@@ -686,6 +753,7 @@ int main(int argc, char **argv) {
     custom();
     keyboard();
     keys_map();
+    tab_and_expand();
     invariants();
     printf("port_button: %s\n", failures ? "FAIL" : "pass");
     return failures ? 1 : 0;

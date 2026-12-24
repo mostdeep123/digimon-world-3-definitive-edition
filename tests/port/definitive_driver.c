@@ -221,6 +221,9 @@ static void status_cases(void) {
     check("revive: better tiers return more HP and a higher chance", DEF_REVIVE_T2_HP_PCT > DEF_REVIVE_T1_HP_PCT &&
                                                                        DEF_REVIVE_T3_HP_PCT > DEF_REVIVE_T2_HP_PCT &&
                                                                        DEF_REVIVE_T2_CHANCE > DEF_REVIVE_T1_CHANCE);
+    check("life plug: half the max MP, at least 1, none when there is no MP",
+          def_life_plug_mp(100) == 50 && def_life_plug_mp(999) == 499 && def_life_plug_mp(1) == 1 &&
+              def_life_plug_mp(0) == 0);
     check("revive tech: scales with MP and Wisdom, clamped to floor..cap",
           def_revive_tech_chance(0, 0) == DEF_REVIVE_MIN_CHANCE &&
               def_revive_tech_chance(200, 200) == 60 &&

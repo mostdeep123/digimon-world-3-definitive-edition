@@ -89,6 +89,9 @@ static const NetNode nodes[NT_NODES] = {
 #define NT_SND_MOVE 0x8004513E
 #define NT_SND_OK 0x8004503C
 #define NT_SND_BACK 0x800450BD
+#define NT_SND_GUARDROMON 0x40015
+
+static s16 nt_script[64];
 
 enum { NT_CHOICE, NT_LIST, NT_TALK };
 enum { NT_IDLE, NT_CLOSE, NT_SAVE, NT_TRAVEL };
@@ -156,7 +159,16 @@ static int nt_active(void) {
 }
 
 static int nt_unlocked(int node) {
-    return node >= 0 && node < NT_NODES && ((def_network_mask() >> nodes[node].bit) & 1) != 0;
+    if (node < 0 || node >= NT_NODES) {
+        return 0;
+    }
+    /* Post-game: the whole network answers. The extra chapter has no exits to the normal maps (0x200-0x26F and
+     * 0x2A0-0x2D6), so its Guardromon is the way back to the restored towns; the saved mask is untouched (loaded
+     * before the ending still has its own registrations). */
+    if (def_on() && gamestate_data.progress == 0x2D) {
+        return 1;
+    }
+    return ((def_network_mask() >> nodes[node].bit) & 1) != 0;
 }
 
 /* The place's name in ?SHPNAM: STGMCARD's own entry for the inn's 0xC.. save screen (stgmcard_map_names). */
@@ -549,8 +561,200 @@ int dw3_travel_frame(void) {
     return 1;
 }
 
+static int nt_script_step(const s16 *p) {
+    s32 op = p[0] >> 8;
+    s32 sub = p[0] & 0xFF;
+
+    switch (op) {
+    case 0:
+        return 0;
+    case 1:
+        return sub == 2 ? 5 : 4;
+    case 2:
+        return 5;
+    case 3:
+        if (sub == 1) {
+            return 1;
+        }
+        if (sub == 4) {
+            return 5;
+        }
+        return 2;
+    case 6:
+        return sub == 1 ? 4 : 3;
+    case 0x7F:
+        return 2;
+    default:
+        return -1;
+    }
+}
+
+static int nt_is_guardromon_script(const s16 *script, s32 *anim_dir) {
+    const s16 *p = script;
+    int has_anim54 = 0;
+    int has_goto_inn = 0;
+    s32 dir = -1;
+
+    if (script == NULL) {
+        return 0;
+    }
+    for (;;) {
+        int step = nt_script_step(p);
+        if (step <= 0) {
+            return step == 0 && has_anim54 && has_goto_inn ? (anim_dir != NULL ? (*anim_dir = dir, 1) : 1) : 0;
+        }
+        if (p[0] == 0x101 && p[1] == 21 && p[2] == 54) {
+            has_anim54 = 1;
+            dir = p[3];
+        } else if (p[0] == 0x304 && (p[1] & 0xFF00) == 0xC00) {
+            has_goto_inn = 1;
+        }
+        p += step;
+    }
+}
+
+static s32 nt_guardromon_anim_dir(void) {
+    FieldstgEventDef *ev = fieldstg_stage.events;
+
+    if (ev == NULL) {
+        return -1;
+    }
+    for (; ev->id != -1; ev++) {
+        s32 dir = -1;
+        if (nt_is_guardromon_script(ev->script, &dir)) {
+            return dir;
+        }
+    }
+    return -1;
+}
+
+static int nt_has_event_flag(const u16 *flags) {
+    if (flags == NULL) {
+        return 0;
+    }
+    while (flags[0] != 0xFFFF) {
+        if ((flags[0] & 0xFF00) == 0x9000) {
+            return 1;
+        }
+        flags += 2;
+    }
+    return 0;
+}
+
+void dw3_travel_guardromon_talk(void *actor) {
+    FieldstgActor *a = (FieldstgActor *)actor;
+    s32 dir;
+
+    if (a == NULL || !nt_active() || a->base.key1 != 21 || port_inn_save_screen(gamestate_data.funcs.get_map()) == 0 ||
+        !nt_has_event_flag(a->talk_flags)) {
+        return;
+    }
+    dir = nt_guardromon_anim_dir();
+    if (dir < 0) {
+        dir = a->placed != NULL ? a->placed->dir : a->dir;
+    }
+    a->dir = dir;
+    ((void (*)(FieldstgActor *, s32))a->set_anim)(a, 54); /* declared without a prototype: C23 rejects arguments (clang -Werror) */
+    sound_module.play(NT_SND_GUARDROMON);
+}
+
+void dw3_travel_guardromon_talk_tick(void *actor) {
+    FieldstgActor *a = (FieldstgActor *)actor;
+
+    if (a != NULL && a->base.key1 == 21 && a->anim == 54 && a->anim_done != 0) {
+        ((void (*)(FieldstgActor *, s32))a->set_anim)(a, 55);
+    }
+}
+
+int dw3_travel_guardromon_animating(void *actor) {
+    FieldstgActor *a = (FieldstgActor *)actor;
+
+    return a != NULL && a->base.key1 == 21 && (a->anim == 54 || a->anim == 55);
+}
+
+short *dw3_travel_event_script(short *script) {
+    const s16 *p;
+    FieldstgActor *g;
+    s32 anim_dir = -1;
+    int already_54, already_55, started_fallback = 0;
+    int n = 0;
+
+    if (!nt_active() || script == NULL || port_inn_save_screen(gamestate_data.funcs.get_map()) == 0 ||
+        !nt_is_guardromon_script(script, &anim_dir)) {
+        return script;
+    }
+    g = (FieldstgActor *)heap_objects.find(5, 21, -1);
+    already_54 = g != NULL && g->anim == 54;
+    already_55 = g != NULL && g->anim == 55;
+
+    for (p = script;;) {
+        int step = nt_script_step(p);
+        int i;
+
+        if (step < 0) {
+            return script;
+        }
+        if (step == 0) {
+            if (n >= 64) {
+                return script;
+            }
+            nt_script[n++] = FIELDSTG_EVENT_END;
+            return nt_script;
+        }
+        if (p[0] == 0x300) {
+            p += step;
+            continue;
+        }
+        if (p[0] == 0x101 && p[1] == 21 && (p[2] == 1 || p[2] == 54 || p[2] == 55)) {
+            p += step;
+            continue;
+        }
+        if (p[0] == 0x101 && p[1] == 0x32D && p[2] == 885) {
+            p += step;
+            continue;
+        }
+        if (p[0] == 0x303 && p[1] == 21) {
+            p += step;
+            continue;
+        }
+        if (p[0] == 0x200 && !already_54 && !already_55 && !started_fallback) {
+            if (n + 8 >= 64) {
+                return script;
+            }
+            nt_script[n++] = 0x101;
+            nt_script[n++] = 21;
+            nt_script[n++] = 54;
+            nt_script[n++] = anim_dir;
+            nt_script[n++] = 0x101;
+            nt_script[n++] = 0x32D;
+            nt_script[n++] = 885;
+            nt_script[n++] = 2;
+            started_fallback = 1;
+        }
+        if (n + step >= 64) {
+            return script;
+        }
+        for (i = 0; i < step; i++) {
+            nt_script[n++] = p[i];
+        }
+        if (p[0] == 0x301 && !already_55) {
+            if (n + 6 >= 64) {
+                return script;
+            }
+            nt_script[n++] = 0x303;
+            nt_script[n++] = 21;
+            nt_script[n++] = 0x101;
+            nt_script[n++] = 21;
+            nt_script[n++] = 55;
+            nt_script[n++] = anim_dir;
+        }
+        p += step;
+    }
+}
+
 /* A save state carries the screen with the field's heap its windows live in (as def_bm_savestate): without it a state
  * taken before the screen opened loaded it still "open" over windows that heap no longer has. */
 void def_travel_savestate(struct PortState *s) {
     PORT_STATE_VAR(s, nt);
+    PORT_STATE_VAR(s, nt_script);
 }

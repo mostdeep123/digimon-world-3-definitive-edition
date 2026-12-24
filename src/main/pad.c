@@ -310,7 +310,9 @@ void pad_read_buttons(u8 id, u8 *data, u8 *rec) {
          * map's. No language rotation first: the map's places are the pad's own PS1 positions. */
         {
             extern u16 dw3_raw_pressed; /* the battle menu's: the buttons as the runtime delivers them, before the map */
+            extern u16 dw3_raw_held;    /* field_controls': the same, held */
             static u16 dw3_raw_prev;
+            dw3_raw_held = buttons;
             dw3_raw_pressed = (buttons ^ dw3_raw_prev) & buttons;
             dw3_raw_prev = buttons;
         }
@@ -344,24 +346,47 @@ void pad_read_buttons(u8 id, u8 *data, u8 *rec) {
     }
     i = 0;
     slot->repeat = 0;
-    for (; i < 16; i++) {
-        u8 b = slot->button_map[i];
-        s32 *time = &slot->repeat_times[b];
-        u8 *delay = &slot->repeat_speed[b];
+    {
+#ifdef PC_PORT
+        extern int port_menu_repeat_time(void);
+        s32 now = port_menu_repeat_time();
+        int wall_clock = now >= 0;
+        if (!wall_clock) {
+            now = gfx_module.funcs.get_time();
+        }
+#else
+        s32 now = gfx_module.funcs.get_time();
+#endif
+        for (; i < 16; i++) {
+            u8 b = slot->button_map[i];
+            s32 *time = &slot->repeat_times[b];
+            u8 *delay = &slot->repeat_speed[b];
 
-        if ((buttons >> b) & 1) {
-            if (pad_state.repeat_interval > 0
-                && (gfx_module.funcs.get_time() - *time + *delay) / pad_state.repeat_interval != 0) {
-                *delay += 10;
-                if (*delay >= 12) {
-                    *delay = 12;
+            if ((buttons >> b) & 1) {
+#ifdef PC_PORT
+                s32 dt = now - *time;
+                if (wall_clock && (dt < 0 || dt > pad_state.repeat_interval * 4)) {
+                    *time = now;
+                    *delay = 0;
+                    dt = 0;
                 }
-                *time = gfx_module.funcs.get_time();
-                slot->repeat |= 1 << slot->button_map[i];
+                if (pad_state.repeat_interval > 0
+                    && (dt + *delay) / pad_state.repeat_interval != 0) {
+#else
+                if (pad_state.repeat_interval > 0
+                    && (now - *time + *delay) / pad_state.repeat_interval != 0) {
+#endif
+                    *delay += 10;
+                    if (*delay >= 12) {
+                        *delay = 12;
+                    }
+                    *time = now;
+                    slot->repeat |= 1 << slot->button_map[i];
+                }
+            } else {
+                *time = now;
+                *delay = 0;
             }
-        } else {
-            *time = gfx_module.funcs.get_time();
-            *delay = 0;
         }
     }
     slot->held_before = slot->held;

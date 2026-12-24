@@ -90,7 +90,7 @@ async function getClientMeta(request: Request, env: Env): Promise<ClientMeta> {
   const rawIp = cfIp ?? (!cf ? request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() : undefined) ?? "0.0.0.0";
   const normalizedIp = normalizeClientIp(rawIp);
   const url = new URL(request.url);
-  const isLocal = url.hostname === "127.0.0.1" || url.hostname === "localhost";
+  const isLocal = !cf && (url.hostname === "127.0.0.1" || url.hostname === "localhost");
   const salt = env.IP_SALT || (isLocal ? "dw3-dev-local-salt" : "");
   if (!salt) throw new Error("IP_SALT secret is required in production");
   const ipHash = await hmacSha256Hex(salt, normalizedIp);
@@ -266,6 +266,18 @@ async function handleRegister(request: Request, env: Env, meta: ClientMeta, ts: 
   if (!rlDay.allowed) {
     return errJson("rate_limited", 429, "Too many registrations from this IP (daily)", {
       "Retry-After": String(rlDay.retryAfterSec),
+    });
+  }
+  const rlGlobalHour = await checkRateLimit(env, "reg:global_h", 60, 3600, ts);
+  if (!rlGlobalHour.allowed) {
+    return errJson("rate_limited", 429, "Registrations temporarily unavailable", {
+      "Retry-After": String(rlGlobalHour.retryAfterSec),
+    });
+  }
+  const rlGlobalDay = await checkRateLimit(env, "reg:global_d", 400, 86400, ts);
+  if (!rlGlobalDay.allowed) {
+    return errJson("rate_limited", 429, "Registrations temporarily unavailable", {
+      "Retry-After": String(rlGlobalDay.retryAfterSec),
     });
   }
   if (meta.asn > 0) {
@@ -1255,6 +1267,15 @@ export default {
         return await handleAdmin(request, env, meta, path, ts);
       }
 
+      if (
+        request.method === "POST" &&
+        (path === "/v1/register" || path === "/v1/pair/claim" || path === "/v1/pair/poll" || path === "/v1/logs") &&
+        env.EDGE_LIMITER
+      ) {
+        const limiter = path === "/v1/pair/poll" ? env.EDGE_LIMITER_POLL ?? env.EDGE_LIMITER : env.EDGE_LIMITER;
+        const edge = await limiter.limit({ key: `${path}:${meta.ipHash}` });
+        if (!edge.success) return errJson("rate_limited", 429, "Too many requests", { "Retry-After": "60" });
+      }
       if (path === "/v1/register" && request.method === "POST") {
         return await handleRegister(request, env, meta, ts);
       }

@@ -660,6 +660,12 @@ void fightstg_model_mesh_project(FightstgMesh *obj, GfxLayer *layer) {
     *z = otz >> shift;
 }
 
+#ifdef PC_PORT
+extern void psyq_gte_shadow_copy(const void *dst, const void *src, u32 word);
+extern int psyq_gte_precise_faces(const void *const from[4], int quad);
+static const void *fightstg_sxy_from[4];
+#endif
+
 /* Adds a gouraud textured triangle or quad (POLY_GT3/POLY_GT4). */
 void fightstg_model_add_poly_gt(FightstgDrawState *ctx) {
     *(CVECTOR *)&ctx->prim.gt4->r0 = ctx->corners_color[0];
@@ -684,6 +690,12 @@ void fightstg_model_add_poly_gt(FightstgDrawState *ctx) {
         *(s32 *)&ctx->prim.gt4->x3 = ctx->corners_xy[3];
         *(u16 *)&ctx->prim.gt4->u3 = *(u16 *)ctx->corners_uv[3];
         addPrim(ctx->ot_entry, ctx->prim.gt4);
+#ifdef PC_PORT
+        psyq_gte_shadow_copy(&ctx->prim.gt4->x0, fightstg_sxy_from[0], (u32)ctx->corners_xy[0]);
+        psyq_gte_shadow_copy(&ctx->prim.gt4->x1, fightstg_sxy_from[1], (u32)ctx->corners_xy[1]);
+        psyq_gte_shadow_copy(&ctx->prim.gt4->x2, fightstg_sxy_from[2], (u32)ctx->corners_xy[2]);
+        psyq_gte_shadow_copy(&ctx->prim.gt4->x3, fightstg_sxy_from[3], (u32)ctx->corners_xy[3]);
+#endif
         ctx->prim.gt4++;
     } else {
         setPolyGT3(ctx->prim.gt3);
@@ -691,6 +703,11 @@ void fightstg_model_add_poly_gt(FightstgDrawState *ctx) {
             setSemiTrans(ctx->prim.gt3, 1);
         }
         addPrim(ctx->ot_entry, ctx->prim.gt3);
+#ifdef PC_PORT
+        psyq_gte_shadow_copy(&ctx->prim.gt3->x0, fightstg_sxy_from[0], (u32)ctx->corners_xy[0]);
+        psyq_gte_shadow_copy(&ctx->prim.gt3->x1, fightstg_sxy_from[1], (u32)ctx->corners_xy[1]);
+        psyq_gte_shadow_copy(&ctx->prim.gt3->x2, fightstg_sxy_from[2], (u32)ctx->corners_xy[2]);
+#endif
         ctx->prim.gt3++;
     }
 }
@@ -714,6 +731,12 @@ void fightstg_model_add_poly_ft(FightstgDrawState *ctx) {
         *(s32 *)&ctx->prim.ft4->x3 = ctx->corners_xy[3];
         *(u16 *)&ctx->prim.ft4->u3 = *(u16 *)ctx->corners_uv[3];
         addPrim(ctx->ot_entry, ctx->prim.ft4);
+#ifdef PC_PORT
+        psyq_gte_shadow_copy(&ctx->prim.ft4->x0, fightstg_sxy_from[0], (u32)ctx->corners_xy[0]);
+        psyq_gte_shadow_copy(&ctx->prim.ft4->x1, fightstg_sxy_from[1], (u32)ctx->corners_xy[1]);
+        psyq_gte_shadow_copy(&ctx->prim.ft4->x2, fightstg_sxy_from[2], (u32)ctx->corners_xy[2]);
+        psyq_gte_shadow_copy(&ctx->prim.ft4->x3, fightstg_sxy_from[3], (u32)ctx->corners_xy[3]);
+#endif
         ctx->prim.ft4++;
     } else {
         setPolyFT3(ctx->prim.ft3);
@@ -721,6 +744,11 @@ void fightstg_model_add_poly_ft(FightstgDrawState *ctx) {
             setSemiTrans(ctx->prim.ft3, 1);
         }
         addPrim(ctx->ot_entry, ctx->prim.ft3);
+#ifdef PC_PORT
+        psyq_gte_shadow_copy(&ctx->prim.ft3->x0, fightstg_sxy_from[0], (u32)ctx->corners_xy[0]);
+        psyq_gte_shadow_copy(&ctx->prim.ft3->x1, fightstg_sxy_from[1], (u32)ctx->corners_xy[1]);
+        psyq_gte_shadow_copy(&ctx->prim.ft3->x2, fightstg_sxy_from[2], (u32)ctx->corners_xy[2]);
+#endif
         ctx->prim.ft3++;
     }
 }
@@ -767,6 +795,7 @@ static s32 fightstg_clip_edge(const FightstgClipVtx *in, s32 n, FightstgClipVtx 
 }
 
 static void fightstg_clip_emit_tri(FightstgDrawState *ctx, s32 i0, s32 i1, s32 i2) {
+    const void *saved_from[4];
     FightstgClipVtx v0[3], v1[5], v2[5];
     s32 idxs[3];
     s32 n, k;
@@ -774,6 +803,11 @@ static void fightstg_clip_emit_tri(FightstgDrawState *ctx, s32 i0, s32 i1, s32 i
     s32 saved_xy[4];
     u8 saved_uv[4][2];
     CVECTOR saved_col[4];
+
+    for (k = 0; k < 4; k++) {
+        saved_from[k] = fightstg_sxy_from[k];
+        fightstg_sxy_from[k] = NULL;
+    }
 
     idxs[0] = i0;
     idxs[1] = i1;
@@ -830,6 +864,7 @@ static void fightstg_clip_emit_tri(FightstgDrawState *ctx, s32 i0, s32 i1, s32 i
         ctx->corners_uv[k][0] = saved_uv[k][0];
         ctx->corners_uv[k][1] = saved_uv[k][1];
         ctx->corners_color[k] = saved_col[k];
+        fightstg_sxy_from[k] = saved_from[k];
     }
 }
 
@@ -961,12 +996,25 @@ static inline void fightstg_model_mesh_draw_faces(FightstgDrawState *ctx) {
         if (ctx->quad) {
             ctx->corners_xy[3] = ctx->screen_xy[i3];
         }
+#ifdef PC_PORT
+        fightstg_sxy_from[0] = &ctx->screen_xy[i0];
+        fightstg_sxy_from[1] = &ctx->screen_xy[i1];
+        fightstg_sxy_from[2] = &ctx->screen_xy[i2];
+        fightstg_sxy_from[3] = ctx->quad ? &ctx->screen_xy[i3] : NULL;
+#endif
         /* Evidence (class B; docs/MATCHING.md "LOOP_BLOCK and LOOP_BARRIER"): the face's tests and drawing, left by
          * breaks, inside a loop: its notes weigh the references inside it more, which gives the original's registers
          * for the corners, the screen coordinates' base, the depths' base and z1. */
         LOOP_BLOCK(
             gte_ldsxy3(ctx->corners_xy[0], ctx->corners_xy[1], ctx->corners_xy[2]);
             gte_nclip();
+#ifdef PC_PORT
+            opz = psyq_gte_precise_faces(fightstg_sxy_from, ctx->quad);
+            if (opz == 0) {
+                break;
+            }
+            if (opz < 0) {
+#endif
             if (ctx->corners_xy[0] == ctx->corners_xy[1] || ctx->corners_xy[0] == ctx->corners_xy[2] ||
                 ctx->corners_xy[1] == ctx->corners_xy[2]) {
                 break;
@@ -979,6 +1027,9 @@ static inline void fightstg_model_mesh_draw_faces(FightstgDrawState *ctx) {
             if (opz <= 0) {
                 break;
             }
+#ifdef PC_PORT
+            }
+#endif
             if (ctx->lit) {
                 p = ctx->stream + (ctx->quad + 3);
                 ctx->corners_color[0] = ((CVECTOR *)ctx->vertex_colors)[p[0]];
@@ -1034,6 +1085,9 @@ static inline void fightstg_model_mesh_draw_faces(FightstgDrawState *ctx) {
             ctx->stream += n * 2;
         }
     } while (*ctx->stream == 0);
+#ifdef PC_PORT
+    fightstg_sxy_from[0] = fightstg_sxy_from[1] = fightstg_sxy_from[2] = fightstg_sxy_from[3] = NULL;
+#endif
 }
 #undef FIGHTSTG_MODEL_DRAW_FACE
 

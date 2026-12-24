@@ -18,10 +18,12 @@
 
 #include "port_button.h"
 
-static const signed char action_rows[PORT_BUTTON_COUNT] = { 14, 13, 12, 15, 10, 11, 8, 9, 0, 3, -1, 4, 6, 7, 5 };
-static const signed char action_bits[PORT_BUTTON_COUNT] = { 13, 14, 12, 15, 10, 11, 8, 9, 0, 3, -1, 4, 6, 7, 5 };
+static const signed char action_rows[PORT_BUTTON_COUNT] = { 14, 13, 12, 15, 10, 11, 8, 9, 0, 3, -1, 4, 6, 7, 5, 10, 11, 10, 11 };
+static const signed char action_bits[PORT_BUTTON_COUNT] = { 13, 14, 12, 15, 10, 11, 8, 9, 0, 3, -1, 4, 6, 7, 5, 10, 11, 10, 11 };
 static const char *const action_names[PORT_BUTTON_COUNT] = {
-    "CONFIRM", "BACK", "MENU", "CARD", "L1", "R1", "L2", "R2", "SELECT", "START", "TURBO", "UP", "DOWN", "LEFT", "RIGHT",
+    "CONFIRM",  "BACK",     "MENU",      "CARD",      "L1",   "R1",   "L2",        "R2",
+    "SELECT",   "START",    "TURBO",     "UP",        "DOWN", "LEFT", "RIGHT",     "TAB_PREV",
+    "TAB_NEXT", "PAGE_PREV", "PAGE_NEXT",
 };
 
 /* By PS1 bit: pad.map's name for the row, the name printed on that position of a PlayStation pad (the label when no
@@ -469,6 +471,56 @@ int port_button_symbol_in(const PortButtonCtx *c, unsigned char code, unsigned c
     return letter != 0 ? 0x0E + letter - 'A' : 0;
 }
 
+int port_button_expand_in(const PortButtonCtx *c, const unsigned char *src, unsigned char *out, int cap) {
+    int n = 0;
+
+    if (cap <= 0) {
+        return 0;
+    }
+    out[0] = 0;
+    if (src == NULL) {
+        return 0;
+    }
+    while (*src != 0) {
+        if (*src == 1 && src[1] != 0) {
+            if (src[1] == PORT_BUTTON_TOK_TAB_PREV || src[1] == PORT_BUTTON_TOK_TAB_NEXT) {
+                PortButton act = src[1] == PORT_BUTTON_TOK_TAB_PREV ? PORT_BUTTON_TAB_PREV : PORT_BUTTON_TAB_NEXT;
+                unsigned char t[PORT_BUTTON_TEXT];
+                int k = port_button_text_in(c, act, t, sizeof(t)), j;
+                if (n + k >= cap) {
+                    break;
+                }
+                for (j = 0; j < k; j++) {
+                    out[n++] = t[j];
+                }
+            } else {
+                if (n + 2 >= cap) {
+                    break;
+                }
+                out[n++] = src[0];
+                out[n++] = src[1];
+            }
+            src += 2;
+            continue;
+        }
+        if (*src == 2 && src[1] != 0) {
+            if (n + 2 >= cap) {
+                break;
+            }
+            out[n++] = src[0];
+            out[n++] = src[1];
+            src += 2;
+            continue;
+        }
+        if (n + 1 >= cap) {
+            break;
+        }
+        out[n++] = *src++;
+    }
+    out[n] = 0;
+    return n;
+}
+
 /* ---- the game's context ---- */
 
 int port_button_text(PortButton a, unsigned char *out, int cap) {
@@ -495,6 +547,10 @@ int port_button_place_text(int place, unsigned char *out, int cap) {
 
 int port_button_symbol(unsigned char code, unsigned char *ext) {
     return port_button_symbol_in(port_button_ctx(), code, ext);
+}
+
+int port_button_expand(const unsigned char *src, unsigned char *out, int cap) {
+    return port_button_expand_in(port_button_ctx(), src, out, cap);
 }
 
 /* ---- the sheet ---- */
@@ -542,7 +598,7 @@ void port_button_dump_case(void *file, const char *title, const PortButtonCtx *c
 
     fprintf(f, "== %s (source %s, icons %s%s)\n", title, c->src != NULL ? c->src->name : "none", c->icons ? "on" : "off",
             c->script ? ", script" : "");
-    fprintf(f, "  %-8s %3s %-9s %-6s %-18s %-10s %-9s %s\n", "action", "bit", "row", "place", "text bytes", "drawn",
+    fprintf(f, "  %-9s %3s %-9s %-6s %-18s %-10s %-9s %s\n", "action", "bit", "row", "place", "text bytes", "drawn",
             "label", "mini");
     for (a = 0; a < PORT_BUTTON_COUNT; a++) {
         unsigned char t[PORT_BUTTON_TEXT];
@@ -554,7 +610,7 @@ void port_button_dump_case(void *file, const char *title, const PortButtonCtx *c
         port_button_label_in(c, (PortButton)a, label, sizeof(label));
         render(c, t, drawn, sizeof(drawn));
         hex(t, bytes, sizeof(bytes));
-        fprintf(f, "  %-8s %3d %-9s %-6s %-18s %-10s %-9s %c\n", action_names[a], action_bits[a],
+        fprintf(f, "  %-9s %3d %-9s %-6s %-18s %-10s %-9s %c\n", action_names[a], action_bits[a],
                 valid_row(row) ? bits[row].row : "-", place, bytes, drawn, label,
                 port_button_mini_in(c, (PortButton)a));
     }

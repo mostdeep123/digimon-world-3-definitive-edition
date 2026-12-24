@@ -362,12 +362,20 @@ void stgtrain_main_create_windows(StgtrainMain *obj, StgtrainMainData *data) {
     for (i = 0; i < 7; i++) {
         data->resists[i] = message_create_window(obj->layer, 1, 0x5D, 0x4F + i * 14);
     }
+#ifdef PC_PORT
+    /* The TP reaches 999 in the Definitive Edition: the two-digit right-aligned layout cannot fit
+     * a third digit between the label and the box's diagonal right edge. With def on, the label
+     * moves left and the number is left-aligned after it (not measured), leaving room for 999. */
+    data->tp[0] = message_create_window(obj->layer, 1, def_on() ? 0x0C : 0x10, 0xBB);
+    data->tp[1] = message_create_window(obj->layer, 1, def_on() ? 0x1B : 0x2C, 0xBB);
+#else
     data->tp[0] = message_create_window(obj->layer, 1, 0x10, 0xBB);
     data->tp[1] = message_create_window(obj->layer, 1, 0x2C, 0xBB);
+#endif
     data->back_hint = message_create_window(obj->layer, 1, 0xA1, 0x17);
     data->question = message_create_window(obj->layer, 1, 0xAE, 0x49);
 #ifdef PC_PORT
-    data->pity = def_on() ? message_create_window(obj->layer, 1, 0x10, 0xD4) : NULL;
+    data->pity = def_on() ? message_create_window(obj->layer, 1, 0x0C, 0xD4) : NULL; /* aligned with the TP label */
 #endif
 }
 
@@ -462,7 +470,13 @@ void stgtrain_main_show_tp(StgtrainMain *obj, StgtrainMainData *data, s32 show) 
         gamestate_data.funcs.get_stats(gamestate_data.funcs.get_party_member(obj->member), &stats);
         data->tp[0]->set_text(data->tp[0], cdload_module.files.get_file(records_language + 0x10B), 4);
         data->tp[1]->set_line_number(data->tp[1], 0, stats.values[1]);
+#ifdef PC_PORT
+        if (!def_on()) {
+            data->tp[1]->measure(data->tp[1], 1);
+        }
+#else
         data->tp[1]->measure(data->tp[1], 1);
+#endif
 #ifdef PC_PORT
         if (data->pity != NULL) {
             s32 pal = 0;

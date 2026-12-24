@@ -92,6 +92,10 @@ the button. Two actions on one button fall back to the defaults with a log line.
   game's names. `bm_place`, `dw3_pad_permute` and `port_battle_menu_symbol_bit`
   (`port/game/game_mods.c`) translate; `fightstg_battle_menu_icon_text` shows the `pad.map` button in the action's
   place (`port_button_place_text`).
+- **Tab and page actions:** `PORT_BUTTON_TAB_PREV` / `PORT_BUTTON_TAB_NEXT` (tab/partner switching across Definitive
+  screens) and `PORT_BUTTON_PAGE_PREV` / `PORT_BUTTON_PAGE_NEXT` (page scrolling in the MIDI screen) are fixed to rows
+  `10`/`11` (`L1`/`R1`) in `port_button`. Static `def_str_*` hint strings encode `{TAB_PREV}` (`01 FE`) and
+  `{TAB_NEXT}` (`01 FF`) and expand through `port_button_expand()` so hints follow `pad.map` and `keys.map`.
 
 ## Launcher design rules
 

@@ -24,27 +24,40 @@
 - Colour: a palette swap on Super Rares and regional Rares.
 - **Tutorial:** a level-3 hunt (Ogremon in Central Park, near Asuka) that the Sepikmon gives in the Velvet Room. The
   first visit comes through Repeating Tom's news at story step 4: see
-  [The story layer](story.md#the-story-layer-velvet-room-in-the-main-story).
+  [The story layer](story.md#the-story-layer-velvet-room-in-the-main-story). Its special rules (whole damage both ways,
+  no level penalty or meeting buff, uncapped heal, no player flee, the blessed Blast) apply only until the tutorial hunt is
+  won; repeating Ogremon afterwards is an ordinary level-3 hunt with the normal rules.
 
 ### Data
 
 - `def_super_rares[13]` in `definitive_hunt_targets.c` (battle, slot, level, HP, sector, server, area, species, price, `stat_scale`, `damage_pct`).
   Row 0 is the tutorial `{204, 1, 3, 480, 2, 0, 0x1D, Ogremon, 1500}`; then the 12 in level order. The `area` field >=
-  0 restricts a hunt to one area (the tutorial); -1 uses the whole sector. Crystal price 8000 to 16000; crystals are
+  0 restricts a hunt to one area (the tutorial); -1 uses the whole sector. Knightmon's bar is 9900 HP (halved) so its
+  charge-and-release Berserk Sword does not make that early hunt drag. Crystal price 8000 to 16000; crystals are
   sold at the Sepikmon's board (Square), not at the Black Market. Super Rares by order: MasterTyrannomon (29),
   Pharaohmon (37), Cherrymon (40), Knightmon (46), Whamon (46), WaruMonzaemon (47), BK Seraphimon (47), Kimeramon (52),
   Gryphonmon (56), GrapLeomon (57), HiAndromon (59), Kyukimon (61).
 - Sectors (`def_hunt_sector_of` in `definitive_hunt_targets.c`): North, East, Center, West, South, each a list of world
   map areas, per server (Asuka, Amaterasu).
-- **Map graph:** `tools/gen_map_graph.py --apply` -> `port/game/definitive_map_graph.c` (map event types 1 and 14 are
-  exits): 239 maps, 415 exits, 123 with encounters (`def_map_wild`); `def_map_distance` is a BFS.
+- **Map graph:** `tools/gen_map_graph.py --apply` -> `port/game/definitive_map_graph.c` (map event types 1, 10 and 14,
+  and `WstagExit` vehicle/dynamic exits): 239 maps, 613 exits, 122 with encounters (`def_map_wild`); `def_map_distance` is
+  a BFS.
 
 ### Logic (`definitive_superhunt.c`, pure)
 
 - Order open/locked/done/active, repeat, cancel (heals), the draw of a map in the territory (`draw_map`).
-- Territory: `hunt_region` / `hunt_map`. Compass zone: `def_super_territory_distance` <= `DEF_SUPER_COMPASS_REACH` (3).
-- Temperature: COLD (>= 4 maps), COOL (2-3), WARM (1), HOT (on the target's map), BURNING (<= 120 px from the point).
-  The battle starts within `DEF_SUPER_POINT_RADIUS` (24 px).
+- Target ground: a map with random encounters in the hunt's region that another map of its sector/server has an exit
+  into (`target_map_node`). This leaves out the UG lakes that only hang off the no-territory underwater extras (0x241
+  Suzaku, 0x2AE Zhu Que): the compass never crosses those extras, so a target there would show only once the player
+  stood on its own map. A save or savestate holding a target there moves it into reach on load, keeping its HP lost.
+- Territory: `hunt_region` / `hunt_map`. Compass zone: only maps of the hunt's own sector/server (`territory_of` ==
+  `territory_of_hunt`), so another sector/server, Duel Island (the Digi-Eggs' maps, no territory) and the special maps
+  with no territory (underground/underwater extras, area `0xFF`) show nothing. Inside the sector,
+  `def_super_territory_distance` (BFS walking only that sector's maps) <= `DEF_SUPER_COMPASS_REACH` (3); a same-sector
+  map with no route to the territory shows nothing.
+- Temperature: distance inside that sector (`hunt_sector_distance`, BFS restricted to the territory's maps): COLD
+  (>= 4 maps), COOL (2-3), WARM (1), HOT (on the target's map), BURNING (<= 120 px from the point); no route or outside
+  the sector: NONE. The battle starts within `DEF_SUPER_POINT_RADIUS` (24 px).
 - The point: the field sends candidates (`fieldstg_super_points` in `src/fieldstg/fieldstg_80087DB0.c`: a flood fill of 8
   neighbours over the collision layer in 16 px cells, seeded at the walkable floor nearest the player, encounter tiles
   only); the chosen point is the one at 2/3 of the distance.
@@ -53,7 +66,7 @@
 - Win: a crystal (cap `DEF_SUPER_CRYSTAL_CAP` 99), the hunt ends, `def_super_won_take` feeds the panel.
   `def_super_crystal_sell` returns the row's price.
 - Rare chain inside the territory starts at 2 wins, sure at 6; a party flee against a regional Rare there is 40%.
-- **Pace** (the hit of the player on a Super Rare, not the tutorial's Ogremon, passes through `def_super_damage`, hooked
+- **Pace** (the hit of the player on a Super Rare, not on the tutorial's Ogremon while the tutorial is still under way, passes through `def_super_damage`, hooked
   after `wfightmn_cap_damage` in `fightstg_8008D3B4.c`; constants in `definitive.h`). The enemy's stats are flat
   across levels 29 to 61 (DEF ~750) while the player's grow until about level 36, so what makes the hunts last the same is
   the target's own `damage_pct` (221% to 468% of the player's damage), not its stats; the table was calibrated to a
@@ -91,7 +104,8 @@
     accessories in these battles. Poison, counters and item damage do not pass through the hook.
 - **The Blast opens at the Ogremon** (`blast_unlocked` in `definitive.c`): the button and the DV Plug only work in the tutorial
   hunt's battle and for good once it is won. Igor gives the Plug on his Seiryu visit (`TALK05` 20, `def_story_igor_done`).
-  **The blessed Blast** (the tutorial's battle, or the first Blast of the game: story bit `DEF_STORY_BLAST_FIRST`): the Plug
+  **The blessed Blast** (the tutorial's battle while the tutorial is under way, or the first Blast of the game: story bit
+  `DEF_STORY_BLAST_FIRST`): the Plug
   costs no TP, the form carries `DEF_SUPER_TUTORIAL_BOOST_PCT` 50% more and a Super Rare target no longer flees from that battle.
 - **The Hunter's Mark** (key item 27, a Japanese tag slot the disc never gives; `ITMNAM/ITMINF 27`): the Black Market's replicas
   list ends with it, `DEF_HUNT_MARK_BITS` 300000 and two specific Amaterasu Cores (`BK Imperialdramon Core` from Amaterasu City
@@ -106,7 +120,10 @@
   caller. `DEF_SUPER_FLAG_MET` (1) marks the Sepikmon's first meeting.
 - **The board:** 13 hunts with level, state (NEW/ACTIVE/DONE/--), where (sector and server, or "Central Park near Asuka
   City"), HP left, crystals and price. Confirm starts; confirming twice cancels the active one; Square sells a crystal;
-  Circle/Triangle exits. On the first opening the tutorial starts by itself (`DEF_SUPER_FLAG_TUTORIAL` = 2).
+  Circle/Triangle exits. On the first opening the tutorial starts by itself (`DEF_SUPER_FLAG_TUTORIAL` = 2). R1 and L1
+  turn its three pages in a loop (hunts -> skins -> item locations -> hunts, and back), each hint naming the pages the
+  shoulders reach; L1 on the hunts opens the item page at its last tab, R1 on it comes around to the hunts.
+  (`items_enter`, `items_leave`, `board_input`, `skins_input`, `items_input` in `definitive_superhunt_screen.c`.)
 - **Reward panel** after a win: "Hunt reward: <species> Crystal".
 - **Compass:** polygons on layer 0x1004 (no heap window), a word and 5 coloured bars; in Portuguese in the PT build.
 - **MATERIALS screen** (`definitive_materials.c`): crystals after the Cores, one per hunt, "???" until won; names over 21
@@ -185,7 +202,8 @@ Sepikmon's board.
 - Save: 1 byte in record 2 (`REC2_SKIN`), out of range reads as 0; savestate `def_skin_savestate`.
 - Test: `tests/port/definitive_skins.py` (+ driver): unlock, worn skin, CLUT (hair and clothes change; skin, transparency
   and STP bit stay; no colour becomes transparent) and save.
-- **Skins page:** R1 on the board opens "Hero Skins", L1 goes back; the 14 listed, WORN on the one worn (palette 3, the
+- **Skins page:** R1 on the board opens "Hero Skins", R1 again goes on to the item page ("Where to find it"), L1 goes
+  back to the hunts; the 14 listed, WORN on the one worn (palette 3, the
   active hunt's colour: the small font's green draws its O oddly), "--" and a dim name on locked ones, the info line
   names the hunt that unlocks a locked one; the confirm button wears an unlocked one (`skins_fill`, `skins_input` in
   `definitive_superhunt_screen.c`; texts `$SupSkinsTitle`, `$SupSkinWorn`, `$SupSkinFrom`, `$SupSkinOwn`,
@@ -194,3 +212,9 @@ Sepikmon's board.
   none), `port_girls_savestate` keeps `gp_painted` and `gp_skinned`; a new skin shows on the next animation frame, so
   after under a second of walking. Portraits, menus (status, Digi-Lab) and the name/card screen keep the unskinned hero
   (other images; `port_girls_tim` swaps Junior's for Kail's, without a skin).
+- **Item locations page ("Where to find it", `definitive_itemloc.c`):** the last of the board's three pages; R1 from the
+  hunts or skins opens it, L1 returns to the skins and R1 comes around to the hunts. A tab per town and the Black Market
+  last, switched with the left and right arrows (wrapping: left on the first town reaches the Black Market); the arrows
+  and the tab counter flank the name in the top bar. Up/down picks an item (wrapping); the left panel shows its level,
+  sector/server, where it is found and the count held versus needed. Texts: `$IlTitle`, `$IlKeys` and the item
+  sub-keys; tabs via `def_il_tab_count`, `def_il_tab_market`, `def_il_tab_town`; test `tests/port/definitive_itemloc.py`.

@@ -256,10 +256,19 @@ s32 gamestate_change_money(s32 type, s32 i) {
 }
 
 s32 gamestate_cond_progress(s32 arg0, s32 i) {
+#ifdef PC_PORT
+    s32 value = def_postgame_story_progress();
+#else
     s32 value = gamestate_data.progress;
+#endif
     s32 min = gamestate_progress_ranges[i][0];
     s32 max = gamestate_progress_ranges[i][1];
 
+#ifdef PC_PORT
+    if (i == 9 && gamestate_data.progress == 0x2D && value != 0x2D) {
+        return 1;
+    }
+#endif
     return value >= min && value <= max;
 }
 
@@ -350,6 +359,11 @@ s32 gamestate_check_condition(s32 id, s32 value) {
 }
 
 s32 gamestate_check_progress(s32 value, s32 equal) {
+#ifdef PC_PORT
+    s32 hit = gamestate_data.progress == value || def_postgame_story_progress() == value;
+
+    return equal ? hit : !hit;
+#else
     if (equal) {
         if (gamestate_data.progress == value) {
             return 1;
@@ -360,6 +374,7 @@ s32 gamestate_check_progress(s32 value, s32 equal) {
         }
     }
     return 0;
+#endif
 }
 
 s32 gamestate_check_item(s32 id, s32 flag) {
@@ -771,6 +786,7 @@ void gamestate_init_records(void) {
 #ifdef PC_PORT
     def_mp_hook(); /* definitive combat: a new game starts with the rookies' new MP */
     def_bestiary_reset(); /* the bestiary: and with nothing learnt of the enemies */
+    def_postgame_reset();
     def_new_game_apply(); /* Hard Mode, when New Game chose it */
 #endif
     font_init(&funcs);

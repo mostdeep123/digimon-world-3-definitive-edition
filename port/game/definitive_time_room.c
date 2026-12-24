@@ -1,6 +1,7 @@
 /* The Time Room: the gatekeeper before the point of no return.
  *
- * Step 40: in the Master Room of Asuka (map 0x288, WSTAG311) Megadeath's voice opens the Warp Gate to the Gunslinger
+ * Step 40: in the Headquarters of Amaterasu City (map 0x288, WSTAG311, reached from the city's Master Room, map 0x287)
+ * Megadeath's voice opens the Warp Gate to the Gunslinger
  * (a map event of type 14 to map 0x2DD), and nothing on the Gunslinger leads back. The port holds the gate shut until
  * the player has passed the Time Room, so no one is sent into the last area unready: stepping onto it, Igor's voice
  * stops the player (with no Chosen Evolution yet, it tells them to finish Gennai's road first, or to prove their own
@@ -38,7 +39,7 @@
 extern int def_on(void);
 extern void fieldstg_start_battle(s32 battle);
 
-#define TM_GATE_MAP 0x288   /* the Master Room of Asuka (WSTAG311): Megadeath opens the Warp Gate there */
+#define TM_GATE_MAP 0x288   /* the Headquarters of Amaterasu City (WSTAG311): Megadeath opens the Warp Gate there */
 #define TM_GATE_STEP 0x28   /* step 40: the gate is open (event 982) */
 #define TM_WARP_TYPE 14     /* its map event: a launch to the Gunslinger */
 #define TM_WARP_TO 0x2DD

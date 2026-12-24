@@ -34,15 +34,17 @@ static s32 next(void) {
 }
 PadRandom pad_random = { 0, NULL, next };
 
-/* The world: areas 0 and 1 are sector 0, area 2 sector 1; area 3 none. Maps 0x200 (area 0), 0x201 and 0x202 (area 1)
- * have random encounters, 0x203 (area 2) too, 0x204 (area 0) none. 0x280 is 0x200's area on the second server.
- * Exits: 0x204 - 0x200 - 0x201 - 0x202 - 0x203, both ways; 0x280 is reached from nowhere. */
+/* The world: areas 0 and 1 are sector 0, area 2 sector 1; area 3 none (a Digi-Egg map). Maps 0x200 (area 0), 0x201
+ * and 0x202 (area 1) have random encounters, 0x203 (area 2) too, 0x204 (area 0) none; 0x205 is a Digi-Egg map (no
+ * territory), 0x206 a wild map of area 0 that only hangs off 0x205 (like the UG lakes behind the underwater extras),
+ * 0x207 a town map of area 2 that links 0x203 inside its own sector, 0x280 is 0x200's area on the second server.
+ * Exits: 0x204 - 0x200 - 0x201 - 0x202 - 0x203 - 0x207, both ways; 0x200 - 0x205 - 0x206; 0x280 is reached from nowhere. */
 const signed char def_hunt_sector_of[DEF_HUNT_AREAS] = { 0, 0, 1, -1 };
-const unsigned short def_map_nodes[] = { 0x200, 0x201, 0x202, 0x203, 0x204, 0x280 };
-const unsigned short def_map_first[] = { 0, 2, 4, 6, 7, 8, 8 };
-const unsigned short def_map_edges[] = { 1, 4, 0, 2, 1, 3, 2, 0 };
-const unsigned char def_map_wild[] = { 1, 1, 1, 1, 0, 1 };
-const int def_map_node_count = 6;
+const unsigned short def_map_nodes[] = { 0x200, 0x201, 0x202, 0x203, 0x204, 0x205, 0x206, 0x207, 0x280 };
+const unsigned short def_map_first[] = { 0, 3, 5, 7, 9, 10, 12, 13, 14, 15 };
+const unsigned short def_map_edges[] = { 1, 4, 5, 0, 2, 1, 3, 2, 7, 0, 0, 6, 5, 3, 0 };
+const unsigned char def_map_wild[] = { 1, 1, 1, 1, 0, 1, 1, 0, 1 };
+const int def_map_node_count = 9;
 
 /* Hunt 0: battle 5's second enemy, level 40, 10000 HP, sector 0 of the first server; hunt 1 sector 1; hunt 2 (a
  * tutorial's shape) only area 1 of sector 0. */
@@ -91,6 +93,9 @@ int main(void) {
     ststatus_map_areas[0x02] = 0x01;
     ststatus_map_areas[0x03] = 0x02;
     ststatus_map_areas[0x04] = 0x00;
+    ststatus_map_areas[0x05] = 0x03;
+    ststatus_map_areas[0x06] = 0x00;
+    ststatus_map_areas[0x07] = 0x02;
     ststatus_map_areas[0x80] = 0x80;
     def_super_reset();
 
@@ -106,19 +111,31 @@ int main(void) {
     next_value = 1; /* the second of the territory's maps with random encounters: 0x201 */
     check("the open hunt starts", def_super_start(0) && def_super_active() == 0 && def_super_state(0) == DEF_SUPER_ACTIVE);
     check("its target sits on a map with random encounters of its territory, drawn", def_super_map() == 0x201);
+    check("a wild map cut off by a map with no territory is never the target (like the UG lakes)",
+          def_super_map() != 0x206);
+    def_super_cancel();
+    next_value = 3; /* would land on 0x206 if it were the fourth candidate */
+    check("the candidate list leaves out wild maps with no way in from the sector",
+          def_super_start(0) && def_super_map() == 0x200);
+    def_super_cancel();
+    next_value = 1;
+    def_super_start(0);
     check("no second hunt while one is active", !def_super_start(0) && !def_super_start(1));
     check("its territory: the sector's maps of its server, not another sector's nor the other server's",
           def_super_in_territory(0x200) && def_super_in_territory(0x204) && !def_super_in_territory(0x203) &&
               !def_super_in_territory(0x280) && !def_super_in_territory(0x300) && def_super_in_region(0x01) &&
               !def_super_in_region(0x81) && !def_super_in_region(0x02) && !def_super_in_region(0xFF));
 
-    check("the compass zone: the territory, and the maps a few exits out of it; none past the reach or unreachable",
-          def_super_territory_distance(0, 0x201) == 0 && def_super_territory_distance(0, 0x203) == 1 &&
+    check("the compass zone: same sector only, up to the reach; no other sector/server and no Digi-Egg map",
+          def_super_territory_distance(0, 0x201) == 0 && def_super_territory_distance(0, 0x203) == -1 &&
               def_super_territory_distance(2, 0x204) == 2 && def_super_territory_distance(0, 0x280) == -1 &&
-              def_super_in_compass_zone(0x203) && !def_super_in_compass_zone(0x280) &&
-              def_super_temperature(0x280, 0, 0) == DEF_TEMP_NONE);
-    check("the compass: cool at 2-3 maps (outside the territory too), warm next door",
-          def_super_temperature(0x203, 0, 0) == DEF_TEMP_COOL && def_super_temperature(0x204, 0, 0) == DEF_TEMP_COOL &&
+              def_super_territory_distance(0, 0x205) == -1 && !def_super_in_compass_zone(0x203) &&
+              !def_super_in_compass_zone(0x280) && !def_super_in_compass_zone(0x205) &&
+              def_super_in_compass_zone(0x200) && def_super_in_compass_zone(0x204) &&
+              def_super_temperature(0x280, 0, 0) == DEF_TEMP_NONE && def_super_temperature(0x203, 0, 0) == DEF_TEMP_NONE &&
+              def_super_temperature(0x205, 0, 0) == DEF_TEMP_NONE);
+    check("the compass: cool at 2-3 maps of the sector, warm next door",
+          def_super_temperature(0x204, 0, 0) == DEF_TEMP_COOL &&
               def_super_temperature(0x200, 0, 0) == DEF_TEMP_WARM && def_super_temperature(0x202, 0, 0) == DEF_TEMP_WARM);
     check("on the target's map, before its point is known: hot, and the field is asked for the candidates",
           def_super_temperature(0x201, 10, 10) == DEF_TEMP_HOT && def_super_step(0x201, 10, 10) == 2 &&
@@ -253,6 +270,18 @@ int main(void) {
           def_super_active() == 0 && def_super_hp_left() == 10000 && def_super_in_territory(def_super_map()) &&
               def_super_crystals(0) == DEF_SUPER_CRYSTAL_CAP);
 
+    memset(rec, 0, sizeof(rec));
+    rec[0] = 1;            /* hunt 0 active */
+    rec[2] = 0x06;         /* on 0x206: a wild map cut off by a Digi-Egg map */
+    rec[3] = 0x02;
+    rec[4] = 0x40;         /* HP lost 0x1F40 = 8000 */
+    rec[5] = 0x1F;
+    next_value = 0;
+    def_super_record_read(rec);
+    check("a saved target on a map the compass cannot reach moves into the territory, keeping its HP lost",
+          def_super_active() == 0 && def_super_map() != 0x206 && def_super_in_territory(def_super_map()) &&
+              def_super_hp_left() == 2000);
+
     def_super_reset();
     memset(rec, 0, sizeof(rec));
     rec[1] = 2; /* two hunts finished: hunt 2 open */
@@ -314,6 +343,25 @@ int main(void) {
     def_super_battle_end(0, 360);
     check("target flee in tutorial records DEF_SUPER_FLED_TARGET once",
           def_super_fled_take() == DEF_SUPER_FLED_TARGET && def_super_fled_take() == DEF_SUPER_FLED_NONE);
+    def_super_step(def_super_map(), 0, 0);
+    def_super_set_points(points, 3, 20, 20);
+    def_super_step(def_super_map(), 300, 200);
+    check("a tutorial not yet won is still the tutorial", def_super_tutorial_battle() && def_hunt_flee() == 0);
+    def_super_cancel();
+
+    /* After the tutorial is won, repeating Ogremon is an ordinary level-3 hunt: normal damage rules, player can flee. */
+    def_super_reset();
+    memset(rec, 0, sizeof(rec));
+    rec[1] = 1;
+    def_super_record_read(rec);
+    next_value = 0;
+    def_super_start(0);
+    def_super_step(def_super_map(), 0, 0);
+    def_super_set_points(points, 3, 20, 20);
+    def_super_step(def_super_map(), 300, 200);
+    check("a finished tutorial is an ordinary hunt when repeated: normal scaling and player flee",
+          !def_super_tutorial_battle() && def_hunt_flee() == 1 && def_super_damage(1, 300, 1, 1, 480) == 300 &&
+              def_super_damage(0, 5000, 3, 1, 480) == 250 && def_super_damage(0, 5000, 3, 40, 480) == 5000);
     def_super_cancel();
 
     /* Non-tutorial Super Rare: player fleeing 15 times keeps HP, caps meets at DEF_SUPER_MEETS_CAP, never vanishes */

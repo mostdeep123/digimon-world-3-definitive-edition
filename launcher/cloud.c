@@ -986,6 +986,11 @@ int cloud_register(CloudState *st, const char *game_dir, int is_portmaster, char
         snprintf(err, err_n, "OFFLINE OR NETWORK ERROR");
         return -1;
     }
+    if (r.status == 429) {
+        snprintf(err, err_n, "SIGN-UPS FULL RIGHT NOW - TRY AGAIN TOMORROW");
+        http_resp_free(&r);
+        return -1;
+    }
     if (r.status != 201 || !r.body) {
         check_revoked_resp(st, NULL, &r, err, err_n);
         http_resp_free(&r);

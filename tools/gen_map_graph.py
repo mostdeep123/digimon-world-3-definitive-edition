@@ -20,7 +20,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 import game_tables as gt  # noqa: E402
 
 GEN = ROOT / "port/game/definitive_map_graph.c"
-EXITS = (1, 14)
+EXITS = (1, 10, 14)
+STORY_ONLY_WILD = {
+    0x243,  # Pre-Bulbmon Catacomb (WSTAG535); WSTAG530 replaces its exit with 0x244 at progress >= 0x1A.
+}
 
 
 def graph():
@@ -40,7 +43,14 @@ def graph():
                 if len(v) >= 6 and v[4] in EXITS and v[5] != m:
                     edges[m].add(v[5])
                     maps.add(v[5])
-        if any(enc for enc, _ in gt.stage_lists(path)):
+        for row in re.findall(r"WstagExit \w+ = \{([^{}]*)\};", s):
+            first = row.split(",", 1)[0].strip()
+            if re.match(r"^(?:0x[0-9A-Fa-f]+|\d+)$", first):
+                dst = int(first, 0)
+                if 0x200 <= dst < 0x300 and dst != m:
+                    edges[m].add(dst)
+                    maps.add(dst)
+        if m not in STORY_ONLY_WILD and any(enc for enc, _ in gt.stage_lists(path)):
             wild.add(m)
     return sorted(maps), edges, wild
 

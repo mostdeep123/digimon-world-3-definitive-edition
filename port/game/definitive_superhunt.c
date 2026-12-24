@@ -149,12 +149,14 @@ int def_super_in_territory(int map) {
 }
 
 /* The steps (exits) from `map` to the nearest map of hunt `hunt`'s territory, -1: none reachable. A breadth-first walk
- * that stops at the first territory map; kept for the last map and hunt asked, as the compass asks every frame. */
+ * inside the hunt's sector/server only: it never crosses into another sector, another server, Duel Island (the
+ * Digi-Eggs' maps) or a map with no territory (the underground/underwater extras), so an isolated map cannot be
+ * pulled in by a cross-sector link. Kept for the last map and hunt asked, as the compass asks every frame. */
 int def_super_territory_distance(int hunt, int map) {
     static int last_hunt = -1, last_map = -1, last_d = -1;
     static short dist[512];
     static unsigned short queue[512];
-    int a, head = 0, tail = 0, i;
+    int a, head = 0, tail = 0, i, territory;
 
     if (hunt < 0 || hunt >= DEF_SUPER_COUNT) {
         return -1;
@@ -165,6 +167,10 @@ int def_super_territory_distance(int hunt, int map) {
     last_hunt = hunt;
     last_map = map;
     last_d = -1;
+    territory = territory_of_hunt(hunt);
+    if (territory_of(map) != territory) {
+        return -1;
+    }
     a = def_map_node(map);
     if (a < 0 || def_map_node_count > 512) {
         return -1;
@@ -183,7 +189,7 @@ int def_super_territory_distance(int hunt, int map) {
         for (i = def_map_first[n]; i < def_map_first[n + 1]; i++) {
             int m = def_map_edges[i];
 
-            if (dist[m] < 0) {
+            if (dist[m] < 0 && territory_of(def_map_nodes[m]) == territory) {
                 dist[m] = (short)(dist[n] + 1);
                 queue[tail++] = (unsigned short)m;
             }
@@ -192,16 +198,92 @@ int def_super_territory_distance(int hunt, int map) {
     return -1;
 }
 
-/* The compass shows on the territory and on the maps up to DEF_SUPER_COMPASS_REACH exits out of it, so it leads the
- * player in from the towns and fields around (the tutorial's territory is Central Park alone). */
+/* The compass shows on the hunt's own sector/server and nowhere else: maps of another sector or server, the Digi-Eggs'
+ * maps and the maps with no territory show nothing. Inside the sector, up to DEF_SUPER_COMPASS_REACH exits from the
+ * territory, so the tutorial (Central Park alone) still leads the player in from the rest of the sector. */
 int def_super_in_compass_zone(int map) {
     int d;
 
-    return st.active >= 0 && (d = def_super_territory_distance(st.active, map)) >= 0 && d <= DEF_SUPER_COMPASS_REACH;
+    if (st.active < 0 || territory_of(map) != territory_of_hunt(st.active)) {
+        return 0;
+    }
+    d = def_super_territory_distance(st.active, map);
+    return d >= 0 && d <= DEF_SUPER_COMPASS_REACH;
+}
+
+/* Maps apart inside the hunt's territory (same sector and server, walking only maps of that territory). */
+static int hunt_sector_distance(int hunt, int from, int to) {
+    static short dist[512];
+    static unsigned short queue[512];
+    int territory = territory_of_hunt(hunt);
+    int a, b, head = 0, tail = 0, i;
+
+    if (territory_of(from) != territory || territory_of(to) != territory) {
+        return -1;
+    }
+    a = def_map_node(from);
+    b = def_map_node(to);
+    if (a < 0 || b < 0 || def_map_node_count > 512) {
+        return -1;
+    }
+    for (i = 0; i < def_map_node_count; i++) {
+        dist[i] = -1;
+    }
+    dist[a] = 0;
+    queue[tail++] = (unsigned short)a;
+    while (head < tail) {
+        int n = queue[head++];
+
+        if (n == b) {
+            return dist[n];
+        }
+        for (i = def_map_first[n]; i < def_map_first[n + 1]; i++) {
+            int m = def_map_edges[i];
+
+            if (dist[m] < 0 && territory_of(def_map_nodes[m]) == territory) {
+                dist[m] = (short)(dist[n] + 1);
+                queue[tail++] = (unsigned short)m;
+            }
+        }
+    }
+    return -1;
 }
 
 int def_super_in_region(int region) {
     return st.active >= 0 && hunt_region(st.active, region);
+}
+
+/* A target map must also be reachable inside the hunt's sector/server: another map of that territory has an exit
+ * into it. The underground/underwater extras (0x2E0..0x2EE) have no territory and the compass never crosses them, so
+ * the UG lakes that only hang off them (0x241 Suzaku, 0x2AE Zhu Que) would show no compass until the player stood on
+ * the target's own map. */
+static int target_map_node(int hunt, int node) {
+    int map = def_map_nodes[node], j, i, territory;
+
+    if (!def_map_wild[node] || !hunt_map(hunt, map)) {
+        return 0;
+    }
+    territory = territory_of_hunt(hunt);
+    if (territory_of(map) != territory) {
+        return 0;
+    }
+    for (j = 0; j < def_map_node_count; j++) {
+        if (j == node || territory_of(def_map_nodes[j]) != territory) {
+            continue;
+        }
+        for (i = def_map_first[j]; i < def_map_first[j + 1]; i++) {
+            if (def_map_edges[i] == node) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int target_map(int hunt, int map) {
+    int node = def_map_node(map);
+
+    return node >= 0 && target_map_node(hunt, node);
 }
 
 /* A map of the hunt's territory with random encounters, drawn at random, other than `not1` and `not2` (where it was,
@@ -212,7 +294,7 @@ static int draw_map(int hunt, int not1, int not2) {
     for (i = 0; i < def_map_node_count; i++) {
         int m = def_map_nodes[i];
 
-        if (def_map_wild[i] && hunt_map(hunt, m)) {
+        if (target_map_node(hunt, i)) {
             any = m;
             n += m != not1 && m != not2;
         }
@@ -224,7 +306,7 @@ static int draw_map(int hunt, int not1, int not2) {
     for (i = 0; i < def_map_node_count; i++) {
         int m = def_map_nodes[i];
 
-        if (def_map_wild[i] && hunt_map(hunt, m) && m != not1 && m != not2 && pick-- == 0) {
+        if (target_map_node(hunt, i) && m != not1 && m != not2 && pick-- == 0) {
             return m;
         }
     }
@@ -417,7 +499,10 @@ int def_super_temperature(int map, int x, int y) {
         }
         return dist2(x, y, run.px, run.py) <= 120 * 120 ? DEF_TEMP_BURNING : DEF_TEMP_HOT;
     }
-    d = def_map_distance(map, st.map);
+    d = hunt_sector_distance(st.active, map, st.map);
+    if (d < 0) {
+        return DEF_TEMP_NONE; /* same sector but no route inside it: no reading instead of a misleading heat */
+    }
     return d == 1 ? DEF_TEMP_WARM : d >= 2 && d <= 3 ? DEF_TEMP_COOL : DEF_TEMP_COLD;
 }
 
@@ -516,8 +601,10 @@ int def_super_hp_start(int max_hp) {
     return run.hp_start;
 }
 
+/* Only the tutorial run itself: once the tutorial hunt is won (done moved past it), a repeated Ogremon is an ordinary
+ * level 3 Super Rare, with the normal percent, level penalty, meeting buff, flee and Blast rules. */
 int def_super_tutorial_battle(void) {
-    return def_super_battle_ready() && st.active == DEF_SUPER_TUTORIAL;
+    return def_super_battle_ready() && st.active == DEF_SUPER_TUTORIAL && st.done <= DEF_SUPER_TUTORIAL;
 }
 
 void def_super_blast_note(void) {
@@ -532,7 +619,7 @@ void def_super_blast_note(void) {
 int def_super_heal(int side, int amount) {
     long cap;
 
-    if (side == 0 || amount <= 0 || !def_super_battle_ready() || st.active == DEF_SUPER_TUTORIAL || !def_on()) {
+    if (side == 0 || amount <= 0 || !def_super_battle_ready() || def_super_tutorial_battle() || !def_on()) {
         return amount;
     }
     cap = (long)run.hp_max * DEF_SUPER_HEAL_CAP_PCT / 100;
@@ -549,7 +636,7 @@ int def_super_damage(int side, int damage, int hits, int level, int hp_now) {
 
     (void)hits;
     (void)hp_now;
-    if (damage <= 0 || !def_super_battle_ready() || st.active == DEF_SUPER_TUTORIAL || !def_on()) {
+    if (damage <= 0 || !def_super_battle_ready() || def_super_tutorial_battle() || !def_on()) {
         return damage;
     }
     t = &def_super_rares[st.active];
@@ -693,6 +780,10 @@ void def_super_reset(void) {
     memset(&run, 0, sizeof(run));
 }
 
+static int valid_target_map(int hunt, int map) {
+    return target_map(hunt, map);
+}
+
 void def_super_record_read(const unsigned char *in) {
     int i;
 
@@ -712,10 +803,16 @@ void def_super_record_read(const unsigned char *in) {
     if (st.active >= 0 && (st.lost >= def_super_rares[st.active].hp || !hunt_map(st.active, st.map))) {
         st.lost = 0; /* a record from another table: the target heals and moves */
         st.map = (unsigned short)draw_map(st.active, -1, -1);
+    } else if (st.active >= 0 && !valid_target_map(st.active, st.map)) {
+        st.map = (unsigned short)draw_map(st.active, st.map, -1);
     }
 }
 
 void def_super_savestate(struct PortState *s) {
     PORT_STATE_VAR(s, st);
     PORT_STATE_VAR(s, run);
+    if (port_state_loading(s) && st.active >= 0 && !valid_target_map(st.active, st.map)) {
+        st.map = (unsigned short)draw_map(st.active, st.map, -1);
+        run.set = 0;
+    }
 }

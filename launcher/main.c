@@ -94,6 +94,7 @@ static float confirm_pos = 0.0f;
 static BrowseItem b_items[BROWSE_MAX];
 static int b_count, b_scroll;
 static char b_dir[1200];
+static int video_scroll;
 
 /* Smooth cursor glide + Xbox-style zoom transition state */
 static float cur_y = -1.0f;
@@ -221,9 +222,10 @@ static void foot_back(const char *lb) {
     footer(k, w, 1);
 }
 
-#define VIDEO_STEP 25 /* the PC's ten rows */
-static int video_step(void) { return is_pc ? VIDEO_STEP : 44; } /* a handheld has three */
-#define CTRL_STEP 31 /* the glyph row, eight buttons and TURBO: ten rows above the footer */
+#define VIDEO_VIS 8
+#define VIDEO_STEP 30
+static int video_step(void) { return is_pc ? VIDEO_STEP : 44; }
+#define CTRL_STEP 25 /* the glyph row, eight buttons, TURBO, WIND DASH and CANDY: twelve rows above the footer */
 /* The KEYBOARD rows: HINTS, HIDE CURSOR, the fourteen keys in two columns of seven (sel 2 + KB_*), RESET KEYS. */
 #define KB_ROWS (2 + KB_COUNT + 1)
 #define KB_RESET_ROW (KB_ROWS - 1)
@@ -242,7 +244,7 @@ static int row_target_y(int s, int idx) {
     switch (s) {
     case S_HOME: return 92 + idx * home_step() - 4;
     case S_GAME: return 90 + idx * game_step() - 4;
-    case S_VIDEO: return 90 + idx * video_step() - 4;
+    case S_VIDEO: return 90 + (idx - video_scroll) * video_step() - 4;
     case S_DEBUG: return 92 + idx * 48 - 4;
     case S_COMMUNITY: return 112 + idx * 54 - 4;
     case S_SAVES: return 86 + idx * 46 - 4;
@@ -427,15 +429,27 @@ static void draw_home(void) {
     footer(k, w, 3);
 }
 
-/* The VIDEO rows, in the order of the PC's screen; the last one is the handheld's. A handheld shows three of them. */
-enum { V_WIDE, V_FULL, V_SCALING, V_WSCALE, V_HZ, V_REND, V_FILTER, V_RES, V_VERT, V_FMV, V_PATH, VIDEO_N };
+/* The VIDEO rows, in the order of the PC's screen; the last one is the handheld's. */
+enum {
+    V_WIDE, V_FULL, V_SCALING, V_WSCALE, V_HZ, V_REND, V_FILTER, V_RES, V_VERT,
+    V_DEPTH, V_SHADOWS, V_SMOOTH3D, V_SHARPEN, V_BRIGHT, V_GAMMA, V_SAT, V_LIMITER,
+    V_FMV, V_PATH, VIDEO_N
+};
 static int video_rows(int *out) {
-    static const int pc[] = {V_WIDE, V_FULL, V_SCALING, V_WSCALE, V_HZ, V_REND, V_FILTER, V_RES, V_VERT, V_FMV};
-    static const int hh[] = {V_HZ, V_REND, V_PATH};
+    static const int pc[] = {
+        V_WIDE, V_FULL, V_SCALING, V_WSCALE, V_HZ, V_REND, V_FILTER, V_RES, V_VERT,
+        V_DEPTH, V_SHADOWS, V_SMOOTH3D, V_SHARPEN, V_BRIGHT, V_GAMMA, V_SAT, V_LIMITER, V_FMV
+    };
+    static const int hh[] = {V_HZ, V_REND, V_PATH, V_LIMITER};
     const int *r = is_pc ? pc : hh;
     int n = is_pc ? (int)(sizeof(pc) / sizeof(pc[0])) : (int)(sizeof(hh) / sizeof(hh[0]));
     if (out) for (int i = 0; i < n; i++) out[i] = r[i];
     return n;
+}
+
+static void fmt_signed_opt(int val, char *out, size_t n) {
+    if (val == 0) snprintf(out, n, "0");
+    else snprintf(out, n, "%+d", val);
 }
 
 static void draw_video(void) {
@@ -447,8 +461,13 @@ static void draw_video(void) {
     char sc_val[48], mon[48];
     if (c.scale == 0) snprintf(sc_val, sizeof(sc_val), "AUTO (%dx%d)", gw, gh);
     else snprintf(sc_val, sizeof(sc_val), "%dX (%dx%d)", c.scale, gw, gh);
-    char res_val[48];
+    char res_val[48], sharp_val[16], br_val[16], ga_val[16], sat_val[16];
     app_fmt_vram(&c, res_val, sizeof(res_val));
+    if (c.sharpen == 0) snprintf(sharp_val, sizeof(sharp_val), "OFF");
+    else snprintf(sharp_val, sizeof(sharp_val), "%d", c.sharpen);
+    fmt_signed_opt(c.brightness, br_val, sizeof(br_val));
+    fmt_signed_opt(c.gamma, ga_val, sizeof(ga_val));
+    fmt_signed_opt(c.saturation, sat_val, sizeof(sat_val));
     /* renderer_pc: 0 gpu (a handheld: auto), 1 software, 2 gles (handhelds only) */
     static const char *const hh_rend[] = {"AUTO", "SOFTWARE", "GLES"}, *const hh_path[] = {"AUTO", "FBDEV", "SDL2"};
     const char *v[VIDEO_N] = {
@@ -461,19 +480,47 @@ static void draw_video(void) {
         c.renderer_pc ? "-" : filt_label[c.filter],
         c.renderer_pc ? "-" : res_val,
         (c.renderer_pc || c.iscale == 1) ? "-" : vert_label[c.subpixel],
+        (c.renderer_pc || c.iscale == 1) ? "-" : (c.depth_buffer ? "ON" : "OFF"),
+        (c.renderer_pc || c.iscale == 1) ? "-" : (c.soft_shadows ? "ON" : "OFF"),
+        (c.renderer_pc || c.iscale == 1) ? "-" : (c.smooth_3d ? "ON" : "OFF"),
+        (c.renderer_pc || c.filter == 3 || c.filter == 4) ? "-" : sharp_val,
+        c.renderer_pc ? "-" : br_val,
+        c.renderer_pc ? "-" : ga_val,
+        c.renderer_pc ? "-" : sat_val,
+        c.audio_limiter ? "ON" : "OFF",
         c.fmv_autocrop ? "ON" : "OFF",
         hh_path[c.hh_video],
     };
-    const char *lab[VIDEO_N] = {"WIDESCREEN", "FULLSCREEN", "SCALING", "WINDOW SCALE", "REFRESH RATE", "RENDERER", "FILTER",
-                                "RESOLUTION", "3D VERTICES", "FMV AUTOCROP", "VIDEO PATH"};
+    const char *lab[VIDEO_N] = {
+        "WIDESCREEN", "FULLSCREEN", "SCALING", "WINDOW SCALE", "REFRESH RATE", "RENDERER", "FILTER",
+        "RESOLUTION", "3D VERTICES", "3D DEPTH BUFFER", "SOFT SHADOWS", "SMOOTH 3D",
+        "SHARPEN", "BRIGHTNESS", "GAMMA", "SATURATION", "AUDIO LIMITER", "FMV AUTOCROP", "VIDEO PATH"
+    };
     int rows[VIDEO_N], n = video_rows(rows), st = video_step();
+    int vis = is_pc && n > VIDEO_VIS ? VIDEO_VIS : n;
+    if (video_scroll > n - vis) video_scroll = n - vis;
+    if (video_scroll < 0) video_scroll = 0;
+    if (sel < video_scroll) video_scroll = sel;
+    if (sel >= video_scroll + vis) video_scroll = sel - vis + 1;
     int gy = (int)(cur_y >= 0 && cur_screen == S_VIDEO ? cur_y : row_target_y(S_VIDEO, sel));
-    draw_focus(40, gy, W - 80, st < 30 ? st + 1 : 34, 8, 0);
-    for (int k = 0; k < n; k++) {
+    draw_focus(40, gy, W - 80, st < 30 ? st + 1 : 32, 8, 0);
+    for (int k = video_scroll; k < video_scroll + vis && k < n; k++) {
         int i = rows[k];
         /* Green means "changed from the PS1's picture": 1X and the PS1 vertices are the console's own. */
-        int on = i == V_HZ ? c.hz == 60 : i == V_RES ? c.iscale > 1 : i == V_VERT ? c.subpixel > 0 : (strcmp(v[i], "OFF") && strcmp(v[i], "-"));
-        row(90 + k * st, lab[i], v[i], k == sel, 0, on && strcmp(v[i], "-"), 0);
+        int on = i == V_HZ ? c.hz == 60
+                 : i == V_RES ? c.iscale > 1
+                 : i == V_VERT ? c.subpixel > 0
+                 : (i == V_BRIGHT || i == V_GAMMA || i == V_SAT) ? (strcmp(v[i], "0") != 0)
+                 : (strcmp(v[i], "OFF") && strcmp(v[i], "-"));
+        row(90 + (k - video_scroll) * st, lab[i], v[i], k == sel, 0, on && strcmp(v[i], "-"), 0);
+    }
+    if (n > vis) {
+        int tr_y = 90, tr_h = vis * st - 6;
+        int th_h = (tr_h * vis) / n;
+        if (th_h < 18) th_h = 18;
+        int th_y = tr_y + ((tr_h - th_h) * video_scroll) / (n - vis);
+        rrect(W - 28, tr_y, 6, tr_h, 3, C_EDGE, 180);
+        rrect(W - 28, th_y, 6, th_h, 3, C_CYAN, 240);
     }
     static const char *desc[VIDEO_N] = {
         "Battles and field follow the screen's shape, up to 16:9 (auto-selects GPU). Menus stay 4:3.",
@@ -485,6 +532,14 @@ static void draw_video(void) {
         "GPU screen filter (SHARP keeps crisp pixels).",
         "Scales full PS1 VRAM (1024x512, 1536x512 in 16:9), not just 320x240.",
         "Above 1X: PS1 wobbles; SMOOTH steadies 3D; + TEXTURES fixes warping.",
+        "Z-buffer for 3D battle models above 1X (fixes overlapping polygons).",
+        "Smooth elliptical character shadows on the field instead of a grey disc.",
+        "Bilinear filtering on 3D model textures only (keeps 2D sprites and text sharp).",
+        "Contrast-adaptive sharpening (CAS) for NONE, SHARP or SCANLINES (0 = off).",
+        "Adjust GPU output brightness (-10 to +10).",
+        "Adjust GPU output gamma (-10 to +10).",
+        "Adjust GPU output colour saturation (-10 to +10).",
+        "Soft lookahead limiter to stop audio crackling in loud battle moments.",
         "Trims the black bars off videos while they play (off by default).",
         "How the game reaches the screen. AUTO follows the system. The menu keeps its own path.",
     };
@@ -540,6 +595,8 @@ static void draw_game(void) {
     foot_std("CHANGE");
 }
 
+static int hud_lock_flash; /* frames left of the "locked" reminder after a try on the Blast row or on R2 */
+
 static void dup_note(int bad) {
     if (bad) {
         rrect(40, H - 80, W - 80, 26, 8, RGB(70, 22, 28), 256);
@@ -580,6 +637,7 @@ static void draw_hud(void) {
         if (i < H_COUNT) {
             glyph(c.hud[i], g);
             if (capture && i == sel) snprintf(v, sizeof(v), "PRESS A BUTTON...");
+            else if (i == H_BLAST) snprintf(v, sizeof(v), "LOCKED  %s  [%s]", place_display(c.hud[i]), g);
             else snprintf(v, sizeof(v), "%s  [%s]", place_display(c.hud[i]), g);
         }
         else if (i == H_COUNT) snprintf(v, sizeof(v), "%s", c.bmem ? "ON" : "OFF");
@@ -590,6 +648,12 @@ static void draw_hud(void) {
         text_r(W - 64, y, v, 17, bd ? C_RED : i == sel ? C_GOLD : C_NOTE);
     }
     dup_note(bad);
+    if (!bad && (c.lock_notice || hud_lock_flash > 0)) {
+        rrect(40, H - 80, W - 80, 26, 8, RGB(60, 48, 14), 256);
+        text(56, H - 76, c.lock_notice ? "BLAST WAS MOVED BACK TO R2: IT IS THE CHOSEN BUTTON AND STAYS THERE"
+                                       : "LOCKED: THE BLAST / CHOSEN BUTTON STAYS ON R2", 16, C_GOLD);
+        if (hud_lock_flash > 0) hud_lock_flash--;
+    }
     char gst[16], gsel[16], gb[16];
     glyph(btn_start(), gst); glyph(btn_select(), gsel); glyph(btn_back(), gb);
     const char *k[] = {gst, "<>", gsel, gb}, *w[] = {"REBIND", "CYCLE", "RESET", "SAVE"};
@@ -622,6 +686,15 @@ static void draw_controls(void) {
         if (capture && tsel) snprintf(tb, sizeof(tb), "%s", cap_n ? "PRESS A 2ND OR LET GO" : "PRESS 1 OR 2 BUTTONS...");
         else cfg_fmt_ff(&c, tb, sizeof(tb));
         row(128 + A_COUNT * CTRL_STEP, "TURBO", tb, tsel, 0, on && !(capture && tsel), 0);
+    }
+    {
+        /* The field's buttons (settings.json's field_controls): cycled, no capture. A place that is also an action's
+         * button does both, as the dash always did on CONFIRM. */
+        char fb[48];
+        int on = cfg_fmt_fb(&c, c.dash, fb, sizeof(fb));
+        row(128 + (A_COUNT + 1) * CTRL_STEP, "WIND DASH", fb, sel == A_COUNT + 2, 0, on, 0);
+        on = cfg_fmt_fb(&c, c.candy, fb, sizeof(fb));
+        row(128 + (A_COUNT + 2) * CTRL_STEP, "CANDY", fb, sel == A_COUNT + 3, 0, on, 0);
     }
     dup_note(bad);
     char gst[16], gsel[16], gb[16];
@@ -2034,6 +2107,7 @@ static void leave_edit(int home_id) {
     if (screen == S_HUD && dup_hud(&c, NULL)) return;
     if (screen == S_CONTROLS && dup_actions(&c, NULL)) return;
     if (screen == S_KEYBOARD && dup_keys(&c, NULL)) return;
+    if (screen == S_HUD) c.lock_notice = 0; /* seen */
     cfg_save(&c);
     go(S_HOME, back_sel, -1, 92 + back_sel * home_step() + 14);
 }
@@ -2043,7 +2117,7 @@ static void home_enter(void) {
     switch (home_items[sel]) {
     case HI_PLAY: start_game(); return;
     case HI_GAME: go(S_GAME, 0, 1, fy); return;
-    case HI_VIDEO: go(S_VIDEO, 0, 1, fy); return;
+    case HI_VIDEO: video_scroll = 0; go(S_VIDEO, 0, 1, fy); return;
     case HI_HUD: go(S_HUD, 0, 1, fy); return;
     case HI_CONTROLS: go(S_CONTROLS, 0, 1, fy); return;
     case HI_KEYBOARD: kb_note[0] = 0; kb_col = 0; go(S_KEYBOARD, 0, 1, fy); return;
@@ -2093,7 +2167,8 @@ static void on_press(int code) {
         if (is_start || is_select) { capture = 0; return; }
         for (unsigned i = 0; i < sizeof(hud_valid) / sizeof(hud_valid[0]); i++) {
             if (hud_valid[i] == code) {
-                c.hud[sel] = code;
+                if (code == K_R2) hud_lock_flash = 240; /* R2 is the Blast's: not given to another action */
+                else c.hud[sel] = code;
                 capture = 0;
                 return;
             }
@@ -2156,7 +2231,7 @@ static void on_press(int code) {
     case S_GAME: n = game_n(); break;
     case S_VIDEO: n = video_rows(NULL); break;
     case S_HUD: n = HUD_ROWS; break;
-    case S_CONTROLS: n = 1 + A_COUNT + 1; break;
+    case S_CONTROLS: n = 1 + A_COUNT + 3; break;
     case S_SAVES: n = 6; break;
     case S_BACKUPS: n = bk_count; break;
     case S_CLOUD: n = cloud_n(); break;
@@ -2169,6 +2244,10 @@ static void on_press(int code) {
     }
     if (n && code == K_UP) sel = (sel + n - 1) % n;
     if (n && code == K_DOWN) sel = (sel + 1) % n;
+    if (screen == S_VIDEO && is_pc && n > VIDEO_VIS) {
+        if (sel < video_scroll) video_scroll = sel;
+        if (sel >= video_scroll + VIDEO_VIS) video_scroll = sel - VIDEO_VIS + 1;
+    }
     if (screen == S_BROWSE && b_count > 0) {
         if (sel < b_scroll) b_scroll = sel;
         if (sel >= b_scroll + BROWSE_VIS) b_scroll = sel - BROWSE_VIS + 1;
@@ -2235,6 +2314,14 @@ static void on_press(int code) {
             case V_FILTER: if (!c.renderer_pc) c.filter = (c.filter + s + 5) % 5; break;
             case V_RES: if (!c.renderer_pc) c.iscale = (c.iscale - 1 + s + 8) % 8 + 1; break;
             case V_VERT: if (!c.renderer_pc && c.iscale > 1) c.subpixel = (c.subpixel + s + 3) % 3; break;
+            case V_DEPTH: if (!c.renderer_pc && c.iscale > 1) c.depth_buffer = !c.depth_buffer; break;
+            case V_SHADOWS: if (!c.renderer_pc && c.iscale > 1) c.soft_shadows = !c.soft_shadows; break;
+            case V_SMOOTH3D: if (!c.renderer_pc && c.iscale > 1) c.smooth_3d = !c.smooth_3d; break;
+            case V_SHARPEN: if (!c.renderer_pc && c.filter != 3 && c.filter != 4) c.sharpen = (c.sharpen + s + 11) % 11; break;
+            case V_BRIGHT: if (!c.renderer_pc) c.brightness = ((c.brightness + 10 + s + 21) % 21) - 10; break;
+            case V_GAMMA: if (!c.renderer_pc) c.gamma = ((c.gamma + 10 + s + 21) % 21) - 10; break;
+            case V_SAT: if (!c.renderer_pc) c.saturation = ((c.saturation + 10 + s + 21) % 21) - 10; break;
+            case V_LIMITER: c.audio_limiter = !c.audio_limiter; break;
             case V_FMV: c.fmv_autocrop = !c.fmv_autocrop; break;
             case V_PATH: c.hh_video = (c.hh_video + s + 3) % 3; break;
             }
@@ -2250,8 +2337,9 @@ static void on_press(int code) {
             c.bbuf = def.bbuf;
             return;
         }
+        if ((is_start || d) && sel == H_BLAST) { hud_lock_flash = 240; break; }
         if (is_start && sel < H_COUNT) { capture = 1; break; }
-        if (d && sel < H_COUNT) c.hud[sel] = hud_cycle(c.hud[sel], d);
+        if (d && sel < H_COUNT) c.hud[sel] = hud_cycle_free(&c, sel, d);
         else if (sel == H_COUNT && (ok || d)) c.bmem = !c.bmem;
         else if (sel == H_COUNT + 1 && (ok || d)) c.bbuf = (c.bbuf + s + 3) % 3;
         else if (sel == HUD_FIGHT_ROW && (ok || d)) cfg_set_fight_place(&c, cfg_fight_place(&c) != 1);
@@ -2264,9 +2352,13 @@ static void on_press(int code) {
             memcpy(c.pad, def.pad, sizeof(c.pad));
             c.ff_n = def.ff_n;
             memcpy(c.ff_btns, def.ff_btns, sizeof(c.ff_btns));
+            c.dash = def.dash;
+            c.candy = def.candy;
             return;
         }
-        if (sel == A_COUNT + 1) {
+        if (sel == A_COUNT + 2 && (ok || d)) c.dash = cfg_fb_cycle(c.dash, d ? s : 1);
+        else if (sel == A_COUNT + 3 && (ok || d)) c.candy = cfg_fb_cycle(c.candy, d ? s : 1);
+        else if (sel == A_COUNT + 1) {
             if (is_start) { capture = 1; cap_n = 0; }
             else if (ok || d) cfg_ff_cycle(&c, d ? s : 1);
         } else if (sel == 0 && (ok || d)) {
@@ -2274,7 +2366,7 @@ static void on_press(int code) {
             int cur = cfg_layout(&c), i = 0;
             for (; i < 3; i++) if (cyc[i] == cur) break;
             cfg_set_layout(&c, cyc[(i + s + 3) % 3]);
-        } else if (sel > 0 && is_start) capture = 1;
+        } else if (sel > 0 && sel <= A_COUNT && is_start) capture = 1;
         break;
     case S_KEYBOARD:
         if (ok || d || back || code == K_UP || code == K_DOWN) kb_note[0] = 0;
@@ -2824,13 +2916,35 @@ static int self_test(const char *root) {
     cfg_defaults(&a);
     a.lang = 1; a.ff = 2; a.load = 4; a.skip = 1; a.battles = 1; a.hit = 1; a.bmem = 0; a.bbuf = 2;
     a.logs = 1; a.fullscreen = !a.fullscreen; a.fill = !a.fill; a.scale = 4; a.filter = 3; a.backup_max = 42;
-    a.sync_enabled = 0; a.sync_interval_min = 30; a.hud[H_FIGHT] = K_R2; a.hud[H_RUN] = K_L1;
+    a.sync_enabled = 0; a.sync_interval_min = 30; a.hud[H_FIGHT] = K_L2; a.hud[H_RUN] = K_L1; /* not R2: that is the Blast's */
     a.pad[A_START].code = K_SELECT; a.pad[A_SELECT].code = K_START;
     check(cfg_save(&a) == 0, "settings: tui.state, pad.map and settings.json written");
     disc_path[0] = 0;
     cfg_load(&b);
     check(!memcmp(&a, &b, sizeof(a)), "settings: read back as written");
     check(!strcmp(disc_path, p), "settings: the disc read back");
+    {
+        /* The Blast / Chosen button is fixed on R2: an old or hand-edited file that moved it comes back, whatever sat on
+         * R2 moves to a free place, and the BATTLE HUD screen is told once (lock_notice). */
+        Cfg m, r;
+        int cycled_r2 = 0;
+        cfg_defaults(&m);
+        check(!cfg_lock_blast(&m) && m.hud[H_BLAST] == K_R2, "battle hud: the defaults already have the Blast on R2");
+        m.hud[H_BLAST] = K_L2;
+        m.hud[H_INSPECT] = K_R2;
+        cfg_save(&m);
+        cfg_load(&r);
+        check(r.hud[H_BLAST] == K_R2 && r.hud[H_INSPECT] == K_L2 && !dup_hud(&r, NULL) && r.lock_notice,
+              "battle hud: a Blast moved off R2 is put back on load, what sat on R2 moves, the player is told");
+        for (int a = 0; a < H_BLAST; a++) {
+            Cfg w = r; /* walk the action's whole cycle: each step is taken, so each place is the one tested */
+            for (int n = 0; n < 20; n++) {
+                w.hud[a] = hud_cycle_free(&w, a, 1);
+                if (w.hud[a] == K_R2) cycled_r2 = 1;
+            }
+        }
+        check(!cycled_r2, "battle hud: no other action's cycle lands on R2");
+    }
     {
         /* The KEYBOARD screen's files: keys.map, settings.json's input.keyboard and video.hide_cursor, tui.state. */
         char kp[1400], sp[1400], tp[1400];

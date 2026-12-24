@@ -1380,13 +1380,22 @@ void fightstg_sprite_anim_draw(void *data, GfxLayer *layer, s32 arg) {
     sprite.set_vram_pos(obj->vram.x, obj->vram.y);
 #ifdef PC_PORT
     bank = cdload_module.get_subfile_by_id(obj->file);
-    pad = obj->pos.vz == -1 ? port_video_widescreen_pad() : 0;
+    /* Screen-space effects (vz -1 or 0x7FFF): one at least a 4:3 screen wide, from its left edge, is stretched across the
+     * widescreen. The digivolve scene's (fightstg_digivolve_update) are both kinds: the closing flash at pos_corner
+     * (-1), and the energy and the Blast's fire at pos_origin (0x7FFF), which were left 4:3 (issue #48). */
+    pad = obj->pos.vz == -1 || obj->pos.vz == 0x7FFF ? port_video_widescreen_pad() : 0;
     sx = obj->values[4];
     sy = obj->values[5];
     if (pad > 0) {
         sprite_frame_bounds_x(bank, obj->values[0], &min_x, &max_x);
-        if (max_x - min_x >= 320 && pos.vx + min_x <= -160) {
+        if (obj->pos.vz == -1 && max_x - min_x >= 320 && pos.vx + min_x <= -160) {
             pos.vx = (pos.vx * (320 + 2 * pad)) / 320;
+            sx = (sx * (320 + 2 * pad) + 160) / 320;
+        } else if (obj->pos.vz == 0x7FFF && max_x - min_x >= 320 && pos.vx + min_x <= 0) {
+            /* its own middle stays put: the layer's origin is not known here, the sprite's span is */
+            s32 mid = pos.vx + (min_x + max_x) / 2;
+
+            pos.vx = mid + ((pos.vx - mid) * (320 + 2 * pad)) / 320;
             sx = (sx * (320 + 2 * pad) + 160) / 320;
         }
     }

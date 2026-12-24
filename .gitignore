@@ -111,7 +111,12 @@ android/app/.cxx/
 # wrangler (Cloudflare Pages deploys of site/)
 .wrangler/
 
-# Local working notes and agent tooling
+# Local working notes and agent tooling. The agent skill that teaches driving the game and the MCP registration are
+# public (docs/CONTRIBUTING.md "Debugging with an agent"); the rest of .agents/ (other skills, local config) is not.
 .plan/
-.agents/
-.mcp.json
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/drive-dw2003/
+.agents/skills/drive-dw2003/card2.mcd
+.agents/skills/drive-dw2003/**/__pycache__/

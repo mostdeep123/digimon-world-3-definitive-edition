@@ -52,7 +52,9 @@ def tables_ok():
                 and areas[m & 0xFF] & 0x7F == sup9[0][6] and areas[m & 0xFF] >> 7 == sup9[0][5]]
     ok_t = all((se, sv) in terr for _, _, _, _, se, sv in sup) and len(tut_maps) > 0
     ok_g = (nodes == sorted(nodes) and len(first) == len(nodes) + 1 and first[-1] == len(edges)
-            and all(0 <= e < len(nodes) for e in edges) and len(wild) == len(nodes))
+            and all(0 <= e < len(nodes) for e in edges) and len(wild) == len(nodes)
+            and not wild[nodes.index(0x243)]
+            and all(first[i + 1] > first[i] for i, w in enumerate(wild) if w))
     print(f"{'ok' if ok else 'FAIL'} the hunts: the level 3 tutorial in one area, then 12 Super Rares in their order "
           f"of level; 13 species, existing battles and slots, their species and prices; no Galacticmon")
     print(f"{'ok' if ok_t else 'FAIL'} each hunt's ground has maps with random encounters (the tutorial's: "

@@ -188,8 +188,9 @@ magic, and **Spirit** is purely your magic attack.
 
 <p align="center"><img src="docs/images/definitive/damage-scale.svg" width="800" alt="Multiplier: resisted 0.5, neutral 1.0, no element staggered 1.2, neutral staggered 1.2 to 2.0, weakness 1.5 to 2.3, weakness staggered 1.7 to 3.3. Affinity: your old elemental stats now power your attacks, up to 0.4 for Fire and Wind and 0.8 for the pairs and Dark."></p>
 
-**Buffs that make a plan.** Buffs and debuffs come in three fixed tiers and never stack, so the strongest one wins.
-Debuffs land on bosses in full: **Resist Down** and **Mega Break** can open a weakness that was not there. Four
+**Buffs that make a plan.** Buffs and debuffs come in three fixed tiers and never stack, so the strongest one wins;
+one to three arrows on the HUD show the tier. Debuffs land on bosses in full: **Resist Down** and **Mega Break** can
+open a weakness that was not there, one tier deeper with each use, up to three. Four
 techniques were remade for this (Libra, Relay, Resist Down, Mega Break), and the rookies that were starved of MP are
 not any more.
 

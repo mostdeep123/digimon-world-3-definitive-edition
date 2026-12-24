@@ -41,9 +41,14 @@
 #define DEF_RELAY_MP 50         /* MP the Relay technique (Mega Boost, remade) costs */
 #define DEF_LIBRA_MP 1000       /* MP Libra costs (owner, 2026-12-02: the strongest technique, a once-a-fight call, not
                                  * a habit; its description says the cost is high, so no one takes it for a bug) */
-#define DEF_BREAK_SLOW_DELTA 80 /* how far Slow Down (remade) lowers the enemy's resist of the user's best element */
-#define DEF_BREAK_MEGA_DELTA 100 /* how far Mega Break lowers each of the user's two best elements */
-#define DEF_BREAK_TURNS 9       /* the enemy's turns a lowered resist lasts */
+/* Resist Down is tiered like the stat buffs (owner, 2026-12-15: it stacked with no ceiling): each element has a level,
+ * 0..-3, and its own turns. Slow Down (remade) takes the user's best element one level down; Mega Break takes each of its
+ * two at least to -2, one level further when already there. The resist goes down by the level's amount (a resist never
+ * goes under 1: def_apply_resist_mod), and a new hit on an element renews that element's turns only. */
+#define DEF_BREAK_SLOW_DELTA 80  /* level -1: the resist goes down this much */
+#define DEF_BREAK_MEGA_DELTA 100 /* level -2 */
+#define DEF_BREAK_LV3_DELTA 600  /* level -3: in practice the element's resist is gone */
+#define DEF_BREAK_TURNS 9        /* the victim's turns a lowered element lasts */
 #define DEF_FINAL_HP_PCT 150 /* percent of the HP the disc gives each of Galacticmon's three phases */
 #define DEF_BOSS_DEBUFF_PCT 100 /* strength of a stat debuff in a battle whose boss the original made immune to it */
 #define DEF_BUFF_LV1_PCT 20      /* Tier +1 stat buff: +20% of base stat */
@@ -99,6 +104,8 @@
 #define DEF_REVIVE_TECH_WIS_DIV 20 /* caster Wisdom divided by this adds to the revive technique's % chance */
 #define DEF_REVIVE_TECH_MAX_CHANCE 95 /* percent ceiling for revive techniques */
 #define DEF_REVIVE_TECH_HP_PCT 100 /* percent of max HP restored by a revive technique on success */
+#define DEF_LIFE_PLUG_ITEM 71     /* Life Plug (0x47): in battle restores MP only (the disc item healed half HP too) */
+#define DEF_LIFE_PLUG_MP_PCT 50   /* percent of the target's max MP it restores */
 #define DEF_MOD_TURNS_SHORT 6    /* Duration (turns) of secondary-effect stat debuffs on attacks */
 #define DEF_MOD_TURNS_BASE 9     /* Standard duration (turns) of dedicated stat buff/debuff skills & items */
 #define DEF_MOD_TURNS_LONG 12    /* Extended duration (turns) for single-target specialist buff/debuff skills */
@@ -131,12 +138,19 @@ int def_poison_cap(int amount, int max_hp);
 int def_revive_tier(int item, int *chance, int *hp_pct, int *rated);
 int def_revive_chance(int chance, int rated, int max_hp);
 int def_revive_tech_chance(int mp_cost, int wisdom);
+int def_life_plug_mp(int max_mp);
 int def_multiplier(int weak, int open, int resisted, int affinity);
 int def_enemy_elem_mult(int enemy_lv, int player_stat_sum, int player_fire, int mp_cost, int power);
 int def_enemy_elem_resist(int mult);
 int def_mod_pct(int level);
 void def_mod_tech_spec(int tech, int kind, int amount, int *out_level, int *out_turns);
 int def_mod_level(int side, int slot, int kind);
+/* The UI's reading of the tiers (the battle HUD's arrows): a stat's buff/debuff level, -3..+3 (side 0 the party, 1 the
+ * enemy; kind 0 Attack, 1 Defense, 2 Speed), and a Resist Down's on an element (0..-3) or on a family (DEF_FAMILIES: the
+ * deeper of its elements). */
+int def_mod_tier(int side, int slot, int kind);
+int def_resist_down_tier(int side, int slot, int element);
+int def_resist_down_family_tier(int side, int slot, int family);
 int def_mod_turns_left(int side, int slot, int kind);
 
 /* Turns (definitive_mask.c, pure): stagger, the chain of extra actions and the free swap. Fed by definitive.c with the
@@ -308,6 +322,10 @@ void def_gauges_decode(const unsigned char in[DEF_GAUGE_SLOTS * 2], short out[DE
  * (definitive_recolor.c's DEF_RECOLOR_DARK). */
 #define DEF_BLAST_STEPS 5
 #define DEF_BLAST_STEP_LEVELS { 1, 10, 25, 35, 40 }
+/* From this level (the fifth form's) a Blast no longer repeats: it takes a dark form whose species the quest's record
+ * does not hold yet, any partner's, so one Digimon can bring all DEF_BLAST_QUEST_FORMS; with the record full (or every
+ * species there) any form but the last Blast's. Owner, 2026-12-15: a repeat cost DEF_BLAST_PLUG_TP for nothing. */
+#define DEF_BLAST_FREE_LEVEL 40
 /* The DV Plug (item 76), the cursed catalyst: one use fills the acting Digimon's gauge and sets the Blast off at once
  * (the game's gauge-full event). The Plug itself costs no TP: the Blast does. Every non-blessed Blast activation takes
  * this many TP (GamestateStats.values[1]; all it has when it has fewer), and R2 needs that much unless it is blessed. */
@@ -477,7 +495,7 @@ void def_hunt_savestate(struct PortState *s);
 #define DEF_SUPER_RARE_CHAIN_SURE 6  /* ...20% more each win, certain at 6 */
 #define DEF_SUPER_RARE_FLEE_PCT 40   /* and the party's escape from it succeeds this often (6 in 10 fail) */
 #define DEF_SUPER_POINT_RADIUS 24    /* pixels: this close to the point, the battle starts */
-#define DEF_SUPER_COMPASS_REACH 3    /* exits out of the territory the compass still shows */
+#define DEF_SUPER_COMPASS_REACH 3    /* exits inside the hunt's sector (from its territory) the compass still shows */
 #define DEF_SUPER_POINTS_MAX 256     /* candidate points the field gives for a map (encounter tiles on a grid) */
 typedef struct DefSuperRare {
     short battle;          /* an existing battle (fieldstg_battles) */
@@ -523,7 +541,8 @@ void def_super_ai(int species, unsigned char *rules); /* rules: the record's 16 
 extern const signed char def_hunt_sector_of[DEF_HUNT_AREAS];
 /* The map graph (definitive_map_graph.c, generated by tools/gen_map_graph.py from the stages' exits): node i is map
  * def_map_nodes[i]; its neighbours are def_map_edges[def_map_first[i] .. def_map_first[i + 1] - 1] (node indices);
- * def_map_wild[i]: the map has random encounters (a Super Rare can sit there). */
+ * def_map_wild[i]: the map has random encounters (a Super Rare can sit there unless the compass cannot reach it inside
+ * its sector: see target_map_node in definitive_superhunt.c). */
 extern const unsigned short def_map_nodes[];
 extern const unsigned short def_map_first[];
 extern const unsigned short def_map_edges[];
@@ -531,7 +550,8 @@ extern const unsigned char def_map_wild[];
 extern const int def_map_node_count;
 int def_map_node(int map);                  /* the node of a map, -1: not in the graph */
 int def_map_distance(int from, int to);     /* maps apart (exits walked), -1: no path */
-/* The compass's reading (DEF_TEMP_*): none outside the hunt's territory or with no hunt. */
+/* The compass's reading (DEF_TEMP_*): none outside the hunt's sector/server (other sectors, the Digi-Eggs' maps, maps
+ * with no territory) or with no hunt. */
 enum { DEF_TEMP_NONE, DEF_TEMP_COLD, DEF_TEMP_COOL, DEF_TEMP_WARM, DEF_TEMP_HOT, DEF_TEMP_BURNING, DEF_TEMP_COUNT };
 /* The hunts' state: the active one (-1: none), how many were finished in order (the next one to unlock), a hunt's state
  * for the Sepikmon's list (DEF_SUPER_LOCKED, _OPEN: the next, _DONE: finished, can be repeated, _ACTIVE). */
@@ -557,8 +577,8 @@ int def_super_flags(void);
 void def_super_flag_set(int flag);
 /* Whether map `map`, or region `region` (ststatus_map_areas's byte), is in the active hunt's territory. */
 int def_super_in_territory(int map);
-int def_super_territory_distance(int hunt, int map); /* exits to the hunt's territory, -1: none */
-int def_super_in_compass_zone(int map);              /* the territory and DEF_SUPER_COMPASS_REACH maps round it */
+int def_super_territory_distance(int hunt, int map); /* exits inside its sector to its territory, -1: none */
+int def_super_in_compass_zone(int map);              /* its sector/server only: the territory and up to the reach round it */
 int def_super_in_region(int region);
 /* The compass for the player on map `map` at pixel (x, y). */
 int def_super_temperature(int map, int x, int y);
@@ -582,7 +602,7 @@ void def_super_scale(void);
 /* The battle's members are set up: its HP at the start, given its full HP in the battle's units (max_hp: Super Hard's
  * raise included); the flight and the end then count in those units. */
 int def_super_hp_start(int max_hp);
-int def_super_tutorial_battle(void); /* 1 while the tutorial hunt's battle is the one being fought */
+int def_super_tutorial_battle(void); /* 1 only in the tutorial run itself, not when a finished Ogremon is repeated */
 void def_super_blast_note(void);     /* the blessed Blast was set off in a Super Rare's battle: the target stops fleeing */
 /* `hits`: the hits the action lands (the cap is shared among them); `level`: the striking partner's; `hp_now`: the target's HP. */
 int def_super_damage(int side, int damage, int hits, int level, int hp_now);
@@ -701,8 +721,34 @@ const unsigned char *def_recipe_missing_text(void);
 void def_glyph_put(unsigned char *buf, int *p, int size, const unsigned char *s);
 void def_glyph_count(unsigned char *buf, int *p, int size, int n);
 void def_glyph_roman(unsigned char *buf, int *p, int size, int n);
+/* Glyphs in a text (a main glyph is one byte, an extra one two: `01 xx`). */
+int def_glyph_chars(const unsigned char *s);
+/* The slice of `s` a place `max` glyphs wide shows at animation `tick`: all of it when it fits, else it scrolls to the end
+ * and back like an old game's long name (definitive_glyph.c). */
+void def_glyph_marquee(unsigned char *out, int size, const unsigned char *s, int max, int tick);
 /* Rare item `rare`'s Rare Target as the battle names it, "Datamon IV" (definitive_hunt.c). */
 void def_hunt_target_name(unsigned char *buf, int *p, int size, int rare);
+/* The same with the word between: "Datamon Core IV", rare item `rare`'s own name (definitive_hunt.c). */
+void def_hunt_rare_name(unsigned char *buf, int *p, int size, int rare);
+/* Where each rare item the shops and the Black Market ask for is found (definitive_itemloc.c, the Sepikmon's third page):
+ * a tab per town whose forge asks for rare items, in the order the story reaches them, then the Black Market's (the last
+ * tab). A tab lists rare items (indices of def_hunt_targets), the weakest target first, with how many one recipe asks
+ * (def_il_entry_need). def_il_places: the maps of the item's region that have random encounters, ascending, not the
+ * Magasta's or the Gunslinger's (no way back); the count is the true one, `maps` takes the first `cap`. */
+#define DEF_IL_MAX 80
+#define DEF_IL_TABS_MAX 12
+int def_il_shop_town(int shop); /* the map of a shop's town (the table the tabs are made from) */
+int def_il_tab_count(void);
+int def_il_tab_market(int tab);
+int def_il_tab_town(int tab); /* the map of the tab's town, 0 for the Black Market */
+int def_il_entry_count(int tab);
+int def_il_entry_rare(int tab, int i);
+int def_il_entry_need(int tab, int i);
+int def_il_places(int rare, unsigned short *maps, int cap);
+/* A map's title in the game's language, from the Guide's files (definitive_quest_screen.c): `sector` and `name` (glyph
+ * bytes, `size` each). 1 done, 0 while its text files load (call def_map_title_queue first), -1 a map with no title. */
+void def_map_title_queue(void);
+int def_map_title_get(int map, unsigned char *sector, unsigned char *name, int size);
 
 /* The DRI Agents' Gauntlet (definitive_dri.c the rules, definitive_dri_screen.c the screen and the
  * battle; the table is definitive_dri_table.c, hand-maintained). A challenge is one ordinary
@@ -1187,7 +1233,7 @@ void def_record_set_story(int bit);
 /* The story's answers, in the order it asks them (Igor's dreams): 0 not asked yet, else the option taken (1..). */
 #define DEF_STORY_ANSWERS 160 /* legacy memory-card slot count (0..159), mirrored with expansion save */
 #define DEF_STORY_ANSWER_BYTES (DEF_STORY_ANSWERS / 4) /* two bits an answer: what the record has room for */
-#define DEF_STORY_EXT_ANSWERS 512 /* expanded narrative save: 0..511 questions (0 = ignored/unspoken, 1..3 = choice) */
+#define DEF_STORY_EXT_ANSWERS 1024 /* expanded narrative save: 0..1023 questions (0 = ignored/unspoken, 1..3 = choice) */
 #define DEF_STORY_BONDS 5         /* 0 Teddy, 1 Ivy, 2 Lisa, 3 Keith, 4 Kurt */
 #define DEF_STORY_NPC_SLOTS 128
 enum {
@@ -1290,8 +1336,10 @@ void def_finale_savestate(struct PortState *s);
 #define DEF_RECORD3_AT 0x7E00
 #define DEF_RECORD3_VERSION 1
 typedef struct DefBlastEntry {
-    unsigned char partner; /* gamestate_data.digimon index */
+    unsigned char partner; /* the form's: gamestate_data.digimon index whose blast_forms it is */
     unsigned char step;    /* its blast_forms index */
+    unsigned char taker;   /* the partner whose Blast took it (DEF_BLAST_FREE_LEVEL: another's form); the quest's
+                            * buff goes to it */
     short stats[5];        /* the first time: FightstgStats.stats (0..999) */
     short hp;              /* and its max HP */
     unsigned char best;    /* its strongest stat (an index of stats) */
@@ -1308,6 +1356,7 @@ unsigned char *def_record3_buffer(void);
 /* The Chosen Evolution: the partner's Mega (records_digimon rows), Kumamon's Beelzemon. */
 #define DEF_CHOSEN_MEGAS { 33, 51, 34, 36, 37, 38, 39, 40 } /* GuardiAngemon, Beelzemon, Cannondramon, WarGreymon,
                                                              * Imperialdramon, Gallantmon, Sakuyamon, Seraphimon */
+#define DEF_CHOSEN_CHARGES 5 /* the Chosen Evolution's battery: Gennai or an inn's rest fills it, each Chosen takes one */
 #define DEF_CHOSEN_LEVEL 45  /* the level it takes */
 #define DEF_CHOSEN_BUFF_PCT 10 /* the quest's buff: per form purified, this share of its best stat, for good */
 /* The purification (definitive_purify.c): Gennai's quest and simulator. */
@@ -1372,3 +1421,11 @@ void dw3_velvet_reset(void);
 int def_bestiary_active(void);
 /* The record's buffer for the card transfers (a static one: the slot's 0x2700 buffer has no room). */
 unsigned char *def_bestiary_buffer(void);
+void def_postgame_reset(void);
+int def_postgame_pick_extra(int map);
+int def_postgame_extra_now(int map);
+int def_postgame_story_progress(void);
+void def_postgame_fix_music(void);
+int def_postgame_battle_lists_count(void);
+void def_postgame_savestate(struct PortState *s);
+const unsigned char *def_postgame_text(int file, int index); /* the South Badlands Guardromon's lines */

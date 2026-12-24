@@ -54,6 +54,7 @@ CONTROL = re.compile(r"<(\d+(?:,\d+)*)>")
 # `{HH}`: the extra glyph 01 HH by its code, for the pictures no character reaches (01 29, the Speed picture, whose
 # Shift-JIS twin '£' is taken by the European pound sign); the gym's guide draws the stat pictures this way.
 ICON = re.compile(r"\{([0-9A-Fa-f]{2})\}")
+BUTTON_TOKENS = {"{TAB_PREV}": bytes([1, 0xFE]), "{TAB_NEXT}": bytes([1, 0xFF])}
 
 
 def encode(text, inv, src_name=SRC.name):
@@ -70,6 +71,15 @@ def encode(text, inv, src_name=SRC.name):
                 sys.exit(f"{src_name}: control code <{m.group(1)}> must have {want - 2} argument(s): {text!r}")
             out += bytes([2] + nums)
             i = m.end()
+            continue
+        tok_hit = False
+        for tok, raw in BUTTON_TOKENS.items():
+            if text.startswith(tok, i):
+                out += raw
+                i += len(tok)
+                tok_hit = True
+                break
+        if tok_hit:
             continue
         m = ICON.match(text, i)
         if m:
@@ -448,7 +458,7 @@ def parse_choice_fx(label):
     return label, ally, bdelta, rdelta, cdelta
 
 
-MAX_QUESTIONS = 512
+MAX_QUESTIONS = 1024
 
 
 def load_choices(path):
@@ -504,7 +514,8 @@ def load_echoes(choices, path):
         if any(k > asked.get(q, 3) for k in ks):
             sys.exit(f"{path.name}:{n}: Q{q} has {asked.get(q, 3)} options")
         if (name, idx) in choices:
-            sys.exit(f"{path.name}:{n}: {name} {idx} is itself a choice")
+            if not name.startswith("TALK") or choices[(name, idx)][0] == q:
+                sys.exit(f"{path.name}:{n}: {name} {idx} is itself a choice")
         if text.startswith(">hero "):
             sys.exit(f"{path.name}:{n}: an echo keeps the entry's speaker (en_kail.txt moves a balloon to the hero)")
         out.append((name, idx, q, sum(1 << k for k in ks), bool(m[3]), text))

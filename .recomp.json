@@ -1,0 +1,31 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "project": "Digimon World 3: Definitive Edition",
+  "game": "Digimon World 3",
+  "wikidata": "Q1224677",
+  "system": "PS1",
+  "type": "port",
+  "status": "released",
+  "targets": ["Windows", "Linux", "Android"],
+  "approach": "Static recompilation of the European PS1 binary (SLES-03936) to native C on SDL3/SDL_GPU, rebuilding gameplay systems around Persona, SMT and Monster Hunter.",
+  "original": {
+    "region": "Europe",
+    "serial": "SLES-03936",
+    "sha1": "457cb233349ba841e03b33d8060f8fbcadd45cb3"
+  },
+  "launchers": [{ "path": "recomplauncher.json" }],
+  "maintainers": [
+    { "name": "al4xdev", "link": "https://github.com/al4xdev" },
+    { "name": "mostdeep123", "link": "https://github.com/mostdeep123" }
+  ],
+  "help": [
+    "French, German, Italian, and Spanish translation review",
+    "Playtesting and endgame balance feedback",
+    "Crash reports on Windows (0xC0000005)"
+  ],
+  "links": [
+    { "label": "Website", "url": "https://dw3.al4x.dev/" },
+    { "label": "Discord", "url": "https://discord.gg/6wjUsySXDn" }
+  ],
+  "notes": "Playable start to finish with Definitive Edition systems inspired by Persona, SMT and Monster Hunter (weakness/stagger combat, Velvet Room, hunts, playable Kail, 6 languages). Currently in 0.9.x hotfixes for balance, bugfixes and translation polish ahead of 1.0."
+}

@@ -2,6 +2,7 @@
  * the forge's recipes through stand-in tables, items, held materials and def_on. Prints "ok name" / "FAIL name" per
  * case; exits 1 on a failure. */
 #include <stdio.h>
+#include <string.h>
 
 #include "common.h"
 #include "records.h"
@@ -73,9 +74,37 @@ static void check(const char *name, int ok) {
     printf("%s %s\n", ok ? "ok" : "FAIL", name);
 }
 
+/* The name scroll: a text of 6 glyphs (one an extra, `01 xx`) through a 4-wide place. */
+static void marquee_checks(void) {
+    static const unsigned char name[] = { 0x0E, 0x0F, 0x01, 0x09, 0x10, 0x11, 0x12, 0 };
+    unsigned char out[32];
+    int t, ok = 1, moved = 0, last_off = -1;
+
+    check("glyph count: an extra glyph is one", def_glyph_chars(name) == 6 && def_glyph_chars((const unsigned char *)"") == 0);
+    def_glyph_marquee(out, sizeof(out), name, 8, 0);
+    check("fits: shown whole", memcmp(out, name, sizeof(name)) == 0);
+    def_glyph_marquee(out, sizeof(out), name, 4, 0);
+    check("starts at its head: 4 glyphs", out[0] == 0x0E && out[1] == 0x0F && out[2] == 0x01 && out[3] == 0x09 && out[4] == 0x10 &&
+                                              out[5] == 0);
+    for (t = 0; t < 600; t++) {
+        def_glyph_marquee(out, sizeof(out), name, 4, t);
+        ok &= def_glyph_chars(out) == 4 && out[0] != 0x09 && out[0] != 0; /* never cuts an extra glyph in two */
+        if (out[0] != last_off) {
+            moved++;
+            last_off = out[0];
+        }
+    }
+    check("every slice is 4 whole glyphs", ok);
+    check("it slides there and back", moved >= 4);
+    def_glyph_marquee(out, 3, name, 4, 0);
+    check("a small buffer: cut, 0-ended", out[2] == 0);
+}
+
 int main(void) {
     int palette = -1;
     const unsigned char *label;
+
+    marquee_checks();
 
     /* The definitive prices */
     check("an item the price table has: its new prices, past the u16", def_item_buy(2) == 90000 && def_item_sell(2) == 9000);

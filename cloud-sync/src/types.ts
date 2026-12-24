@@ -1,5 +1,7 @@
 export interface Env {
   DB: D1Database;
+  EDGE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  EDGE_LIMITER_POLL?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   RETENTION_DAYS: string;
   PAIRING_TTL_SEC: string;
   MAX_DEVICES_PER_ACCOUNT: string;

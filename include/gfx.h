@@ -212,6 +212,7 @@ typedef struct CardPicture {
 void sprite_init(Sprite *obj);
 #ifdef PC_PORT
 void sprite_frame_bounds_x(s32 *bank, s32 id, s32 *min_x, s32 *max_x);
+s32 sprite_frame_bounds(s32 *bank, s32 id, s32 *min_x, s32 *max_x, s32 *min_y, s32 *max_y);
 #endif
 void font_init(Font *obj);
 void tim_init(Tim *obj);
