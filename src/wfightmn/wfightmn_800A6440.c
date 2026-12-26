@@ -209,9 +209,15 @@ void wfightmn_init_members(s32 leader) {
 #endif
             members[i].mp = members[i].max_mp = records_state.enemies[i].mp;
             digimon = fightstg_enemy_records.get(members[i].digimon);
+#ifdef PC_PORT
             if (digimon != NULL && digimon->item != 0) {
                 members[i].item = digimon->item;
             }
+#else
+            if (digimon->item != 0) {
+                members[i].item = digimon->item;
+            }
+#endif
         }
     }
 }
