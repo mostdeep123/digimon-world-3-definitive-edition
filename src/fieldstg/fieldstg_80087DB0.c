@@ -3860,6 +3860,12 @@ FieldstgActor *fieldstg_actor_find_at(FieldstgPos *pos) {
     s32 w;
 
     for (obj = (FieldstgActor *)list->find(5, -1, 1); obj != NULL; obj = (FieldstgActor *)list->find_next()) {
+#ifdef PC_PORT
+        /* The AI Raider is a custom pursuit actor, not a talkable field NPC. It shares the
+         * placed-actor key2 value so it participates in collision; never route A/Space into
+         * the stock NPC dialogue state machine when it appears beside the player. */
+        if (def_raider_is_actor(obj)) continue;
+#endif
         w = obj->width;
         if (pos->x >= obj->pixel_pos.x - w && obj->pixel_pos.x + w >= pos->x) {
             w >>= 1;

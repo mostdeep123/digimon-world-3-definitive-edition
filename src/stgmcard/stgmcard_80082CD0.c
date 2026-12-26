@@ -15,8 +15,6 @@
 #include "psyq/libmcrd.h"
 #ifdef PC_PORT
 #include "port/game/definitive.h"
-extern void def_raider_reset(void);
-extern void def_fieldstg_ghost_reset(void);
 #endif
 #include "stgmcard.h"
 
