@@ -73,7 +73,9 @@ static uint32_t multiplayer_last_remote_frame;
 static int multiplayer_have_remote_frame;
 static Dw3MpRaidPhase multiplayer_remote_phase = DW3_MP_PHASE_FIELD;
 static Dw3MpPose multiplayer_remote_pose;
+static Dw3MpPose multiplayer_remote_previous_pose;
 static int multiplayer_remote_pose_valid;
+static int multiplayer_remote_previous_pose_valid;
 static s32 multiplayer_local_input_idle_ticks;
 static Dw3MpPose multiplayer_remote_target_pose;
 static Dw3MpPose multiplayer_remote_target_previous_pose;
@@ -587,6 +589,7 @@ static void multiplayer_poll(void) {
             multiplayer_have_remote_frame = 0;
             multiplayer_remote_phase = DW3_MP_PHASE_FIELD;
             multiplayer_remote_pose_valid = 0;
+            multiplayer_remote_previous_pose_valid = 0;
             multiplayer_local_input_idle_ticks = 0;
             multiplayer_remote_target_pose_valid = 0;
             multiplayer_remote_target_previous_valid = 0;
@@ -620,6 +623,7 @@ static void multiplayer_poll(void) {
             player_raider_pad_dir = 0;
             player_raider_input_ticks = 0;
             multiplayer_remote_pose_valid = 0;
+            multiplayer_remote_previous_pose_valid = 0;
             multiplayer_local_input_idle_ticks = 0;
             multiplayer_remote_target_pose_valid = 0;
             multiplayer_remote_target_previous_valid = 0;
@@ -661,6 +665,12 @@ static void multiplayer_poll(void) {
                     player_raider.battle_paused = 0;
                 }
             } else if (!multiplayer_role_defender && strcmp(control.raid_type, "raid.pose") == 0) {
+                if (multiplayer_remote_pose_valid && multiplayer_remote_pose.map == control.map) {
+                    multiplayer_remote_previous_pose = multiplayer_remote_pose;
+                    multiplayer_remote_previous_pose_valid = 1;
+                } else {
+                    multiplayer_remote_previous_pose_valid = 0;
+                }
                 multiplayer_remote_pose.frame = control.frame;
                 multiplayer_remote_pose.map = control.map;
                 multiplayer_remote_pose.x = control.x;
@@ -2302,10 +2312,6 @@ void def_player_raider_frame(void) {
         player_raider.map_rejoin_pending = 0;
     }
     player_raider.target = player;
-    if (player_raider_input_ticks > 0 && frame_ticks > 0) {
-        player_raider_input_ticks -= frame_ticks;
-        if (player_raider_input_ticks < 0) player_raider_input_ticks = 0;
-    }
     if (multiplayer_role_defender) {
         player_raider.actor = (FieldstgActor *)heap_objects.try_run((Object *)player_raider.actor);
         if (player_raider.actor == NULL) {
@@ -2315,13 +2321,54 @@ void def_player_raider_frame(void) {
         multiplayer_send_pose(player_raider.actor, map);
     } else if (multiplayer_remote_pose_valid && multiplayer_remote_pose.map == map &&
                multiplayer_local_input_idle_ticks >= (records_60hz ? 8 : 7)) {
-        /* Predict the local ghost while input is active. Reconcile only after it has been idle long enough
-         * for Defender authority to catch up, which avoids repeatedly pulling the Raider back over the network. */
-        player->pos.x = multiplayer_remote_pose.x << 8;
-        player->pos.y = multiplayer_remote_pose.y << 8;
-        player->pixel_pos.x = multiplayer_remote_pose.x;
-        player->pixel_pos.y = multiplayer_remote_pose.y;
+        s32 target_x = multiplayer_remote_pose.x;
+        s32 target_y = multiplayer_remote_pose.y;
+        s32 correction_step = frame_ticks > 0 ? frame_ticks * 2 : 1;
+        /* The authority pose arrives after the input packet. Project its last measured velocity
+         * across two field ticks so idle reconciliation does not pull the Raider back to an old sample. */
+        if (multiplayer_remote_previous_pose_valid && multiplayer_remote_previous_pose.map == map) {
+            u32 frame_span = multiplayer_remote_pose.frame - multiplayer_remote_previous_pose.frame;
+            s32 source_ticks = (s32)(frame_span / 2);
+            s32 vx, vy;
+            if (source_ticks < 1) source_ticks = 1;
+            vx = (multiplayer_remote_pose.x - multiplayer_remote_previous_pose.x) / source_ticks;
+            vy = (multiplayer_remote_pose.y - multiplayer_remote_previous_pose.y) / source_ticks;
+            if (vx > 6) vx = 6;
+            if (vx < -6) vx = -6;
+            if (vy > 6) vy = 6;
+            if (vy < -6) vy = -6;
+            target_x += vx * 2;
+            target_y += vy * 2;
+        }
+        if (target_x < 0) target_x = 0;
+        if (target_x > 32767) target_x = 32767;
+        if (target_y < 0) target_y = 0;
+        if (target_y > 32767) target_y = 32767;
+        /* Ease small network corrections over a few frames; keep large recovery corrections immediate. */
+        if (abs(target_x - player->pixel_pos.x) <= 48) {
+            s32 delta = target_x - player->pixel_pos.x;
+            if (delta > correction_step) delta = correction_step;
+            if (delta < -correction_step) delta = -correction_step;
+            target_x = player->pixel_pos.x + delta;
+        }
+        if (abs(target_y - player->pixel_pos.y) <= 48) {
+            s32 delta = target_y - player->pixel_pos.y;
+            if (delta > correction_step) delta = correction_step;
+            if (delta < -correction_step) delta = -correction_step;
+            target_y = player->pixel_pos.y + delta;
+        }
+        player->pos.x = target_x << 8;
+        player->pos.y = target_y << 8;
+        player->pixel_pos.x = target_x;
+        player->pixel_pos.y = target_y;
         player->dir = multiplayer_remote_pose.direction;
+    }
+    /* Consume the received direction after FIELDSTG has run the actor. At fast-forward rates,
+     * frame_ticks can equal or exceed the short input lease (for example 8 ticks at 8x); consuming
+     * it before try_run would clear the direction before the actor gets a movement update. */
+    if (player_raider_input_ticks > 0 && frame_ticks > 0) {
+        player_raider_input_ticks -= frame_ticks;
+        if (player_raider_input_ticks < 0) player_raider_input_ticks = 0;
     }
     if (player_raider.chase_delay_ticks > 0) {
         player_raider.chase_delay_ticks -= frame_ticks;

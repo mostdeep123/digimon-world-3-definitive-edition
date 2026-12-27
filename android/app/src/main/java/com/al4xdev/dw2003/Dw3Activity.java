@@ -64,6 +64,7 @@ public class Dw3Activity extends SDLActivity {
     /* A small WebSocket bridge does all socket work off the SDL/game thread. WSS uses Android's system CA store;
      * plain WS is available for trusted prototype networks. Frames are bounded to the relay's 8 KiB limit. */
     private static final class MultiplayerSocket {
+        private static final SecureRandom websocketMaskRandom = new SecureRandom();
         private final ArrayBlockingQueue<String> outgoing = new ArrayBlockingQueue<>(32);
         private final ArrayBlockingQueue<String> incoming = new ArrayBlockingQueue<>(32);
         private final AtomicBoolean running = new AtomicBoolean(false);
@@ -112,6 +113,9 @@ public class Dw3Activity extends SDLActivity {
                     current = new Socket();
                     current.connect(new InetSocketAddress(uri.getHost(), port), 10000);
                 }
+                /* Pose and input packets are tiny and frequent. Avoid Nagle buffering them behind
+                 * delayed ACKs, which makes remote avatars visibly trail on the other client. */
+                current.setTcpNoDelay(true);
                 socket = current;
                 current.setSoTimeout(30000);
                 byte[] nonce = new byte[16];
@@ -191,13 +195,21 @@ public class Dw3Activity extends SDLActivity {
         private static void writeFrame(OutputStream out, int opcode, byte[] payload) throws IOException {
             if (payload.length > 8192) throw new IOException("WebSocket frame too large");
             synchronized (out) {
-                SecureRandom random = new SecureRandom();
-                byte[] mask = new byte[4]; random.nextBytes(mask);
-                out.write(0x80 | opcode);
-                if (payload.length < 126) out.write(0x80 | payload.length);
-                else { out.write(0x80 | 126); out.write((payload.length >>> 8) & 0xff); out.write(payload.length & 0xff); }
-                out.write(mask);
-                for (int i = 0; i < payload.length; i++) out.write(payload[i] ^ mask[i & 3]);
+                int headerLength = payload.length < 126 ? 6 : 8;
+                byte[] frame = new byte[headerLength + payload.length];
+                byte[] mask = new byte[4];
+                websocketMaskRandom.nextBytes(mask);
+                frame[0] = (byte)(0x80 | opcode);
+                if (payload.length < 126) frame[1] = (byte)(0x80 | payload.length);
+                else {
+                    frame[1] = (byte)(0x80 | 126);
+                    frame[2] = (byte)((payload.length >>> 8) & 0xff);
+                    frame[3] = (byte)(payload.length & 0xff);
+                }
+                int maskOffset = headerLength - 4;
+                System.arraycopy(mask, 0, frame, maskOffset, mask.length);
+                for (int i = 0; i < payload.length; i++) frame[headerLength + i] = (byte)(payload[i] ^ mask[i & 3]);
+                out.write(frame);
                 out.flush();
             }
         }
