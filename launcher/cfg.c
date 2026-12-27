@@ -964,6 +964,75 @@ int cfg_save(const Cfg *c) {
     return rc;
 }
 
+static int mp_server_edit_open;
+static int mp_server_edit_bad;
+static char mp_server_draft[256];
+
+void cfg_mp_server_edit_begin(const Cfg *c) {
+    (void)c;
+    mp_server_draft[0] = 0;
+    mp_server_edit_bad = 0;
+    mp_server_edit_open = 1;
+    plat_text_input(1);
+}
+
+int cfg_mp_server_editing(void) { return mp_server_edit_open; }
+
+const char *cfg_mp_server_edit_value(const Cfg *c) {
+    return mp_server_edit_open ? mp_server_draft : c->mp_server;
+}
+
+int cfg_mp_server_edit_error(void) { return mp_server_edit_bad; }
+
+static int mp_server_url_valid(const char *url) {
+    if (!url[0]) return 1;
+    const char *host;
+    if (!strncmp(url, "ws://", 5)) host = url + 5;
+    else if (!strncmp(url, "wss://", 6)) host = url + 6;
+    else return 0;
+    return *host && *host != '/' && !strchr(host, ' ');
+}
+
+int cfg_mp_server_edit_event(Cfg *c, int code, const char *text) {
+    if (!mp_server_edit_open) return 0;
+    if (code == K_TEXT_INPUT && text) {
+        mp_server_edit_bad = 0;
+        size_t len = strlen(mp_server_draft);
+        for (const unsigned char *p = (const unsigned char *)text; *p && len + 1 < sizeof(mp_server_draft); p++) {
+            if (*p >= 0x21 && *p <= 0x7e) mp_server_draft[len++] = (char)*p;
+        }
+        mp_server_draft[len] = 0;
+    } else if (code == K_TEXT_BACKSPACE) {
+        mp_server_edit_bad = 0;
+        size_t len = strlen(mp_server_draft);
+        if (len) mp_server_draft[len - 1] = 0;
+    } else if (code == K_TEXT_CANCEL || code == K_EAST || code == K_BACK) {
+        mp_server_edit_open = 0;
+        mp_server_edit_bad = 0;
+        plat_text_input(0);
+    } else if (code == K_TEXT_ACCEPT || code == K_SOUTH) {
+        if (!mp_server_url_valid(mp_server_draft)) {
+            mp_server_edit_bad = 1;
+            return 1;
+        }
+        char old_server[sizeof(c->mp_server)];
+        snprintf(old_server, sizeof(old_server), "%s", c->mp_server);
+        snprintf(c->mp_server, sizeof(c->mp_server), "%s", mp_server_draft);
+        int rc = cfg_save(c);
+        if (!disc_path[0]) rc |= write_settings(c);
+        if (rc != 0) {
+            snprintf(c->mp_server, sizeof(c->mp_server), "%s", old_server);
+            mp_server_edit_bad = 2;
+            return 1;
+        }
+        mp_server_edit_open = 0;
+        mp_server_edit_bad = 0;
+        plat_text_input(0);
+        return 2;
+    }
+    return 1;
+}
+
 void find_disc(void) {
     static const char *names[] = {"dw2003.cue", "dw2003.bin", "dw3.cue", "dw3.bin", "Digimon World 2003.cue",
                                   "Digimon World 2003.bin"};

@@ -26,6 +26,10 @@
 #include <SDL3/SDL.h>
 #endif
 
+#if defined(HAVE_SDL2) || defined(HAVE_SDL3)
+static SDL_Window *win;
+#endif
+
 extern int is_portmaster, is_android;
 static int kind_open = -1;
 const char *plat_shot_dir = ".";
@@ -51,6 +55,22 @@ static int kmap_code(const char *name) {
 }
 static int key_capture;
 void plat_key_capture(int on) { key_capture = on; }
+static int text_input_active;
+
+void plat_text_input(int on) {
+    text_input_active = on != 0;
+#ifdef HAVE_SDL2
+    if (kind_open == PLAT_SDL && win) {
+        if (text_input_active) SDL_StartTextInput();
+        else SDL_StopTextInput();
+    }
+#elif defined(HAVE_SDL3)
+    if (kind_open == PLAT_SDL && win) {
+        if (text_input_active) SDL_StartTextInput(win);
+        else SDL_StopTextInput(win);
+    }
+#endif
+}
 
 int plat_key_known(const char *name) {
 #if defined(HAVE_SDL2) || defined(HAVE_SDL3)
@@ -66,10 +86,6 @@ void plat_desktop_size(int *w, int *h) {
     if (w) *w = desk_w;
     if (h) *h = desk_h;
 }
-
-#if defined(HAVE_SDL2) || defined(HAVE_SDL3)
-static SDL_Window *win;
-#endif
 
 void plat_toggle_fullscreen(void) {
 #ifdef HAVE_SDL2
@@ -668,6 +684,7 @@ void plat_present(void) {
 }
 
 int plat_poll(Ev *ev, int timeout_ms) {
+    memset(ev, 0, sizeof(*ev));
     if (kind_open == PLAT_NULL) {
         virt_ms += 33;
         if (pending_release) {
@@ -808,6 +825,11 @@ int plat_poll(Ev *ev, int timeout_ms) {
             ev->x = ev->y = 0;
             switch (e.type) {
             case SDL_QUIT: return -1;
+            case SDL_TEXTINPUT:
+                snprintf(ev->text, sizeof(ev->text), "%s", e.text.text);
+                ev->code = K_TEXT_INPUT;
+                ev->down = 1;
+                return 1;
             case SDL_FINGERDOWN:
             case SDL_FINGERMOTION:
             case SDL_FINGERUP: {
@@ -840,6 +862,15 @@ int plat_poll(Ev *ev, int timeout_ms) {
                 ev->down = e.type == SDL_MOUSEBUTTONDOWN;
                 return 1;
             case SDL_KEYDOWN: case SDL_KEYUP:
+                if (text_input_active && e.type == SDL_KEYUP) continue;
+                if (text_input_active && e.type == SDL_KEYDOWN) {
+                    if (e.key.keysym.sym == SDLK_BACKSPACE) ev->code = K_TEXT_BACKSPACE;
+                    else if (e.key.keysym.sym == SDLK_RETURN || e.key.keysym.sym == SDLK_KP_ENTER) ev->code = K_TEXT_ACCEPT;
+                    else if (e.key.keysym.sym == SDLK_ESCAPE) ev->code = K_TEXT_CANCEL;
+                    else continue;
+                    ev->down = 1;
+                    return 1;
+                }
                 if (e.key.repeat) continue;
                 if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F11) {
                     plat_toggle_fullscreen();
@@ -900,6 +931,11 @@ int plat_poll(Ev *ev, int timeout_ms) {
             ev->x = ev->y = 0;
             switch (e.type) {
             case SDL_EVENT_QUIT: return -1;
+            case SDL_EVENT_TEXT_INPUT:
+                snprintf(ev->text, sizeof(ev->text), "%s", e.text.text);
+                ev->code = K_TEXT_INPUT;
+                ev->down = 1;
+                return 1;
             case SDL_EVENT_FINGER_DOWN:
             case SDL_EVENT_FINGER_MOTION:
             case SDL_EVENT_FINGER_UP: {
@@ -933,6 +969,15 @@ int plat_poll(Ev *ev, int timeout_ms) {
                 return 1;
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP:
+                if (text_input_active && e.type == SDL_EVENT_KEY_UP) continue;
+                if (text_input_active && e.type == SDL_EVENT_KEY_DOWN) {
+                    if (e.key.key == SDLK_BACKSPACE) ev->code = K_TEXT_BACKSPACE;
+                    else if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) ev->code = K_TEXT_ACCEPT;
+                    else if (e.key.key == SDLK_ESCAPE || (is_android && e.key.key == SDLK_AC_BACK)) ev->code = K_TEXT_CANCEL;
+                    else continue;
+                    ev->down = 1;
+                    return 1;
+                }
                 if (e.key.repeat) continue;
                 if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11) {
                     plat_toggle_fullscreen();

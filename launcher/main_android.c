@@ -31,8 +31,10 @@ extern const char port_version[];
 
 #ifdef __ANDROID__
 extern int android_pick_disc_files(void);
+extern int android_export_logs_file(const char *path, const char *name);
 #else
 static int android_pick_disc_files(void) { return -1; }
+static int android_export_logs_file(const char *path, const char *name) { (void)path; (void)name; return -1; }
 #endif
 
 enum {
@@ -44,8 +46,9 @@ enum { DISC_OK, DISC_BAD_IMAGE, DISC_BAD_FILE };
 enum { HI_PLAY, HI_GAME, HI_VIDEO, HI_HUD, HI_CONTROLS, HI_SAVES, HI_DEBUG, HI_RESET, HI_COUNT };
 #define HOME_ROW_Y 74
 #define HOME_ROW_STEP 43
-enum { GAME_LANG, GAME_FF, GAME_LOAD, GAME_SKIP, GAME_BATTLES, GAME_HIT, GAME_BTEXT, GAME_RAIDER, GAME_MP_ROLE, GAME_TOUCHPAD, GAME_DISC, GAME_N };
-#define GAME_ROW_STEP 28
+enum { GAME_LANG, GAME_FF, GAME_LOAD, GAME_SKIP, GAME_BATTLES, GAME_HIT, GAME_BTEXT, GAME_RAIDER, GAME_MP_ROLE,
+       GAME_MP_SERVER, GAME_TOUCHPAD, GAME_DISC, GAME_N };
+#define GAME_ROW_STEP 26
 enum { VIDEO_WIDESCREEN, VIDEO_SCALING, VIDEO_HZ, VIDEO_RENDERER, VIDEO_FILTER, VIDEO_RESOLUTION, VIDEO_SUBPIXEL, VIDEO_FMV_CROP, VIDEO_N };
 #define CTRL_ROW_STEP 26 /* glyphs, eight buttons, TURBO, WIND DASH and CANDY: the last clears the footer */
 #define VIDEO_ROW_Y 76
@@ -55,7 +58,7 @@ enum { SAVES_SYNC, SAVES_INTERVAL, SAVES_BACKUPS, SAVES_NOW, SAVES_RESTORE, SAVE
 enum { CLOUD_REGISTER_OR_ADD, CLOUD_LINK, CLOUD_DEVICES, CLOUD_RENEW };
 #define CLOUD_ROW_Y 182
 #define CLOUD_ROW_STEP 50
-enum { DEBUG_LOGS, DEBUG_SAVE_LOGS, DEBUG_CLEAN_LOGS, DEBUG_UPDATES, DEBUG_N };
+enum { DEBUG_LOGS, DEBUG_SAVE_LOGS, DEBUG_EXPORT_LOGS, DEBUG_CLEAN_LOGS, DEBUG_UPDATES, DEBUG_N };
 
 static Cfg c;
 static CloudState cloud;
@@ -690,9 +693,11 @@ static void draw_game(void) {
         else snprintf(disc_short, sizeof(disc_short), "%s", n);
     }
     static const char *const mp_role_label[] = {"OFF", "DEFENDER", "RAIDER"};
+    const char *server_value = cfg_mp_server_edit_value(&c);
+    const char *server_label = cfg_mp_server_editing() ? "EDITING" : c.mp_server[0] ? "SET" : "EMPTY";
     const char *lab[GAME_N] = {
         "LANGUAGE", "FAST-FORWARD", "FAST LOAD", "SKIP DIALOGUES", "SKIP BATTLE ANIMS",
-        "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "MULTIPLAYER", "FLOATING PAD", "DISC IMAGE"
+        "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "MULTIPLAYER", "SERVER URL", "FLOATING PAD", "DISC IMAGE"
     };
     const char *val[GAME_N] = {
         lang_label[c.lang < 0 || c.lang > 6 ? 0 : c.lang],
@@ -704,6 +709,7 @@ static void draw_game(void) {
         bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext],
         c.raider ? "ON" : "OFF",
         mp_role_label[c.mp_role < 0 || c.mp_role > 2 ? 0 : c.mp_role],
+        server_label,
         c.touch_pad ? "ON" : "OFF",
         disc_short
     };
@@ -716,7 +722,8 @@ static void draw_game(void) {
         "Keep the hit flinch while animations are skipped.",
         "SKIP: battle text hidden. ASYNC: queued in the HUD without pausing.",
         "Ghost invasion. Spawns randomly when ON.",
-        "Automatic matchmaking. Set multiplayer.server in settings.json.",
+        "Automatic matchmaking. Choose OFF, DEFENDER or RAIDER.",
+        "Tap to enter the WebSocket server address (ws:// or wss://).",
         "On-screen floating touch controls during gameplay.",
         "Pick or change your .cue / .bin disc file."
     };
@@ -725,9 +732,31 @@ static void draw_game(void) {
     for (int i = 0; i < GAME_N; i++) {
         int on = (i == GAME_DISC) ? (disc_path[0] != 0) : (strcmp(val[i], "OFF") != 0 && strcmp(val[i], "-") != 0);
         int arrows = (i != GAME_DISC);
-        row_touch(76 + i * GAME_ROW_STEP, 36, lab[i], val[i], i == sel, 0, on, 0, arrows);
+        row_touch(76 + i * GAME_ROW_STEP, GAME_ROW_STEP, lab[i], val[i], i == sel, 0, on, 0, arrows);
     }
-    text(36, 400, S(desc[sel < GAME_N ? sel : 0]), 13, C_NOTE);
+    text(36, 400, cfg_mp_server_editing() ?
+         (cfg_mp_server_edit_error() == 1 ? "URL must start with ws:// or wss://" :
+          cfg_mp_server_edit_error() == 2 ? "Could not save settings; check storage and retry" :
+                                             "TYPE URL; DONE SAVES; BACK CANCELS") :
+         S(desc[sel < GAME_N ? sel : 0]), 13, C_NOTE);
+    if (sel == GAME_MP_SERVER) {
+        char server_line[96];
+        snprintf(server_line, sizeof(server_line), "%.80s", server_value[0] ? server_value : "(empty: multiplayer disabled)");
+        text(36, 416, server_line, 12, C_CYAN);
+    }
+    if (cfg_mp_server_editing()) {
+        rect(0, 0, W, H, C_BG0, 224);
+        rrect(48, 116, W - 96, 210, 14, C_PANEL, 256);
+        rrect_line(48, 116, W - 96, 210, 14, C_CYAN);
+        text(76, 137, "MULTIPLAYER SERVER", 20, C_TEXT);
+        text(76, 174, "Type the complete WebSocket address", 14, C_NOTE);
+        rrect(76, 204, W - 152, 44, 7, C_BG0, 256);
+        text(90, 216, server_value[0] ? server_value : "type URL here", 14, C_CYAN);
+        text(76, 271, cfg_mp_server_edit_error() == 1 ? "URL must start with ws:// or wss://" :
+             cfg_mp_server_edit_error() == 2 ? "Could not save settings; check storage." :
+                                                "DONE saves    BACK cancels    empty clears server", 12,
+             cfg_mp_server_edit_error() ? C_RED : C_NOTE);
+    }
     footer_touch(1, 1, "CHANGE");
 }
 
@@ -1040,6 +1069,19 @@ static void send_logs(void) {
     app_send_logs(&cloud, port_version, 0, status, sizeof(status));
 }
 
+static void export_logs(void) {
+    char name[128];
+    char path[1200];
+    if (logs_save(name, sizeof(name)) != 0) {
+        snprintf(status, sizeof(status), "EXPORT FAILED (could not create ZIP)");
+        return;
+    }
+    snprintf(path, sizeof(path), "%s/%s", game_dir, name);
+    if (android_export_logs_file(path, name) == 0) snprintf(status, sizeof(status), "EXPORTED: %s", name);
+    else snprintf(status, sizeof(status), "EXPORT CANCELLED OR FAILED");
+    unlink(path);
+}
+
 static int debug_n(void) {
     UpdateInfo up;
     update_poll(&up);
@@ -1055,14 +1097,15 @@ static void draw_debug(void) {
     draw_focus(32, gy, W - 64, 44, 10, 0);
     row_touch(86, 44, "LOGS", log_label[c.logs], sel == DEBUG_LOGS, 0, c.logs > 0, 0, 1);
     row_touch(140, 44, "SEND LOGS", "UPLOAD", sel == DEBUG_SAVE_LOGS, 0, 0, 0, 0);
-    row_touch(194, 44, "CLEAN LOGS", "ASK", sel == DEBUG_CLEAN_LOGS, 0, 0, 0, 0);
-    row_touch(248, 44, "CHECK FOR UPDATES", c.update_check ? "ON" : "OFF", sel == DEBUG_UPDATES, 0, c.update_check, 0, 1);
+    row_touch(194, 44, "EXPORT LOGS", "ZIP", sel == DEBUG_EXPORT_LOGS, 0, 0, 0, 0);
+    row_touch(248, 44, "CLEAN LOGS", "ASK", sel == DEBUG_CLEAN_LOGS, 0, 0, 0, 0);
+    row_touch(302, 44, "CHECK FOR UPDATES", c.update_check ? "ON" : "OFF", sel == DEBUG_UPDATES, 0, c.update_check, 0, 1);
     if (dn > DEBUG_N) {
-        row_touch(302, 44, "NEW VERSION", up.latest, sel == DEBUG_N, 0, 1, 0, 0);
+        row_touch(356, 44, "NEW VERSION", up.latest, sel == DEBUG_N, 0, 1, 0, 0);
     }
-    int sy = dn > DEBUG_N ? 354 : 306;
+    int sy = dn > DEBUG_N ? 408 : 354;
     if (status[0]) { text(40, sy, status, 14, C_GREEN); sy += 20; }
-    text(40, sy, S("SEND LOGS uploads the logs and your save (RPG data) to the developer."), 13, C_NOTE);
+    text(40, sy, S("EXPORT LOGS asks where to save the ZIP."), 13, C_NOTE);
     {
         char bld[96];
         snprintf(bld, sizeof(bld), "BUILD: %s", port_version);
@@ -1219,6 +1262,10 @@ static void draw(void) {
 }
 
 static void activate_game_row(int row, int dir) {
+    if (row == GAME_MP_SERVER) {
+        cfg_mp_server_edit_begin(&c);
+        return;
+    }
     switch (row) {
     case GAME_LANG: c.lang = (c.lang + dir + 7) % 7; break;
     case GAME_FF: c.ff = (c.ff + dir + 5) % 5; break;
@@ -1833,6 +1880,8 @@ static void on_touch(int code, int x, int y) {
                 if (i == DEBUG_LOGS) { c.logs = (c.logs + 1) % 3; cfg_save(&c); }
                 else if (i == DEBUG_SAVE_LOGS) {
                     send_logs();
+                } else if (i == DEBUG_EXPORT_LOGS) {
+                    export_logs();
                 } else if (i == DEBUG_CLEAN_LOGS) {
                     go(S_CLEAN, 0, +1);
                 } else if (i == DEBUG_UPDATES) {
@@ -1864,6 +1913,10 @@ static void on_touch(int code, int x, int y) {
 /* Android's Back: the same step back as the BACK pill or a modal's cancel. On the home screen it does nothing, so a
  * stray edge swipe never leaves the app. */
 static void on_back(void) {
+    if (cfg_mp_server_editing()) {
+        cfg_mp_server_edit_event(&c, K_TEXT_CANCEL, NULL);
+        return;
+    }
     if (capture) { capture = 0; return; }
     switch (screen) {
     case S_SPLASH: case S_HOME: case S_LOADING: return;
@@ -2020,6 +2073,7 @@ static void on_key(int code) {
         else if (screen == S_DEBUG) {
             if (sel == DEBUG_LOGS) { c.logs = (c.logs + 1) % 3; cfg_save(&c); }
             else if (sel == DEBUG_SAVE_LOGS) send_logs();
+            else if (sel == DEBUG_EXPORT_LOGS) export_logs();
             else if (sel == DEBUG_CLEAN_LOGS) go(S_CLEAN, 0, +1);
             else if (sel == DEBUG_UPDATES) toggle_update_check();
             else if (sel == DEBUG_N) open_update_page();
@@ -2082,6 +2136,10 @@ int dw3_android_launcher_run(int kind, const char *script, int *out_touch_pad, i
         if (rc < 0) {
             android_cancelled = (kind != PLAT_NULL);
             break;
+        }
+        if (rc > 0 && cfg_mp_server_editing()) {
+            cfg_mp_server_edit_event(&c, ev.code, ev.text);
+            continue;
         }
         if (rc > 0 && ev.code) {
             if (ev.code == K_TOUCH_DOWN || ev.code == K_TOUCH_MOVE || ev.code == K_TOUCH_UP) {

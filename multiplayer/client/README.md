@@ -9,8 +9,11 @@ The launcher stores `multiplayer.role` (`off`, `defender`, or `raider`) and `mul
 ## Prototype boundary
 
 - The Defender's game owns map, actor collision, safe-area, transition, and contact-battle decisions.
-- The Raider client renders a local proxy and sends field direction input. It does not simulate the target's battle.
-- Player-controlled and AI Raiders are independent. Either can contact first; multiplayer cleanup removes only the player-controlled actor and leaves the AI's existing lifecycle intact.
-- A disconnect ends the match. The client does not reconnect automatically.
+- The Raider client renders a local proxy and sends field direction input. A same-map proxy requires equal internal map IDs on both clients.
+- Player-controlled and AI Raiders have independent actors, state, alerts, and cleanup. AI contact pauses the player actor through battle without stopping its transport.
+- Player Raider contact only triggers the existing AI-controlled Red Ghost battle. The Defender keeps the currently active Digimon party; enemies use the AI Raider roster.
+- During Inn, Velvet Room, and Submarimon safe states, the actor is suspended while transport stays open. It resumes on a normal field map.
+- Contact battle closes the current socket. After returning to field, clients reconnect using a fresh WebSocket and ordinary matchmaking; there is no grace period for the old match.
+- A peer or socket disconnect closes local transport state and schedules another matchmaking attempt. Clients retry after a short delay, then back off if opening a transport fails; reconnecting creates a new match rather than resuming the old one.
 
 Do not store account credentials, player saves, or private certificate material in this folder.

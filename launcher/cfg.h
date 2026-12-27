@@ -86,6 +86,11 @@ typedef struct {
 void cfg_defaults(Cfg *c);
 void cfg_load(Cfg *c);
 int cfg_save(const Cfg *c);          /* tui.state, pad.map, keys.map and (with a disc) settings.json; 0 on success */
+void cfg_mp_server_edit_begin(const Cfg *c);
+int cfg_mp_server_editing(void);
+const char *cfg_mp_server_edit_value(const Cfg *c);
+int cfg_mp_server_edit_error(void);
+int cfg_mp_server_edit_event(Cfg *c, int code, const char *text); /* consumes events while the address editor is open */
 int cfg_auto_scale(const Cfg *c);    /* integer game scale fitting the detected monitor */
 int browse_disc(void);               /* opens OS file picker on PC; 0 when disc_path updated */
 int browse_read(const char *dir, BrowseItem *out, int max_items);

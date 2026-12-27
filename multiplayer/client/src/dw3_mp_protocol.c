@@ -169,13 +169,19 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
             if (!json_u32_value(frame, frame_len, "frame", &out->frame) ||
                 !json_i32_value(frame, frame_len, "dir", &direction) || direction < 0 || direction > 15) return -1;
             out->direction = direction;
-        } else if (strcmp(type, "raid.pose") == 0) {
+        } else if (strcmp(type, "raid.pose") == 0 || strcmp(type, "raid.target") == 0) {
             if (!json_u32_value(frame, frame_len, "frame", &out->frame) ||
                 !json_i32_value(frame, frame_len, "map", &out->map) ||
                 !json_i32_value(frame, frame_len, "x", &out->x) ||
                 !json_i32_value(frame, frame_len, "y", &out->y) ||
                 !json_i32_value(frame, frame_len, "direction", &out->direction) ||
-                out->map < 0 || out->x < 0 || out->y < 0 || out->direction < 0 || out->direction > 8) return -1;
+                out->map < 0 || out->x < 0 || out->x > 32767 || out->y < 0 || out->y > 32767 ||
+                out->direction < 0 || out->direction > 8) return -1;
+            if (strcmp(type, "raid.target") == 0 &&
+                (!json_i32_value(frame, frame_len, "actor", &out->actor_id) ||
+                 (out->actor_id != 1 && out->actor_id != 2 && out->actor_id != 0x6A &&
+                  out->actor_id != 0x146 && out->actor_id != 0x147)))
+                return -1;
         } else if (strcmp(type, "raid.state") == 0) {
             char phase[24];
             if (!json_u32_value(frame, frame_len, "frame", &out->frame) ||
@@ -196,10 +202,22 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
 int dw3_mp_pose_frame(const Dw3MpPose *pose, char *out, size_t out_size) {
     int written;
     if (pose == NULL || out == NULL || out_size == 0 || pose->map < 0 || pose->x < 0 || pose->y < 0 ||
-        pose->direction < 0 || pose->direction > 8) return -1;
+        pose->x > 32767 || pose->y > 32767 || pose->direction < 0 || pose->direction > 8) return -1;
     written = snprintf(out, out_size,
                        "{\"type\":\"raid.pose\",\"frame\":%u,\"map\":%d,\"x\":%d,\"y\":%d,\"direction\":%d}",
                        pose->frame, pose->map, pose->x, pose->y, pose->direction);
+    return written > 0 && (size_t)written < out_size ? written : -1;
+}
+
+int dw3_mp_target_pose_frame(const Dw3MpPose *pose, char *out, size_t out_size) {
+    int written;
+    if (pose == NULL || out == NULL || out_size == 0 || pose->map < 0 || pose->x < 0 || pose->y < 0 ||
+        pose->x > 32767 || pose->y > 32767 || pose->direction < 0 || pose->direction > 8 ||
+        (pose->actor_id != 1 && pose->actor_id != 2 && pose->actor_id != 0x6A &&
+         pose->actor_id != 0x146 && pose->actor_id != 0x147)) return -1;
+    written = snprintf(out, out_size,
+                       "{\"type\":\"raid.target\",\"frame\":%u,\"map\":%d,\"x\":%d,\"y\":%d,\"direction\":%d,\"actor\":%d}",
+                       pose->frame, pose->map, pose->x, pose->y, pose->direction, pose->actor_id);
     return written > 0 && (size_t)written < out_size ? written : -1;
 }
 

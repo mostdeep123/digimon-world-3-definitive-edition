@@ -23,6 +23,8 @@ extern int dw3_game_main(int argc, char **argv);
 static char android_files_dir[512];
 static volatile int saf_done;
 static volatile int saf_ok;
+static volatile int log_export_done;
+static volatile int log_export_ok;
 
 static jmethodID mp_method(JNIEnv *env, jobject activity, const char *name, const char *signature) {
     jclass cls = activity ? (*env)->GetObjectClass(env, activity) : NULL;
@@ -104,6 +106,54 @@ JNIEXPORT void JNICALL Java_com_al4xdev_dw2003_Dw3Activity_nativeOnDiscPicked(JN
     (void)cls;
     saf_ok = ok ? 1 : 0;
     saf_done = 1;
+}
+
+JNIEXPORT void JNICALL Java_com_al4xdev_dw2003_Dw3Activity_nativeOnLogsExported(JNIEnv *env, jclass cls, jboolean ok) {
+    (void)env;
+    (void)cls;
+    log_export_ok = ok ? 1 : 0;
+    log_export_done = 1;
+}
+
+int android_export_logs_file(const char *path, const char *name) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity || !path || !name) return -1;
+
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID mid = (*env)->GetMethodID(env, cls, "exportLogsFile", "(Ljava/lang/String;Ljava/lang/String;)V");
+    if (!mid) {
+        (*env)->DeleteLocalRef(env, cls);
+        (*env)->DeleteLocalRef(env, activity);
+        return -1;
+    }
+    jstring jpath = (*env)->NewStringUTF(env, path);
+    jstring jname = (*env)->NewStringUTF(env, name);
+    if (!jpath || !jname) {
+        if (jpath) (*env)->DeleteLocalRef(env, jpath);
+        if (jname) (*env)->DeleteLocalRef(env, jname);
+        (*env)->DeleteLocalRef(env, cls);
+        (*env)->DeleteLocalRef(env, activity);
+        return -1;
+    }
+
+    log_export_done = 0;
+    log_export_ok = 0;
+    (*env)->CallVoidMethod(env, activity, mid, jpath, jname);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        log_export_done = 1;
+    }
+    (*env)->DeleteLocalRef(env, jpath);
+    (*env)->DeleteLocalRef(env, jname);
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, activity);
+
+    while (!log_export_done) {
+        SDL_PumpEvents();
+        SDL_Delay(25);
+    }
+    return log_export_ok ? 0 : -1;
 }
 
 int android_pick_disc_files(void) {

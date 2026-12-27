@@ -3645,7 +3645,9 @@ void fieldstg_camera_apply(FieldstgCamera *obj) {
 
 #ifdef PC_PORT
 void fieldstg_rush_frame(void);
+int def_multiplayer_raider_active(void);
 int def_raider_is_actor(const void *actor);
+int def_multiplayer_raider_avatar_is_actor(const void *actor);
 int def_raider_is_ai_actor(const void *actor);
 void def_raider_collision_log(FieldstgActor *actor, s32 attempted_x, s32 attempted_y);
 #endif
@@ -4833,7 +4835,7 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
         poly->clut = getClut(vram->clut_x, vram->clut_y);
         poly->tpage = getTPage(0, 0, vram->tpage_x, vram->tpage_y);
 #ifdef PC_PORT
-        if (def_raider_is_actor(obj)) {
+        if (def_raider_is_actor(obj) || def_multiplayer_raider_avatar_is_actor(obj)) {
             /* Use the field's normal textured-actor path; tint it spectral red without injecting
              * extra packets into the alert's UI layer.  Keep this opaque: on Android GPU the
              * Raider is only a small actor, but semi-transparent textured quads force the
@@ -6839,6 +6841,10 @@ void fieldstg_encounter_step(void) {
     FieldstgBattleList *list;
     s32 rate;
 
+#ifdef PC_PORT
+    /* Raider-role clients are a remote-controlled Red Ghost proxy, not a wild-encounter player. */
+    if (def_multiplayer_raider_active()) return;
+#endif
     if (fieldstg_attr.files[4] != 0 && fieldstg_stage.battle_lists != NULL && fieldstg_stage.battle_starting == 0
         && fieldstg_stage.event_running == 0 && fieldstg_stage.actor_busy == 0 && fieldstg_stage.title_shown == 0) {
         obj = (FieldstgActor *)heap_objects.find(5, -1, 0);

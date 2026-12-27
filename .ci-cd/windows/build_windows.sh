@@ -88,7 +88,8 @@ if [[ $launcher -eq 1 ]]; then
     launcher_dir="$ROOT/build/launcher-win"
     log "launcher: configuring $launcher_dir"
     cmake -S "$ROOT/launcher" -B "$launcher_dir" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
-        -DCMAKE_BUILD_TYPE=Release -DSDL3_DIR="$sdl/lib/cmake/SDL3" -DPSXSTACK_TOOLS_DIR="$PSXSTACK_TOOLS_DIR" \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$launcher_dir" \
+        -DSDL3_DIR="$sdl/lib/cmake/SDL3" -DPSXSTACK_TOOLS_DIR="$PSXSTACK_TOOLS_DIR" \
         >"$launcher_dir.configure.log" 2>&1 ||
         { tail -30 "$launcher_dir.configure.log" >&2; die "launcher: configure failed (see $launcher_dir.configure.log)"; }
     if [[ $configure_only -eq 0 ]]; then

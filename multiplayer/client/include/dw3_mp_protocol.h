@@ -37,6 +37,7 @@ typedef struct Dw3MpControl {
     int32_t x;
     int32_t y;
     int32_t direction;
+    int32_t actor_id;
     Dw3MpRaidPhase phase;
     const char *raid_json;
     size_t raid_json_len;
@@ -48,6 +49,7 @@ typedef struct Dw3MpPose {
     int32_t x;
     int32_t y;
     int32_t direction;
+    int32_t actor_id;
 } Dw3MpPose;
 
 /* Build the first text frame sent to /ws/raid for automatic matchmaking. */
@@ -58,6 +60,9 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out);
 
 /* Build the first field snapshot. The server relays it unchanged to the peer. */
 int dw3_mp_pose_frame(const Dw3MpPose *pose, char *out, size_t out_size);
+
+/* Send the Defender's field avatar pose to the Raider client. */
+int dw3_mp_target_pose_frame(const Dw3MpPose *pose, char *out, size_t out_size);
 
 /* Build the Raider client's movement input. `direction` uses FIELDSTG's 0..15 pad-direction index. */
 int dw3_mp_input_frame(uint32_t frame, int32_t direction, char *out, size_t out_size);

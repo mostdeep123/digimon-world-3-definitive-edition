@@ -14,6 +14,7 @@ import android.widget.ProgressBar;
 import org.libsdl.app.SDLActivity;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
@@ -36,10 +37,13 @@ import android.util.Base64;
 
 public class Dw3Activity extends SDLActivity {
     private static final int REQ_PICK_DISC = 9001;
+    private static final int REQ_EXPORT_LOGS = 9002;
     private static final MultiplayerSocket multiplayerSocket = new MultiplayerSocket();
+    private String pendingLogExportPath;
 
     private static native void nativeSetFilesDir(String dir);
     private static native void nativeOnDiscPicked(boolean ok);
+    private static native void nativeOnLogsExported(boolean ok);
 
     public static boolean multiplayerStart(String url, String role) {
         return multiplayerSocket.start(url, role);
@@ -332,6 +336,22 @@ public class Dw3Activity extends SDLActivity {
         });
     }
 
+    public void exportLogsFile(String sourcePath, String displayName) {
+        pendingLogExportPath = sourcePath;
+        runOnUiThread(() -> {
+            try {
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("application/zip");
+                i.putExtra(Intent.EXTRA_TITLE, displayName);
+                startActivityForResult(Intent.createChooser(i, "Save diagnostic logs ZIP"), REQ_EXPORT_LOGS);
+            } catch (Throwable t) {
+                pendingLogExportPath = null;
+                nativeOnLogsExported(false);
+            }
+        });
+    }
+
     private long querySize(Uri uri) {
         try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
             if (c != null && c.moveToFirst()) {
@@ -358,6 +378,30 @@ public class Dw3Activity extends SDLActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_EXPORT_LOGS) {
+            final Uri destination = resultCode == Activity.RESULT_OK && data != null ? data.getData() : null;
+            final String source = pendingLogExportPath;
+            pendingLogExportPath = null;
+            if (destination == null || source == null) {
+                nativeOnLogsExported(false);
+                return;
+            }
+            new Thread(() -> {
+                boolean ok = false;
+                try (InputStream in = new FileInputStream(source);
+                     OutputStream out = getContentResolver().openOutputStream(destination, "w")) {
+                    if (out != null) {
+                        byte[] buf = new byte[1 << 16];
+                        int n;
+                        while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
+                        out.flush();
+                        ok = true;
+                    }
+                } catch (Throwable ignored) {}
+                nativeOnLogsExported(ok);
+            }, "dw3-export-logs").start();
+            return;
+        }
         if (requestCode != REQ_PICK_DISC) return;
 
         if (resultCode != Activity.RESULT_OK || data == null) {

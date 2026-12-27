@@ -8,6 +8,7 @@ typedef struct Ev {
     int down; /* 1 press, 0 release */
     int x, y; /* logical 640x480 coordinates for K_TOUCH_* events */
     int key;  /* 1: it came from a keyboard key (the launcher keeps the keyboard's own confirm and back) */
+    char text[128]; /* SDL text input, UTF-8; nonempty only with K_TEXT_INPUT */
 } Ev;
 
 enum { PLAT_FB, PLAT_SDL, PLAT_NULL };
@@ -28,6 +29,7 @@ extern const char *plat_shot_dir;
 /* While on, a keyboard key's press is not a button: it comes as K_KEY, its SDL3 scancode name (SDL_GetScancodeName)
  * in plat_key_name. The KEYBOARD screen turns it on while it waits for a key. */
 void plat_key_capture(int on);
+void plat_text_input(int on); /* native single-line text input; Android shows its soft keyboard */
 /* A key name the game's runtime will accept (SDL_GetScancodeFromName knows it). Without SDL every name passes. */
 int plat_key_known(const char *name);
 extern char plat_key_name[64];
@@ -58,4 +60,8 @@ void plat_shot(const char *name);              /* the canvas as <plat_shot_dir>/
 #define K_TOUCH_UP 0x1003
 #define K_BACK 0x1004 /* Android's system Back (the key, the gesture); never bindable */
 #define K_KEY 0x1005  /* a keyboard key while plat_key_capture is on: plat_key_name */
+#define K_TEXT_INPUT 0x1006
+#define K_TEXT_BACKSPACE 0x1007
+#define K_TEXT_ACCEPT 0x1008
+#define K_TEXT_CANCEL 0x1009
 #endif

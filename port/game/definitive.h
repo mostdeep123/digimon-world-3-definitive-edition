@@ -1020,11 +1020,13 @@ void def_fieldstg_ghost_savestate(struct PortState *s);
 /* Windows AI-raider prototype: called once per field camera frame; ghosts remain passive. */
 void def_raider_frame(void);
 int def_raider_is_actor(const void *actor);
+int def_multiplayer_raider_avatar_is_actor(const void *actor);
 int def_raider_is_ai_actor(const void *actor);
 int def_raider_battle_active(void);
 void def_raider_battle_end(void);
 void def_raider_submarimon_warp(void);
 void def_raider_reset(void);
+int def_multiplayer_raider_active(void);
 void def_raider_savestate(struct PortState *s);
 int def_raider_camera_model(int id);
 void def_raider_battle_prepare(int battle);

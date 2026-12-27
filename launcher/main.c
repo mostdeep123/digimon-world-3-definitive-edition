@@ -127,9 +127,9 @@ static int home_step(void) {
     return home_n > 9 ? 29 : home_n > 8 ? 34 : home_n > 7 ? 38 : 44;
 }
 
-/* The GAME screen's rows; the last is the disc image, which PortMaster does not show. */
-enum { GAME_RAIDER_ROW = 7, GAME_MP_ROLE_ROW = 8, GAME_DISC_ROW = 9 };
-static int game_n(void) { return is_portmaster ? GAME_DISC_ROW : GAME_DISC_ROW + 1; }
+/* The GAME screen's rows; PortMaster omits the server URL and disc rows. */
+enum { GAME_RAIDER_ROW = 7, GAME_MP_ROLE_ROW = 8, GAME_MP_SERVER_ROW = 9, GAME_DISC_ROW = 10 };
+static int game_n(void) { return is_portmaster ? GAME_MP_SERVER_ROW : GAME_DISC_ROW + 1; }
 static int game_step(void) { return is_portmaster ? 27 : 24; }
 
 static int home_index(int id) {
@@ -369,7 +369,7 @@ static void draw_splash(void) {
 static UpdateInfo upd;
 static int debug_n(void) {
     update_poll(&upd);
-    return upd.state == UPDATE_AVAILABLE ? 5 : 4;
+    return upd.state == UPDATE_AVAILABLE ? 6 : 5;
 }
 #else
 static int debug_n(void) { return 3; }
@@ -557,6 +557,8 @@ static void draw_game(void) {
     header("DIGIMON WORLD 3", "GAME");
     const char *disc_lbl = "BROWSE...";
     static const char *const mp_role_label[] = {"OFF", "DEFENDER", "RAIDER"};
+    const char *server_value = cfg_mp_server_edit_value(&c);
+    const char *server_label = cfg_mp_server_editing() ? "EDITING" : c.mp_server[0] ? "SET" : "EMPTY";
     if (disc_path[0]) {
         const char *b = path_last_sep(disc_path);
         disc_lbl = b ? b + 1 : disc_path;
@@ -564,9 +566,9 @@ static void draw_game(void) {
     const char *v[GAME_DISC_ROW + 1] = {lang_label[c.lang < 0 || c.lang > 6 ? 0 : c.lang], ff_label[c.ff], load_label[c.load],
                         c.skip ? "ON" : "OFF", c.battles ? "ON" : "OFF", c.battles ? (c.hit ? "ON" : "OFF") : "-",
                         bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext], c.raider ? "ON" : "OFF",
-                        mp_role_label[c.mp_role < 0 || c.mp_role > 2 ? 0 : c.mp_role], disc_lbl};
+                        mp_role_label[c.mp_role < 0 || c.mp_role > 2 ? 0 : c.mp_role], server_label, disc_lbl};
     const char *lab[GAME_DISC_ROW + 1] = {"LANGUAGE", "FAST-FORWARD", "FAST LOAD", "SKIP DIALOGUES", "SKIP BATTLE ANIMS",
-                          "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "MULTIPLAYER", "DISC IMAGE"};
+                          "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "MULTIPLAYER", "SERVER URL", "DISC IMAGE"};
     int n = game_n(), st = game_step();
     int gy = (int)(cur_y >= 0 && cur_screen == S_GAME ? cur_y : row_target_y(S_GAME, sel));
     draw_focus(40, gy, W - 80, st < 30 ? 28 : 34, 8, 0);
@@ -581,7 +583,8 @@ static void draw_game(void) {
         "Battle moves play without their animation.", "Keep the hit flinch while animations are skipped.",
         "SKIP: battle text hidden. ASYNC: queued in the HUD without pausing.",
         "Ghost invasion. Spawns randomly when ON.",
-        "Automatic matchmaking. Set multiplayer.server in settings.json.",
+        "Automatic matchmaking. Choose OFF, DEFENDER or RAIDER.",
+        "Enter the WebSocket server address. Supports ws:// and wss://.",
         "Pick or change your .cue / .bin disc file."};
     /* The chord that turns fast-forward on and off in the game (cfg.c writes it as the runtime's toggle binding), in the
      * player's buttons and glyphs; the PC's TAB toggles it too. */
@@ -594,7 +597,26 @@ static void draw_game(void) {
         snprintf(ff_desc, sizeof(ff_desc), TR(is_pc ? "The speed. In the game, %s or TAB turns it on and off."
                                                     : "The speed. In the game, %s turns it on and off."), ffb);
     rect(40, 346, W - 80, 1, C_EDGE, 256);
-    text(44, 358, sel == 1 ? ff_desc : desc[sel], 16, C_NOTE);
+    if (sel == GAME_MP_SERVER_ROW) {
+        text(44, 358, cfg_mp_server_editing() ?
+             (cfg_mp_server_edit_error() == 1 ? "URL must start with ws:// or wss://. ENTER saves; ESC cancels." :
+              cfg_mp_server_edit_error() == 2 ? "Could not save settings. Check folder permissions and retry." :
+                                                 "TYPE URL, ENTER TO SAVE, ESC TO CANCEL") : desc[sel], 15, C_NOTE);
+        text(44, 382, server_value[0] ? server_value : "(empty: multiplayer disabled)", 14, C_CYAN);
+    } else text(44, 358, sel == 1 ? ff_desc : desc[sel], 16, C_NOTE);
+    if (cfg_mp_server_editing()) {
+        rect(0, 0, W, H, C_BG0, 224);
+        rrect(54, 142, W - 108, 196, 12, C_PANEL, 256);
+        rrect_line(54, 142, W - 108, 196, 12, C_CYAN);
+        text(80, 164, "MULTIPLAYER SERVER", 21, C_TEXT);
+        text(80, 201, "Type the complete WebSocket address", 15, C_NOTE);
+        rrect(80, 229, W - 160, 42, 7, C_BG0, 256);
+        text(94, 239, server_value[0] ? server_value : "type URL here", 15, C_CYAN);
+        text(80, 290, cfg_mp_server_edit_error() == 1 ? "URL must start with ws:// or wss://" :
+             cfg_mp_server_edit_error() == 2 ? "Could not save settings; check folder permissions." :
+                                                "ENTER saves    ESC cancels    empty clears server", 13,
+             cfg_mp_server_edit_error() ? C_RED : C_NOTE);
+    }
     foot_std("CHANGE");
 }
 
@@ -1258,28 +1280,35 @@ static void send_logs(void) {
     app_send_logs(&cloud, ver, is_portmaster, status, sizeof(status));
 }
 
+static void export_logs(void) {
+    char name[128];
+    if (logs_save(name, sizeof(name)) == 0) snprintf(status, sizeof(status), "EXPORTED: %s", name);
+    else snprintf(status, sizeof(status), "EXPORT FAILED (settings folder)");
+}
+
 static void draw_debug(void) {
     header("DIGIMON WORLD 3", "DEBUG");
     int gy = (int)(cur_y >= 0 && cur_screen == S_DEBUG ? cur_y : row_target_y(S_DEBUG, sel));
     draw_focus(40, gy, W - 80, 36, 8, 0);
     row(92, "LOGS", log_label[c.logs], sel == 0, 0, c.logs > 0, 0);
     row(140, "SEND LOGS", "UPLOAD", sel == 1, 0, 0, 0);
-    row(188, "CLEAN LOGS", "ASK", sel == 2, 0, 0, 0);
 #ifdef DW3_TARGET_PC
-    row(236, "CHECK FOR UPDATES", c.update_check ? "ON" : "OFF", sel == 3, 0, c.update_check, 0);
-    if (debug_n() == 5) {
-        row(284, "NEW VERSION", upd.latest, sel == 4, 0, 1, 0);
-        if (sel == 4) text(64, 322, selfupd_available(&upd, exe_dir) ? "PRESS A TO UPDATE" : "PRESS A TO OPEN THE PAGE", 15, C_NOTE);
+    row(188, "EXPORT LOGS", "ZIP", sel == 2, 0, 0, 0);
+    row(236, "CLEAN LOGS", "ASK", sel == 3, 0, 0, 0);
+    row(284, "CHECK FOR UPDATES", c.update_check ? "ON" : "OFF", sel == 4, 0, c.update_check, 0);
+    if (debug_n() == 6) {
+        row(332, "NEW VERSION", upd.latest, sel == 5, 0, 1, 0);
+        if (sel == 5) text(64, 368, selfupd_available(&upd, exe_dir) ? "PRESS A TO UPDATE" : "PRESS A TO OPEN THE PAGE", 15, C_NOTE);
     }
 #endif
-    if (status[0]) text(64, 350, status, 16, C_GREEN);
-    text(64, 380, "SEND LOGS uploads the logs and your save (RPG data) to the developer.", 15, C_NOTE);
-    text(64, 400, "Then open an issue on GitHub and say what happened.", 15, C_NOTE);
+    if (status[0]) text(64, 390, status, 15, C_GREEN);
+    text(64, 414, "EXPORT LOGS saves a ZIP in the settings folder; SEND LOGS uploads it.", 14, C_NOTE);
+    text(64, 434, "The ZIP includes game logs and crash reports.", 14, C_NOTE);
 #ifdef DW3_LAUNCHER_STAMP
     {
         char bld[96];
         snprintf(bld, sizeof(bld), "BUILD: %s", DW3_LAUNCHER_STAMP);
-        text(64, 428, bld, 14, strstr(DW3_LAUNCHER_STAMP, "-dirty") ? C_GOLD : C_NOTE);
+        text(64, 454, bld, 13, strstr(DW3_LAUNCHER_STAMP, "-dirty") ? C_GOLD : C_NOTE);
     }
 #endif
     foot_std("RUN");
@@ -2157,7 +2186,7 @@ static void on_press(int code) {
         if (is_select) {
             if (su.state != SU_READY) { selfupd_cancel(); su_on = 0; } /* a staged update keeps waiting; SELECT only hides it */
             update_asked = 0; /* later or cancelled: PLAY asks again */
-            go(S_DEBUG, 4, -1, 284 + 14);
+            go(S_DEBUG, 5, -1, 332 + 14);
             return;
         }
         load_press(code);
@@ -2285,6 +2314,7 @@ static void on_press(int code) {
             case 6: c.btext = c.btext == 2 ? 1 : 2; break; /* SKIP <-> ASYNC: the original boxes are gone */
             case GAME_RAIDER_ROW: c.raider = !c.raider; break;
             case GAME_MP_ROLE_ROW: c.mp_role = (c.mp_role + s + 3) % 3; break;
+            case GAME_MP_SERVER_ROW: cfg_mp_server_edit_begin(&c); break;
             case GAME_DISC_ROW:
                 if (ok) {
                     browse_start_dir(b_dir, sizeof(b_dir));
@@ -2676,18 +2706,21 @@ static void on_press(int code) {
         if (sel == 1 && ok) {
             send_logs();
         }
-        if (sel == 2 && ok) { start_trans(1, 188 + 14); screen = S_CLEAN; }
 #ifdef DW3_TARGET_PC
-        if (sel == 3 && (ok || d)) {
+        if (sel == 2 && ok) export_logs();
+        if (sel == 3 && ok) { start_trans(1, 236 + 14); screen = S_CLEAN; }
+        if (sel == 4 && (ok || d)) {
             c.update_check = !c.update_check;
             cfg_save(&c);
             update_check_start(game_dir, DW3_LAUNCHER_VERSION, c.update_check);
         }
-        if (sel == 4 && ok) {
+        if (sel == 5 && ok) {
             update_poll(&upd);
             if (upd.state == UPDATE_AVAILABLE && selfupd_available(&upd, exe_dir)) start_update();
             else if (upd.state == UPDATE_AVAILABLE && plat_open_url(upd.url) != 0) snprintf(status, sizeof(status), "OPEN %s", upd.url);
         }
+#else
+        if (sel == 2 && ok) { start_trans(1, 188 + 14); screen = S_CLEAN; }
 #endif
         break;
     case S_LED:
@@ -2720,8 +2753,8 @@ static void on_press(int code) {
         if (ok) { app_reset_cfg(&c); go(S_HOME, 0, -1, 92 + 14); }
         break;
     case S_CLEAN:
-        if (back) { start_trans(-1, 188 + 14); screen = S_DEBUG; }
-        if (ok) { snprintf(status, sizeof(status), "REMOVED %d FILES", logs_clean()); start_trans(-1, 188 + 14); screen = S_DEBUG; }
+        if (back) { start_trans(-1, 236 + 14); screen = S_DEBUG; }
+        if (ok) { snprintf(status, sizeof(status), "REMOVED %d FILES", logs_clean()); start_trans(-1, 236 + 14); screen = S_DEBUG; }
         break;
     case S_COMMUNITY: {
         static const char *const urls[] = {
@@ -3484,7 +3517,7 @@ static int self_test(const char *root) {
         update_poll(&u);
         check(u.state == UPDATE_AVAILABLE && !strcmp(u.latest, "v99.0.0") && !strncmp(u.url, "https://github.com/", 19),
               "update notice: a newer release in update.cache is told without a request");
-        check(debug_n() == 5, "update notice: the DEBUG screen gets its NEW VERSION row");
+        check(debug_n() == 6, "update notice: the DEBUG screen gets its NEW VERSION row");
     }
 #endif
     /* Every screen draws. */
@@ -3897,6 +3930,10 @@ int main(int argc, char **argv) {
          * keyboard's do not: Enter or Z confirms and X, Esc or Backspace goes back, as the footer says. */
         if (ev.key && !capture && ev.code == K_SOUTH) ev.code = btn_ok();
         else if (ev.key && !capture && ev.code == K_EAST) ev.code = btn_back();
+        if (r > 0 && cfg_mp_server_editing()) {
+            cfg_mp_server_edit_event(&c, ev.code, ev.text);
+            continue;
+        }
         if (r > 0 && ev.code) {
             if (ev.down) on_press(ev.code);
             else if (capture && screen == S_CONTROLS && sel == A_COUNT + 1 && cap_n == 1 && ev.code == cap_btns[0]) {
@@ -3976,7 +4013,7 @@ int main(int argc, char **argv) {
             selfupd_poll(&su);
             if (su.state == SU_FAILED) {
                 su_on = 0;
-                if (screen == S_UPDATING) go(S_DEBUG, 4, -1, 284 + 14);
+                if (screen == S_UPDATING) go(S_DEBUG, 5, -1, 332 + 14);
                 snprintf(status, sizeof(status), "UPDATE FAILED: %.120s", su.text);
             }
         }

@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stddef.h>
 #include <string.h>
+#include <SDL3/SDL.h>
 
 #include "common.h"
 #include "cdload.h"
@@ -20,8 +21,10 @@
 #include "dw3_mp_transport.h"
 
 extern FieldstgActor *fieldstg_actor_create(s32 id, s32 type, s32 vram, FieldstgPlacedActor *placed);
+extern void object_set_step(Object *obj, s32 value);
 extern void fieldstg_actor_set_move(FieldstgActor *actor, s32 pad_dir);
 extern void fieldstg_start_battle(s32 battle);
+static void raider_remote_control(FieldstgActor *actor);
 extern s32 port_inn_save_screen(s32 map);
 extern int dw3_velvet_in_room(void);
 extern void port_log(const char *fmt, ...);
@@ -52,6 +55,7 @@ extern s32 fieldstg_actor_box_count;
 #define RAIDER_BATTLE_MUSIC 0x60880000
 #define RAIDER_POOL_SIZE 15
 #define RAIDER_VRAM_SCAN_LIMIT 4
+#define PLAYER_RAIDER_VRAM_SCAN_LIMIT 20
 
 static int raider_battle_flag;
 static u32 raider_rng_state = 0xA341316Cu;
@@ -62,12 +66,35 @@ static int multiplayer_boot_checked;
 static int multiplayer_started;
 static int multiplayer_matched;
 static int multiplayer_role_defender;
+static int multiplayer_role_known;
+static Uint64 multiplayer_retry_after_ms;
 static uint32_t multiplayer_frame;
 static uint32_t multiplayer_last_remote_frame;
 static int multiplayer_have_remote_frame;
 static Dw3MpRaidPhase multiplayer_remote_phase = DW3_MP_PHASE_FIELD;
 static Dw3MpPose multiplayer_remote_pose;
 static int multiplayer_remote_pose_valid;
+static s32 multiplayer_local_input_idle_ticks;
+static Dw3MpPose multiplayer_remote_target_pose;
+static Dw3MpPose multiplayer_remote_target_previous_pose;
+static int multiplayer_remote_target_pose_valid;
+static int multiplayer_remote_target_previous_valid;
+static int multiplayer_remote_target_pose_logged;
+static s32 multiplayer_remote_rejoin_map = RAIDER_MAP_UNUSED;
+static s32 multiplayer_remote_rejoin_requested_map = RAIDER_MAP_UNUSED;
+static int multiplayer_remote_rejoin_pose_ready;
+static FieldstgActor *multiplayer_remote_target_actor;
+static s32 multiplayer_remote_target_actor_map = RAIDER_MAP_UNUSED;
+static struct {
+    FieldstgActor *actor;
+    s32 map;
+    s32 sprite_file;
+    s32 anim;
+    s32 walk;
+    s32 reload;
+    void (*control)();
+    int active;
+} multiplayer_local_raider_avatar;
 static s32 multiplayer_last_state_map = RAIDER_MAP_UNUSED;
 static Dw3MpRaidPhase multiplayer_last_state = DW3_MP_PHASE_INVALID;
 
@@ -105,8 +132,11 @@ s32 def_raider_camera_model(s32 id) {
     return id == 381 && raider_battle_flag ? 382 : id;
 }
 
-static MessageWindow *raider_notice;
-static s32 raider_notice_ticks;
+static MessageWindow *ai_raider_notice;
+static s32 ai_raider_notice_ticks;
+static MessageWindow *player_raider_notice;
+static s32 player_raider_notice_ticks;
+static int player_raider_notice_blue;
 static int raider_rush_float_in_progress;
 static s16 raider_pool[RAIDER_POOL_SIZE];
 static s32 raider_pool_count;
@@ -182,28 +212,34 @@ static s32 raider_pick_random(const s16 *rolled, s32 rolled_count) {
     return 0;
 }
 
-static void raider_indicator_draw(void) {
+static void raider_indicator_draw(MessageWindow *notice, int blue) {
     GfxLayer *layer = gfx_module.funcs.get_layer(0x1004);
     POLY_F4 *p;
     const s32 w = 256, h = 36;
     s32 x = (320 - w) / 2;
     s32 y = (240 - h) / 2;
-    if (raider_notice == NULL || layer == NULL) return;
-    /* Dark red panel and four separate border strips, centered in the 320x240 game view. */
+    u8 panel_r = blue ? 8 : 72;
+    u8 panel_g = blue ? 20 : 8;
+    u8 panel_b = blue ? 72 : 16;
+    u8 edge_r = blue ? 64 : 255;
+    u8 edge_g = blue ? 160 : 48;
+    u8 edge_b = blue ? 255 : 56;
+    if (notice == NULL || layer == NULL) return;
+    /* Role-specific dark panel and bright border, centered in the 320x240 game view. */
     p = gfx_module.funcs.get_packet();
-    setPolyF4(p); setSemiTrans(p, 1); setRGB0(p, 72, 8, 16);
+    setPolyF4(p); setSemiTrans(p, 1); setRGB0(p, panel_r, panel_g, panel_b);
     setXY4(p, x, y, x+w, y, x, y+h, x+w, y+h);
     addPrim(layer->get_ot_entry(layer, 1), p); p++;
-    setPolyF4(p); setRGB0(p, 255, 48, 56);
+    setPolyF4(p); setRGB0(p, edge_r, edge_g, edge_b);
     setXY4(p, x, y, x+w, y, x, y+2, x+w, y+2);
     addPrim(layer->get_ot_entry(layer, 1), p); p++;
-    setPolyF4(p); setRGB0(p, 255, 48, 56);
+    setPolyF4(p); setRGB0(p, edge_r, edge_g, edge_b);
     setXY4(p, x, y+h-2, x+w, y+h-2, x, y+h, x+w, y+h);
     addPrim(layer->get_ot_entry(layer, 1), p); p++;
-    setPolyF4(p); setRGB0(p, 255, 48, 56);
+    setPolyF4(p); setRGB0(p, edge_r, edge_g, edge_b);
     setXY4(p, x, y, x+2, y, x, y+h, x+2, y+h);
     addPrim(layer->get_ot_entry(layer, 1), p); p++;
-    setPolyF4(p); setRGB0(p, 255, 48, 56);
+    setPolyF4(p); setRGB0(p, edge_r, edge_g, edge_b);
     setXY4(p, x+w-2, y, x+w, y, x+w-2, y+h, x+w, y+h);
     addPrim(layer->get_ot_entry(layer, 1), p); p++;
     gfx_module.funcs.set_packet(p);
@@ -224,22 +260,29 @@ static void raider_ascii_to_glyph(const char *s, u8 *out, s32 cap) {
     out[n] = 0;
 }
 
-static void raider_notice_open(void) {
-    static u8 text[64];
-    raider_ascii_to_glyph("RED GHOST APPROACH", text, sizeof(text));
-    raider_notice = message_create_window(0x1004, 1, 0xA0, 0x22);
-    if (raider_notice != NULL) {
-        raider_notice->set_ot_depth(raider_notice, 0);
-        raider_notice->set_text(raider_notice, text, -1);
+static void raider_notice_open_variant(MessageWindow **notice, s32 *ticks, const char *label, int blue) {
+    static u8 red_text[64];
+    static u8 blue_text[64];
+    u8 *text = blue ? blue_text : red_text;
+    raider_ascii_to_glyph(label, text, 64);
+    *notice = message_create_window(0x1004, 1, 0xA0, 0x22);
+    if (*notice != NULL) {
+        (*notice)->set_ot_depth(*notice, 0);
+        (*notice)->set_text(*notice, text, -1);
         /* `set_center` controls the transform pivot; measure the glyph run and move its right
          * anchor so the actual text, rather than the pivot, is centered in the panel. */
-        raider_notice->measure(raider_notice, 1);
-        raider_notice->set_pos(raider_notice, (s16)(160 + raider_notice->measured_width / 2), 120);
-        raider_notice->set_palette(raider_notice, 1);
-        raider_notice->set_center(raider_notice, 0, 0);
-        raider_notice->set_semi_trans(raider_notice, 1);
-        raider_notice_ticks = records_60hz ? 240 : 200;
+        (*notice)->measure(*notice, 1);
+        (*notice)->set_pos(*notice, (s16)(160 + (*notice)->measured_width / 2), 120);
+        (*notice)->set_palette(*notice, 1);
+        (*notice)->set_center(*notice, 0, 0);
+        (*notice)->set_semi_trans(*notice, 1);
+        *ticks = records_60hz ? 240 : 200;
+        if (notice == &player_raider_notice) player_raider_notice_blue = blue;
     }
+}
+
+static void raider_notice_open(MessageWindow **notice, s32 *ticks) {
+    raider_notice_open_variant(notice, ticks, "RED GHOST APPROACH", 0);
 }
 
 typedef struct RaiderState {
@@ -296,9 +339,12 @@ static s32 raider_path_probe_count;
 static s32 raider_collision_probe_count;
 
 static void multiplayer_stop(void) {
+    int was_started = multiplayer_started;
     if (multiplayer_started) dw3_mp_transport_stop();
     multiplayer_started = 0;
     multiplayer_matched = 0;
+    multiplayer_boot_checked = 0;
+    multiplayer_retry_after_ms = SDL_GetTicks() + (was_started ? 2000 : 0);
     def_raider_remote_session(0);
 }
 
@@ -324,9 +370,186 @@ static void multiplayer_send_pose(FieldstgActor *actor, s32 map) {
     if (dw3_mp_pose_frame(&pose, frame, sizeof(frame)) >= 0) (void)dw3_mp_transport_send(frame);
 }
 
+static void multiplayer_send_target_pose(FieldstgActor *actor, s32 map) {
+    Dw3MpPose pose;
+    char frame[160];
+    if (!multiplayer_started || !multiplayer_matched || !multiplayer_role_defender || actor == NULL) return;
+    pose.frame = multiplayer_frame++;
+    pose.map = map < 0 ? 0 : map;
+    pose.x = actor->pixel_pos.x;
+    pose.y = actor->pixel_pos.y;
+    pose.direction = actor->dir;
+    pose.actor_id = actor->base.key1;
+    if (dw3_mp_target_pose_frame(&pose, frame, sizeof(frame)) >= 0) (void)dw3_mp_transport_send(frame);
+}
+
+static void multiplayer_remote_target_update(FieldstgActor *player, s32 map) {
+    static FieldstgPlacedActor placed;
+    u8 used_vram[20] = { 0 };
+    s32 i, vram_place = -1;
+    s32 render_x, render_y;
+    int moving = multiplayer_remote_target_previous_valid &&
+                 multiplayer_remote_target_previous_pose.map == map &&
+                 (multiplayer_remote_target_pose.x != multiplayer_remote_target_previous_pose.x ||
+                  multiplayer_remote_target_pose.y != multiplayer_remote_target_previous_pose.y);
+
+    if (multiplayer_remote_target_actor != NULL && multiplayer_remote_target_actor_map != map) {
+        /* The map loader replaced the old field heap. Never touch the old actor pointer. */
+        multiplayer_remote_target_actor = NULL;
+        multiplayer_remote_target_actor_map = RAIDER_MAP_UNUSED;
+    }
+    if (!multiplayer_remote_target_pose_valid || multiplayer_remote_phase != DW3_MP_PHASE_FIELD ||
+        multiplayer_remote_target_pose.map != map) {
+        if (multiplayer_remote_target_actor != NULL && multiplayer_remote_target_actor_map == map)
+            heap_objects.stop((Object *)multiplayer_remote_target_actor);
+        multiplayer_remote_target_actor = NULL;
+        multiplayer_remote_target_actor_map = RAIDER_MAP_UNUSED;
+        return;
+    }
+    render_x = multiplayer_remote_target_pose.x;
+    render_y = multiplayer_remote_target_pose.y;
+    if (multiplayer_remote_target_previous_valid && multiplayer_remote_target_previous_pose.map == map) {
+        u32 frame_span = multiplayer_remote_target_pose.frame - multiplayer_remote_target_previous_pose.frame;
+        s32 source_ticks = (s32)(frame_span / 2);
+        s32 vx, vy;
+        if (source_ticks < 1) source_ticks = 1;
+        vx = (multiplayer_remote_target_pose.x - multiplayer_remote_target_previous_pose.x) / source_ticks;
+        vy = (multiplayer_remote_target_pose.y - multiplayer_remote_target_previous_pose.y) / source_ticks;
+        if (vx > 6) vx = 6;
+        if (vx < -6) vx = -6;
+        if (vy > 6) vy = 6;
+        if (vy < -6) vy = -6;
+        /* The newest pose has already spent one network trip in transit. Predict two field ticks so the
+         * Raider-side Defender proxy stays visually close to the live Defender without delaying input. */
+        render_x += vx * 2;
+        render_y += vy * 2;
+        if (render_x < 0) render_x = 0;
+        if (render_x > 32767) render_x = 32767;
+        if (render_y < 0) render_y = 0;
+        if (render_y > 32767) render_y = 32767;
+    }
+    if (multiplayer_remote_target_actor != NULL &&
+        multiplayer_remote_target_actor->base.key1 != multiplayer_remote_target_pose.actor_id) {
+        heap_objects.stop((Object *)multiplayer_remote_target_actor);
+        multiplayer_remote_target_actor = NULL;
+        multiplayer_remote_target_actor_map = RAIDER_MAP_UNUSED;
+    }
+    if (multiplayer_remote_target_actor == NULL) {
+        if (fieldstg_stage.vram_places == NULL || player == NULL) return;
+        for (i = 0; i < 100; i++) {
+            Object *object = heap_objects.objects[i];
+            if (object != NULL && object->kind == 5) {
+                FieldstgActor *actor = (FieldstgActor *)object;
+                ptrdiff_t place;
+                if (actor->vram == NULL) continue;
+                place = actor->vram - (fieldstg_stage.vram_places + 2);
+                if (place >= 0 && place < 20) used_vram[place] = 1;
+            }
+        }
+        for (i = 0; i < PLAYER_RAIDER_VRAM_SCAN_LIMIT; i++) {
+            FieldstgVramPlace *place = &fieldstg_stage.vram_places[i + 2];
+            if (!used_vram[i] && (place->tpage_x != 0 || place->image_x != 0)) {
+                vram_place = i;
+                break;
+            }
+        }
+        if (vram_place < 0) {
+            port_log("multiplayer: no free field sprite VRAM place for Defender avatar on map 0x%X", map);
+            return;
+        }
+        memset(&placed, 0, sizeof(placed));
+        placed.id = (s16)multiplayer_remote_target_pose.actor_id;
+        placed.vram_place = (s16)vram_place;
+        placed.x = (s16)render_x;
+        placed.y = (s16)render_y;
+        placed.dir = (s16)multiplayer_remote_target_pose.direction;
+        multiplayer_remote_target_actor = fieldstg_actor_create(placed.id, 1, vram_place, &placed);
+        if (multiplayer_remote_target_actor == NULL) return;
+        multiplayer_remote_target_actor_map = map;
+        multiplayer_remote_target_actor->base.key2 = 1;
+        port_log("multiplayer: Defender avatar proxy created on map 0x%X (actor=%d vram_place=%d)",
+                 map, placed.id, vram_place);
+    }
+    multiplayer_remote_target_actor = (FieldstgActor *)heap_objects.try_run((Object *)multiplayer_remote_target_actor);
+    if (multiplayer_remote_target_actor == NULL) {
+        multiplayer_remote_target_actor_map = RAIDER_MAP_UNUSED;
+        return;
+    }
+    multiplayer_remote_target_actor->pos.x = render_x << 8;
+    multiplayer_remote_target_actor->pos.y = render_y << 8;
+    multiplayer_remote_target_actor->pixel_pos.x = render_x;
+    multiplayer_remote_target_actor->pixel_pos.y = render_y;
+    multiplayer_remote_target_actor->dir = multiplayer_remote_target_pose.direction;
+    multiplayer_remote_target_actor->depth = player->depth;
+    if (moving) {
+        multiplayer_remote_target_actor->walk = 1;
+        if (multiplayer_remote_target_actor->base.step != 2)
+            object_set_step((Object *)multiplayer_remote_target_actor, 2);
+    } else {
+        multiplayer_remote_target_actor->walk = 0;
+        if (multiplayer_remote_target_actor->base.step == 2)
+            object_set_step((Object *)multiplayer_remote_target_actor, 1);
+    }
+}
+
+static void multiplayer_remote_target_clear_actor(void) {
+    s32 map = gamestate_data.funcs.get_map != NULL ? gamestate_data.funcs.get_map() : RAIDER_MAP_UNUSED;
+    if (multiplayer_remote_target_actor != NULL && multiplayer_remote_target_actor_map == map)
+        heap_objects.stop((Object *)multiplayer_remote_target_actor);
+    multiplayer_remote_target_actor = NULL;
+    multiplayer_remote_target_actor_map = RAIDER_MAP_UNUSED;
+}
+
+static int multiplayer_local_actor_is_live(FieldstgActor *actor) {
+    s32 i;
+    if (actor == NULL) return 0;
+    for (i = 0; i < 100; i++) {
+        if (heap_objects.objects[i] == (Object *)actor && heap_objects.objects[i]->kind == 5) return 1;
+    }
+    return 0;
+}
+
+static void multiplayer_restore_local_raider_avatar(void) {
+    FieldstgActor *actor = multiplayer_local_raider_avatar.actor;
+    if (multiplayer_local_raider_avatar.active && multiplayer_local_actor_is_live(actor)) {
+        actor->control = multiplayer_local_raider_avatar.control;
+        actor->sprite_file = multiplayer_local_raider_avatar.sprite_file;
+        actor->anim = multiplayer_local_raider_avatar.anim;
+        actor->loaded_anim = -1;
+        actor->walk = multiplayer_local_raider_avatar.walk;
+        actor->reload = 1;
+    }
+    memset(&multiplayer_local_raider_avatar, 0, sizeof(multiplayer_local_raider_avatar));
+    multiplayer_local_raider_avatar.map = RAIDER_MAP_UNUSED;
+}
+
+static void multiplayer_use_local_raider_avatar(FieldstgActor *actor, s32 map) {
+    if (multiplayer_local_raider_avatar.active &&
+        (multiplayer_local_raider_avatar.actor != actor || multiplayer_local_raider_avatar.map != map))
+        multiplayer_restore_local_raider_avatar();
+    if (!multiplayer_local_raider_avatar.active) {
+        multiplayer_local_raider_avatar.actor = actor;
+        multiplayer_local_raider_avatar.map = map;
+        multiplayer_local_raider_avatar.sprite_file = actor->sprite_file;
+        multiplayer_local_raider_avatar.anim = actor->anim;
+        multiplayer_local_raider_avatar.walk = actor->walk;
+        multiplayer_local_raider_avatar.reload = actor->reload;
+        multiplayer_local_raider_avatar.control = actor->control;
+        multiplayer_local_raider_avatar.active = 1;
+        port_log("multiplayer: using local player actor as Raider Red Ghost on map 0x%X", map);
+        if (player_raider_notice == NULL)
+            raider_notice_open_variant(&player_raider_notice, &player_raider_notice_ticks, "TARGET FOUND", 1);
+    }
+    actor->sprite_file = 0x01870070;
+    actor->loaded_anim = -1;
+    actor->reload = 1;
+    actor->control = raider_remote_control;
+}
+
 static void multiplayer_boot(void) {
     const char *url, *role;
     if (multiplayer_boot_checked) return;
+    if (SDL_GetTicks() < multiplayer_retry_after_ms) return;
     multiplayer_boot_checked = 1;
     url = getenv("DW3_MP_SERVER");
     role = getenv("DW3_MP_ROLE");
@@ -336,9 +559,19 @@ static void multiplayer_boot(void) {
         return;
     }
     multiplayer_role_defender = strcmp(role, "defender") == 0;
+    multiplayer_role_known = 1;
     multiplayer_started = dw3_mp_transport_start(url, role);
-    if (!multiplayer_started) port_log("multiplayer: could not start WSS transport");
+    if (!multiplayer_started) {
+        port_log("multiplayer: could not start transport; retrying");
+        multiplayer_boot_checked = 0;
+        multiplayer_retry_after_ms = SDL_GetTicks() + 5000;
+    }
     else port_log("multiplayer: matchmaking as %s", role);
+}
+
+int def_multiplayer_raider_active(void) {
+    return multiplayer_role_known && multiplayer_started && multiplayer_matched && !multiplayer_role_defender &&
+           player_raider_session;
 }
 
 static void multiplayer_poll(void) {
@@ -354,6 +587,14 @@ static void multiplayer_poll(void) {
             multiplayer_have_remote_frame = 0;
             multiplayer_remote_phase = DW3_MP_PHASE_FIELD;
             multiplayer_remote_pose_valid = 0;
+            multiplayer_local_input_idle_ticks = 0;
+            multiplayer_remote_target_pose_valid = 0;
+            multiplayer_remote_target_previous_valid = 0;
+            multiplayer_remote_target_pose_logged = 0;
+            multiplayer_remote_rejoin_map = RAIDER_MAP_UNUSED;
+            multiplayer_remote_rejoin_requested_map = RAIDER_MAP_UNUSED;
+            multiplayer_remote_rejoin_pose_ready = 0;
+            multiplayer_remote_target_clear_actor();
             multiplayer_last_state_map = RAIDER_MAP_UNUSED;
             multiplayer_last_state = DW3_MP_PHASE_INVALID;
             def_raider_remote_session(1);
@@ -362,21 +603,31 @@ static void multiplayer_poll(void) {
             port_log("multiplayer: peer disconnected; ending session");
             if (multiplayer_role_defender) {
                 s32 map = gamestate_data.funcs.get_map != NULL ? gamestate_data.funcs.get_map() : RAIDER_MAP_UNUSED;
-                if (player_raider.map == map) player_raider_remove_actor();
+                if (player_raider.map == map) {
+                    player_raider_remove_actor();
+                    if (player_raider_notice != NULL) heap_objects.stop((Object *)player_raider_notice);
+                }
                 else player_raider.actor = NULL;
-                player_raider_session = 0;
-                player_raider.active = 0;
-                player_raider.target = NULL;
-                player_raider.map_rejoin_pending = 0;
-                player_raider.battle_paused = 0;
-                player_raider_pad_dir = 0;
-                player_raider_input_ticks = 0;
-                multiplayer_matched = 0;
-                multiplayer_remote_pose_valid = 0;
-                port_log("multiplayer: Defender returned to automatic matchmaking queue");
-            } else {
-                multiplayer_stop();
+                player_raider_notice = NULL;
+                player_raider_notice_ticks = 0;
+                port_log("multiplayer: Defender reconnecting to matchmaking");
             }
+            player_raider_session = 0;
+            player_raider.active = 0;
+            player_raider.target = NULL;
+            player_raider.map_rejoin_pending = 0;
+            player_raider.battle_paused = 0;
+            player_raider_pad_dir = 0;
+            player_raider_input_ticks = 0;
+            multiplayer_remote_pose_valid = 0;
+            multiplayer_local_input_idle_ticks = 0;
+            multiplayer_remote_target_pose_valid = 0;
+            multiplayer_remote_target_previous_valid = 0;
+            multiplayer_remote_rejoin_map = RAIDER_MAP_UNUSED;
+            multiplayer_remote_rejoin_requested_map = RAIDER_MAP_UNUSED;
+            multiplayer_remote_rejoin_pose_ready = 0;
+            multiplayer_remote_target_clear_actor();
+            multiplayer_stop();
         } else if (control.kind == DW3_MP_CONTROL_RAID_MESSAGE) {
             int fresh = !multiplayer_have_remote_frame || (int32_t)(control.frame - multiplayer_last_remote_frame) > 0;
             if (!fresh) continue;
@@ -387,11 +638,25 @@ static void multiplayer_poll(void) {
             } else if (!multiplayer_role_defender && strcmp(control.raid_type, "raid.state") == 0) {
                 multiplayer_remote_phase = control.phase;
                 if (control.phase != DW3_MP_PHASE_FIELD) {
+                    multiplayer_remote_rejoin_map = RAIDER_MAP_UNUSED;
+                    multiplayer_remote_rejoin_requested_map = RAIDER_MAP_UNUSED;
+                    multiplayer_remote_rejoin_pose_ready = 0;
+                    multiplayer_remote_target_previous_valid = 0;
                     player_raider.actor = NULL;
                     player_raider.target = NULL;
                     player_raider.map_rejoin_pending = player_raider.active;
                     player_raider.battle_paused = player_raider.active;
+                    multiplayer_remote_target_clear_actor();
+                    multiplayer_restore_local_raider_avatar();
                 } else {
+                    s32 local_map = gamestate_data.funcs.get_map != NULL
+                        ? gamestate_data.funcs.get_map() : RAIDER_MAP_UNUSED;
+                    if (control.map != local_map) {
+                        multiplayer_remote_rejoin_map = control.map;
+                        multiplayer_remote_rejoin_requested_map = RAIDER_MAP_UNUSED;
+                        multiplayer_remote_rejoin_pose_ready =
+                            multiplayer_remote_target_pose_valid && multiplayer_remote_target_pose.map == control.map;
+                    }
                     player_raider.map_rejoin_pending = player_raider.active;
                     player_raider.battle_paused = 0;
                 }
@@ -402,6 +667,28 @@ static void multiplayer_poll(void) {
                 multiplayer_remote_pose.y = control.y;
                 multiplayer_remote_pose.direction = control.direction;
                 multiplayer_remote_pose_valid = 1;
+            } else if (!multiplayer_role_defender && strcmp(control.raid_type, "raid.target") == 0) {
+                if (!multiplayer_remote_target_pose_logged) {
+                    port_log("multiplayer: received Defender avatar pose on map 0x%X (actor=%d at %d,%d)",
+                             control.map, control.actor_id, control.x, control.y);
+                    multiplayer_remote_target_pose_logged = 1;
+                }
+                if (multiplayer_remote_target_pose_valid && multiplayer_remote_target_pose.map == control.map) {
+                    multiplayer_remote_target_previous_pose = multiplayer_remote_target_pose;
+                    multiplayer_remote_target_previous_valid = 1;
+                } else {
+                    multiplayer_remote_target_previous_valid = 0;
+                }
+                multiplayer_remote_target_pose.frame = control.frame;
+                multiplayer_remote_target_pose.map = control.map;
+                multiplayer_remote_target_pose.x = control.x;
+                multiplayer_remote_target_pose.y = control.y;
+                multiplayer_remote_target_pose.direction = control.direction;
+                multiplayer_remote_target_pose.actor_id = control.actor_id;
+                multiplayer_remote_target_pose_valid = 1;
+                if (multiplayer_remote_phase == DW3_MP_PHASE_FIELD &&
+                    control.map == multiplayer_remote_rejoin_map)
+                    multiplayer_remote_rejoin_pose_ready = 1;
             }
         }
     }
@@ -1060,30 +1347,36 @@ static int raider_velvet_blocked(s32 map) {
 /* Velvet Room replaces field actors and runs story transitions of its own. Drop any
  * stale Raider state there and never carry the invasion into the room. */
 static void raider_suppress_velvet(s32 map) {
-    int had_raider = raider.active || raider.actor != NULL || raider_notice != NULL;
+    int had_raider = raider.active || raider.actor != NULL || ai_raider_notice != NULL;
     if (raider.map == map) {
         if (raider.actor != NULL) heap_objects.stop((Object *)raider.actor);
-        if (raider_notice != NULL) heap_objects.stop((Object *)raider_notice);
+        if (ai_raider_notice != NULL) heap_objects.stop((Object *)ai_raider_notice);
     }
     raider.actor = NULL;
-    raider_notice = NULL;
-    raider_notice_ticks = 0;
+    ai_raider_notice = NULL;
+    ai_raider_notice_ticks = 0;
     raider.active = 0;
     raider.target = NULL;
     raider.waypoint_valid = 0;
     raider.map_rejoin_pending = 0;
     raider.battle_paused = 0;
     raider.map = map;
-    if (player_raider_session) {
-        def_raider_remote_session(0);
-        player_raider_end_session(map);
-    }
     if (had_raider) port_log("raider: suppressed in Velvet Room on map 0x%X", map);
 }
 
 int def_raider_is_actor(const void *actor) {
     return actor != NULL && ((raider.active && actor == raider.actor) ||
                              (player_raider.active && actor == player_raider.actor));
+}
+
+int def_multiplayer_raider_avatar_is_actor(const void *actor) {
+    s32 map;
+    if (actor == NULL || !multiplayer_local_raider_avatar.active || !player_raider_session ||
+        !multiplayer_started || !multiplayer_matched || multiplayer_role_defender ||
+        actor != multiplayer_local_raider_avatar.actor) return 0;
+    map = gamestate_data.funcs.get_map != NULL ? gamestate_data.funcs.get_map() : RAIDER_MAP_UNUSED;
+    return multiplayer_local_raider_avatar.map == map &&
+           ((const FieldstgActor *)actor)->control == raider_remote_control;
 }
 
 int def_raider_is_ai_actor(const void *actor) {
@@ -1120,10 +1413,14 @@ void def_raider_remote_input(int pad_dir) {
 void def_raider_reset(void) {
     multiplayer_stop();
     /* The caller is replacing the field/game heap. Never dereference an object from the old heap here. */
+    memset(&multiplayer_local_raider_avatar, 0, sizeof(multiplayer_local_raider_avatar));
+    multiplayer_local_raider_avatar.map = RAIDER_MAP_UNUSED;
     memset(&raider, 0, sizeof(raider));
     raider.map = RAIDER_MAP_UNUSED;
-    raider_notice = NULL;
-    raider_notice_ticks = 0;
+    ai_raider_notice = NULL;
+    ai_raider_notice_ticks = 0;
+    player_raider_notice = NULL;
+    player_raider_notice_ticks = 0;
     raider_rush_float_in_progress = 0;
     raider_battle_flag = 0;
     memset(&player_raider, 0, sizeof(player_raider));
@@ -1154,8 +1451,10 @@ void def_raider_reset(void) {
 void def_raider_savestate(struct PortState *s) {
     PORT_STATE_VAR(s, raider);
     PORT_STATE_VAR(s, player_raider);
-    PORT_STATE_VAR(s, raider_notice);
-    PORT_STATE_VAR(s, raider_notice_ticks);
+    PORT_STATE_VAR(s, ai_raider_notice);
+    PORT_STATE_VAR(s, ai_raider_notice_ticks);
+    PORT_STATE_VAR(s, player_raider_notice);
+    PORT_STATE_VAR(s, player_raider_notice_ticks);
     PORT_STATE_VAR(s, raider_rush_float_in_progress);
     PORT_STATE_VAR(s, raider_battle_flag);
     PORT_STATE_VAR(s, raider_rng_state);
@@ -1214,21 +1513,16 @@ static void raider_end(void) {
  * the transition. The pointers are deliberately dropped; the warp owns the
  * heap teardown. */
 void def_raider_submarimon_warp(void) {
-    int had_raider = raider.active || raider.actor != NULL || raider_notice != NULL;
+    int had_raider = raider.active || raider.actor != NULL || ai_raider_notice != NULL;
 
     raider.actor = NULL;
-    raider_notice = NULL;
-    raider_notice_ticks = 0;
+    ai_raider_notice = NULL;
+    ai_raider_notice_ticks = 0;
     raider.active = 0;
     raider.target = NULL;
     raider.waypoint_valid = 0;
     raider.map_rejoin_pending = 0;
     raider.battle_paused = 0;
-    if (player_raider_session || player_raider.active || player_raider.actor != NULL) {
-        def_raider_remote_session(0);
-        player_raider_disarm_for_contact_battle();
-        port_log("player raider: disconnected for Submarimon warp");
-    }
     if (had_raider) {
         port_log("raider: suppressed for Submarimon warp");
     }
@@ -1242,11 +1536,11 @@ static void raider_disarm_for_battle(void) {
     raider.target = NULL;
     raider.waypoint_valid = 0;
     raider.battle_paused = 0;
-    if (raider_notice != NULL) {
+    if (ai_raider_notice != NULL) {
         /* The field heap is about to be replaced by battle setup; avoid stopping another heap
          * object from inside this callback and simply drop the pointer. */
-        raider_notice = NULL;
-        raider_notice_ticks = 0;
+        ai_raider_notice = NULL;
+        ai_raider_notice_ticks = 0;
     }
 }
 
@@ -1262,15 +1556,15 @@ void def_raider_battle_prepare(int battle) {
         s32 map = gamestate_data.funcs.get_map != NULL ? gamestate_data.funcs.get_map() : 0;
         multiplayer_send_state(map, DW3_MP_PHASE_BATTLE);
     }
-    if (raider.active || raider.actor != NULL || raider_notice != NULL) {
+    if (raider.active || raider.actor != NULL || ai_raider_notice != NULL) {
         /* Keep the invasion alive across a normal wild battle. FIELDSTG will
          * replace the field heap, so only discard pointers into that heap;
          * age_ticks and interval_ticks remain the global challenge clock. */
         port_log("raider: preserving invasion across battle %d (age=%d/%d)",
                  battle, raider.age_ticks, raider_lifetime_ticks());
         raider.actor = NULL;
-        raider_notice = NULL;
-        raider_notice_ticks = 0;
+        ai_raider_notice = NULL;
+        ai_raider_notice_ticks = 0;
         raider.target = NULL;
         raider.waypoint_valid = 0;
         raider.map_rejoin_pending = raider.active;
@@ -1280,6 +1574,8 @@ void def_raider_battle_prepare(int battle) {
         port_log("player raider: hiding through target battle %d", battle);
         player_raider.actor = NULL;
         player_raider.target = NULL;
+        player_raider_notice = NULL;
+        player_raider_notice_ticks = 0;
         player_raider.map_rejoin_pending = player_raider.active;
         player_raider.battle_paused = 1;
         player_raider_pad_dir = 0;
@@ -1387,8 +1683,45 @@ static int raider_spawn(FieldstgActor *player, s32 map, s32 map_rejoin) {
     raider_blocked_count = 0;
     port_log("raider: appeared on map 0x%X at %d,%d (sprite=%08X vram_place=%d)",
              map, p.x, p.y, (u32)raider.actor->sprite_file, vram_place);
-    raider_notice_open();
+    raider_notice_open(&ai_raider_notice, &ai_raider_notice_ticks);
     return 1;
+}
+
+static int player_raider_spawn_point_open(const FieldstgPos *p) {
+    s32 i;
+    if (!raider_spawn_point_open(p)) return 0;
+    for (i = 0; i < 100; i++) {
+        Object *object = heap_objects.objects[i];
+        FieldstgActor *other;
+        s32 clearance;
+        if (object == NULL || object->kind != 5) continue;
+        other = (FieldstgActor *)object;
+        clearance = other->width + 8;
+        if (abs(p->x - other->pixel_pos.x) <= clearance &&
+            abs(p->y - other->pixel_pos.y) <= clearance) return 0;
+    }
+    return 1;
+}
+
+static int player_raider_find_spawn_point(FieldstgActor *player, FieldstgPos *out, s32 map) {
+    s32 radius, dx, dy;
+    if (player == NULL || out == NULL) return 0;
+    for (radius = 4; radius <= 32; radius++) {
+        for (dy = -radius; dy <= radius; dy++) {
+            for (dx = -radius; dx <= radius; dx++) {
+                FieldstgPos candidate;
+                if (abs(dx) + abs(dy) != radius) continue;
+                candidate.x = player->pixel_pos.x + dx * RAIDER_PATH_CELL_PIXELS;
+                candidate.y = player->pixel_pos.y + dy * RAIDER_PATH_CELL_PIXELS;
+                if (!player_raider_spawn_point_open(&candidate)) continue;
+                *out = candidate;
+                port_log("player raider: fallback spawn tile at %d,%d radius=%d map=0x%X",
+                         candidate.x, candidate.y, radius, map);
+                return 1;
+            }
+        }
+    }
+    return 0;
 }
 
 /* Spawn the player-controlled Raider as an independent actor. VRAM ownership and spawn placement are recalculated
@@ -1418,7 +1751,7 @@ static int player_raider_spawn(FieldstgActor *player, s32 map, s32 map_rejoin) {
             if (place >= 0 && place < 20) used_vram[place] = 1;
         }
     }
-    for (i = 0; i < RAIDER_VRAM_SCAN_LIMIT; i++) {
+    for (i = 0; i < PLAYER_RAIDER_VRAM_SCAN_LIMIT; i++) {
         FieldstgVramPlace *place = &fieldstg_stage.vram_places[i + 2];
         if (!used_vram[i] && (place->tpage_x != 0 || place->image_x != 0)) {
             vram_place = i;
@@ -1433,10 +1766,10 @@ static int player_raider_spawn(FieldstgActor *player, s32 map, s32 map_rejoin) {
     for (i = 0; i < (map_rejoin ? 12 : 8); i++) {
         p.x = player->pixel_pos.x + (map_rejoin ? rejoin_offsets[i][0] : offsets[i][0]);
         p.y = player->pixel_pos.y + (map_rejoin ? rejoin_offsets[i][1] : offsets[i][1]);
-        if (raider_spawn_point_open(&p)) break;
+        if (player_raider_spawn_point_open(&p)) break;
     }
-    if (i == (map_rejoin ? 12 : 8) && !raider_find_spawn_point(player, &p)) {
-        port_log("player raider: no valid spawn tile on map 0x%X at %d,%d", map,
+    if (i == (map_rejoin ? 12 : 8) && !player_raider_find_spawn_point(player, &p, map)) {
+        port_log("player raider: no valid non-overlapping spawn tile on map 0x%X at %d,%d", map,
                  player->pixel_pos.x, player->pixel_pos.y);
         return 0;
     }
@@ -1461,7 +1794,7 @@ static int player_raider_spawn(FieldstgActor *player, s32 map, s32 map_rejoin) {
     player_raider.chase_delay_ticks = map_rejoin ? (records_60hz ? 60 : 50) : raider_wait_ticks();
     port_log("player raider: appeared on map 0x%X at %d,%d (sprite=%08X vram_place=%d)",
              map, p.x, p.y, (u32)player_raider.actor->sprite_file, vram_place);
-    if (raider_notice == NULL) raider_notice_open();
+    if (player_raider_notice == NULL) raider_notice_open(&player_raider_notice, &player_raider_notice_ticks);
     return 1;
 }
 
@@ -1482,12 +1815,88 @@ static void player_raider_disarm_for_contact_battle(void) {
     player_raider.active = 0;
     player_raider.map_rejoin_pending = 0;
     player_raider.battle_paused = 0;
+    player_raider_notice = NULL;
+    player_raider_notice_ticks = 0;
+}
+
+/* An AI Raider encounter replaces the field heap too. Suspend only the player's remote actor and keep
+ * its network session alive; def_raider_battle_prepare() and the next field frame resume it after battle. */
+static void player_raider_pause_for_ai_battle(void) {
+    if (!player_raider_session || !player_raider.active) return;
+    player_raider.actor = NULL;
+    player_raider.target = NULL;
+    player_raider.map_rejoin_pending = 1;
+    player_raider.battle_paused = 1;
+    player_raider_pad_dir = 0;
+    player_raider_input_ticks = 0;
+    player_raider_notice = NULL;
+    player_raider_notice_ticks = 0;
+    port_log("player raider: paused through independent AI Raider battle");
+}
+
+/* A Defender in an Inn, Velvet Room, or Submarimon transition cannot host the field actor. Keep the matched
+ * transport alive and advertise SAFE so the Raider can resume when the Defender returns to a normal field map. */
+static void player_raider_pause_for_safe_area(s32 map) {
+    if (player_raider.map == map) {
+        player_raider_remove_actor();
+        if (player_raider_notice != NULL) heap_objects.stop((Object *)player_raider_notice);
+    } else {
+        player_raider.actor = NULL;
+    }
+    player_raider_notice = NULL;
+    player_raider_notice_ticks = 0;
+    player_raider.target = NULL;
+    player_raider.active = 0;
+    player_raider.age_ticks = 0;
+    player_raider.interval_ticks = 0;
+    player_raider.spawned_once = 0;
+    player_raider.map_rejoin_pending = 1;
+    player_raider.battle_paused = 0;
+    player_raider_pad_dir = 0;
+    player_raider_input_ticks = 0;
+    player_raider.map = map;
+}
+
+static void player_raider_notice_update(s32 map, s32 frame_ticks) {
+    if (player_raider_notice != NULL && player_raider.map != map) {
+        /* A field transition owns the old heap; discard its notice pointer without touching it. */
+        player_raider_notice = NULL;
+        player_raider_notice_ticks = 0;
+        player_raider_notice_blue = 0;
+    }
+    if (player_raider_notice == NULL) return;
+    raider_indicator_draw(player_raider_notice, player_raider_notice_blue);
+    if (fieldstg_stage.menu_open || fieldstg_stage.event_running || fieldstg_stage.battle_starting) {
+        heap_objects.stop((Object *)player_raider_notice);
+        player_raider_notice = NULL;
+        player_raider_notice_ticks = 0;
+        player_raider_notice_blue = 0;
+        return;
+    }
+    player_raider_notice = (MessageWindow *)heap_objects.try_run((Object *)player_raider_notice);
+    if (player_raider_notice == NULL) {
+        player_raider_notice_ticks = 0;
+        player_raider_notice_blue = 0;
+        return;
+    }
+    player_raider_notice_ticks -= frame_ticks;
+    if (player_raider_notice_ticks <= 0) {
+        heap_objects.stop((Object *)player_raider_notice);
+        player_raider_notice = NULL;
+        player_raider_notice_ticks = 0;
+        player_raider_notice_blue = 0;
+    }
 }
 
 static void player_raider_end_session(s32 map) {
     multiplayer_stop();
-    if (player_raider.map == map) player_raider_remove_actor();
+    if (player_raider.map == map) {
+        player_raider_remove_actor();
+        if (player_raider_notice != NULL) heap_objects.stop((Object *)player_raider_notice);
+    }
     else player_raider.actor = NULL;
+    player_raider_notice = NULL;
+    player_raider_notice_ticks = 0;
     player_raider_session = 0;
     player_raider_pad_dir = 0;
     player_raider_input_ticks = 0;
@@ -1498,7 +1907,7 @@ static void player_raider_end_session(s32 map) {
     player_raider.map = map;
 }
 
-static void raider_start_battle(int preserve_ai_raider) {
+static void raider_start_battle(int player_raider_contact) {
     s16 rolled[3];
     int i;
 
@@ -1506,13 +1915,14 @@ static void raider_start_battle(int preserve_ai_raider) {
     raider_rng_state ^= (u32)(gamestate_data.funcs.get_map != NULL ? gamestate_data.funcs.get_map() : 0);
     raider_rng_state ^= (u32)(raider.age_ticks + 1);
     raider_battle_flag = 1;
-    player_raider_disarm_for_contact_battle();
-    if (preserve_ai_raider && (raider.active || raider.actor != NULL || raider_notice != NULL)) {
+    if (player_raider_contact) player_raider_disarm_for_contact_battle();
+    else player_raider_pause_for_ai_battle();
+    if (player_raider_contact && (raider.active || raider.actor != NULL || ai_raider_notice != NULL)) {
         /* The player-controlled actor initiated this encounter. Preserve an independent AI Raider just as an
          * unrelated target battle would: discard old-heap pointers and rejoin near the target afterward. */
         raider.actor = NULL;
-        raider_notice_ticks = 0;
-        raider_notice = NULL;
+        ai_raider_notice_ticks = 0;
+        ai_raider_notice = NULL;
         raider.target = NULL;
         raider.waypoint_valid = 0;
         raider.map_rejoin_pending = raider.active;
@@ -1615,29 +2025,29 @@ void def_raider_frame(void) {
             return;
         }
     }
-    if (raider_notice != NULL && raider.map != map) {
+    if (ai_raider_notice != NULL && raider.map != map) {
         /* FIELDSTG may have replaced the heap before this callback gets to the
          * map bookkeeping below. Drop the old notice pointer first. */
-        raider_notice = NULL;
-        raider_notice_ticks = 0;
+        ai_raider_notice = NULL;
+        ai_raider_notice_ticks = 0;
     }
-    if (raider_notice != NULL) {
-        raider_indicator_draw();
+    if (ai_raider_notice != NULL) {
+        raider_indicator_draw(ai_raider_notice, 0);
         if (fieldstg_stage.menu_open || fieldstg_stage.event_running || fieldstg_stage.battle_starting) {
-            heap_objects.stop((Object *)raider_notice);
-            raider_notice = NULL;
+            heap_objects.stop((Object *)ai_raider_notice);
+            ai_raider_notice = NULL;
         } else {
-            raider_notice = (MessageWindow *)heap_objects.try_run((Object *)raider_notice);
-            if (raider_notice == NULL) {
-                raider_notice_ticks = 0;
+            ai_raider_notice = (MessageWindow *)heap_objects.try_run((Object *)ai_raider_notice);
+            if (ai_raider_notice == NULL) {
+                ai_raider_notice_ticks = 0;
             } else {
-                raider_notice_ticks -= frame_ticks;
+                ai_raider_notice_ticks -= frame_ticks;
             }
-            if (raider_notice == NULL || raider_notice_ticks <= 0) {
-                if (raider_notice != NULL) {
-                heap_objects.stop((Object *)raider_notice);
+            if (ai_raider_notice == NULL || ai_raider_notice_ticks <= 0) {
+                if (ai_raider_notice != NULL) {
+                    heap_objects.stop((Object *)ai_raider_notice);
                 }
-                raider_notice = NULL;
+                ai_raider_notice = NULL;
             }
         }
     }
@@ -1655,14 +2065,14 @@ void def_raider_frame(void) {
         raider.actor = NULL; /* FIELDSTG replaced its object heap during the map transition. */
         /* The alert belongs to the previous field heap as well; never try to run
          * that stale message object after a map load. */
-        raider_notice = NULL;
-        raider_notice_ticks = 0;
+        ai_raider_notice = NULL;
+        ai_raider_notice_ticks = 0;
         raider.map = map;
     }
     if (port_inn_save_screen(map) != 0) {
         if (!raider.inn_suppressed) {
             raider.inn_suppressed = 1;
-            if (raider.active || raider.actor != NULL || raider_notice != NULL) {
+        if (raider.active || raider.actor != NULL || ai_raider_notice != NULL) {
                 port_log("raider: inn safe room; invasion removed, cooldown restarted");
                 raider_end();
                 raider.interval_ticks = 0;
@@ -1731,9 +2141,8 @@ void def_raider_frame(void) {
     if (raider.chase_delay_ticks == 0 &&
         abs(player->pixel_pos.x - raider.actor->pixel_pos.x) <= 20 &&
         abs(player->pixel_pos.y - raider.actor->pixel_pos.y) <= 20) {
-        /* AI contact wins when both Raiders arrive on this field tick: this frame
-         * runs before def_player_raider_frame(). Multiplayer cleanup removes only
-         * the player actor; the AI then follows its unchanged battle lifecycle. */
+        /* If both actors contact on this tick, the AI encounter owns this battle. The independent player session
+         * suspends its field actor and resumes after the battle instead of being folded into AI state. */
         raider_start_battle(0);
     }
 }
@@ -1749,9 +2158,15 @@ void def_player_raider_frame(void) {
     if (gamestate_data.funcs.get_map == NULL) return;
     map = gamestate_data.funcs.get_map();
     if (!player_raider_session) {
+        multiplayer_restore_local_raider_avatar();
         if (player_raider.actor != NULL) {
             if (player_raider.map == map) player_raider_remove_actor();
             else player_raider.actor = NULL; /* the field transition already freed the old heap */
+        }
+        if (player_raider_notice != NULL) {
+            if (player_raider.map == map) heap_objects.stop((Object *)player_raider_notice);
+            player_raider_notice = NULL;
+            player_raider_notice_ticks = 0;
         }
         player_raider.active = 0;
         player_raider.target = NULL;
@@ -1774,15 +2189,20 @@ void def_player_raider_frame(void) {
     if (player == NULL) return;
     if (multiplayer_role_defender &&
         (raider_velvet_blocked(map) || port_inn_save_screen(map) != 0 || player->base.key1 == 0x147)) {
-        port_log("player raider: safe-area or Submarimon exclusion on map 0x%X", map);
+        if (multiplayer_matched &&
+            (multiplayer_last_state_map != map || multiplayer_last_state != DW3_MP_PHASE_SAFE))
+            port_log("player raider: suspending in safe area or Submarimon transition on map 0x%X", map);
         multiplayer_send_state(map, DW3_MP_PHASE_SAFE);
-        def_raider_remote_session(0);
-        player_raider_end_session(map);
+        player_raider_pause_for_safe_area(map);
         return;
     }
-
     frame_ticks = gfx_module.funcs.get_frame_ticks();
     if (player_raider.map != map) {
+        /* The field map loader has already replaced the heap. Drop the old map's notice pointer before
+         * any Raider-side banner can be created or run on the new heap. */
+        player_raider_notice = NULL;
+        player_raider_notice_ticks = 0;
+        player_raider_notice_blue = 0;
         if (player_raider.active) {
             player_raider.map_rejoin_pending = 1;
             port_log("player raider: target changed to map 0x%X; rejoin near target", map);
@@ -1793,6 +2213,40 @@ void def_player_raider_frame(void) {
         player_raider_input_ticks = 0;
         player_raider.map = map;
     }
+    if (!multiplayer_role_defender) {
+        if (multiplayer_remote_rejoin_map == map) {
+            FieldstgPos spawn;
+            if (player_raider_find_spawn_point(player, &spawn, map)) {
+                player->pos.x = spawn.x << 8;
+                player->pos.y = spawn.y << 8;
+                player->pixel_pos = spawn;
+                player->dir = multiplayer_remote_target_pose.direction;
+                port_log("multiplayer: Raider spawned near Defender at %d,%d on map 0x%X",
+                         spawn.x, spawn.y, map);
+            }
+            multiplayer_remote_rejoin_map = RAIDER_MAP_UNUSED;
+            multiplayer_remote_rejoin_requested_map = RAIDER_MAP_UNUSED;
+            multiplayer_remote_rejoin_pose_ready = 0;
+            port_log("multiplayer: Raider arrived on Defender map 0x%X", map);
+        } else if (multiplayer_remote_rejoin_map >= 0 && multiplayer_remote_rejoin_pose_ready &&
+                   multiplayer_remote_rejoin_requested_map != multiplayer_remote_rejoin_map) {
+            multiplayer_remote_rejoin_requested_map = multiplayer_remote_rejoin_map;
+            port_log("multiplayer: Raider teleporting to Defender map 0x%X at %d,%d",
+                     multiplayer_remote_rejoin_map, multiplayer_remote_target_pose.x,
+                     multiplayer_remote_target_pose.y);
+            fieldstg_goto_map(multiplayer_remote_rejoin_map, -1,
+                              multiplayer_remote_target_pose.x << 8,
+                              multiplayer_remote_target_pose.y << 8,
+                              multiplayer_remote_target_pose.direction);
+            return;
+        }
+    }
+    if (!multiplayer_role_defender) {
+        multiplayer_use_local_raider_avatar(player, map);
+        multiplayer_remote_target_update(player, map);
+    }
+
+    player_raider_notice_update(map, frame_ticks);
     if (player_raider.battle_paused) {
         if (def_rush_panel_up()) return;
         player_raider.battle_paused = 0;
@@ -1819,7 +2273,27 @@ void def_player_raider_frame(void) {
         player_raider.interval_ticks = 0;
         player_raider.spawned_once = 1;
     }
-    if (player_raider.actor == NULL) {
+    if (multiplayer_role_defender) {
+        multiplayer_send_state(map, DW3_MP_PHASE_FIELD);
+        multiplayer_send_target_pose(player, map);
+    }
+    /* Send controller input before attempting the local visual proxy. A full sprite VRAM map on the Raider client
+     * must not prevent the authoritative Defender actor from receiving movement. */
+    if (!multiplayer_role_defender && multiplayer_started && multiplayer_matched) {
+        s32 direction = (pad_state.get_held(0) >> 4) & 0xF;
+        char input[96];
+        if (direction == 0) {
+            multiplayer_local_input_idle_ticks += frame_ticks;
+            if (multiplayer_local_input_idle_ticks > (records_60hz ? 60 : 50))
+                multiplayer_local_input_idle_ticks = records_60hz ? 60 : 50;
+        } else {
+            multiplayer_local_input_idle_ticks = 0;
+        }
+        def_raider_remote_input(direction);
+        if (dw3_mp_input_frame(multiplayer_frame++, direction, input, sizeof(input)) >= 0)
+            (void)dw3_mp_transport_send(input);
+    }
+    if (multiplayer_role_defender && player_raider.actor == NULL) {
         if (!player_raider_spawn(player, map, player_raider.map_rejoin_pending)) {
             player_raider.map_rejoin_pending = 1;
             port_log("player raider: spawn deferred on map 0x%X; will retry", map);
@@ -1828,31 +2302,26 @@ void def_player_raider_frame(void) {
         player_raider.map_rejoin_pending = 0;
     }
     player_raider.target = player;
-    if (multiplayer_role_defender) {
-        multiplayer_send_state(map, DW3_MP_PHASE_FIELD);
-    } else if (multiplayer_started && multiplayer_matched) {
-        s32 direction = (pad_state.get_held(0) >> 4) & 0xF;
-        char input[96];
-        def_raider_remote_input(direction);
-        if (dw3_mp_input_frame(multiplayer_frame++, direction, input, sizeof(input)) >= 0)
-            (void)dw3_mp_transport_send(input);
-    }
     if (player_raider_input_ticks > 0 && frame_ticks > 0) {
         player_raider_input_ticks -= frame_ticks;
         if (player_raider_input_ticks < 0) player_raider_input_ticks = 0;
     }
-    player_raider.actor = (FieldstgActor *)heap_objects.try_run((Object *)player_raider.actor);
-    if (player_raider.actor == NULL) {
-        player_raider.active = 0;
-        return;
-    }
-    if (multiplayer_role_defender) multiplayer_send_pose(player_raider.actor, map);
-    if (!multiplayer_role_defender && multiplayer_remote_pose_valid && multiplayer_remote_pose.map == map) {
-        player_raider.actor->pos.x = multiplayer_remote_pose.x << 8;
-        player_raider.actor->pos.y = multiplayer_remote_pose.y << 8;
-        player_raider.actor->pixel_pos.x = multiplayer_remote_pose.x;
-        player_raider.actor->pixel_pos.y = multiplayer_remote_pose.y;
-        player_raider.actor->dir = multiplayer_remote_pose.direction;
+    if (multiplayer_role_defender) {
+        player_raider.actor = (FieldstgActor *)heap_objects.try_run((Object *)player_raider.actor);
+        if (player_raider.actor == NULL) {
+            player_raider.active = 0;
+            return;
+        }
+        multiplayer_send_pose(player_raider.actor, map);
+    } else if (multiplayer_remote_pose_valid && multiplayer_remote_pose.map == map &&
+               multiplayer_local_input_idle_ticks >= (records_60hz ? 8 : 7)) {
+        /* Predict the local ghost while input is active. Reconcile only after it has been idle long enough
+         * for Defender authority to catch up, which avoids repeatedly pulling the Raider back over the network. */
+        player->pos.x = multiplayer_remote_pose.x << 8;
+        player->pos.y = multiplayer_remote_pose.y << 8;
+        player->pixel_pos.x = multiplayer_remote_pose.x;
+        player->pixel_pos.y = multiplayer_remote_pose.y;
+        player->dir = multiplayer_remote_pose.direction;
     }
     if (player_raider.chase_delay_ticks > 0) {
         player_raider.chase_delay_ticks -= frame_ticks;
