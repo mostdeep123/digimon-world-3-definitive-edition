@@ -27,6 +27,89 @@ The multiplayer Raider is the existing Red Ghost encounter with one change: a re
 - The chosen role is sent automatically during the WebSocket handshake. No account, token copying, room code entry, or Windows logon authentication is part of normal gameplay. When a Raider disconnects, that raid ends and the Defender remains available for the next Raider; the Raider must enter matchmaking again. When a Defender disconnects, its current Raider is disconnected too.
 - For the prototype, clients may use plain `ws://`; use `wss://` when TLS is configured for tests outside a trusted network.
 
+## Current prototype rules
+
+- There are no rooms, room codes, or manual pairing steps. A Defender makes their game available; a Raider joins matchmaking. The server pairs the first waiting clients with opposite roles.
+- The player-controlled Raider is a separate field actor from the local AI Raider. It uses player input instead of pathfinding, and both Raiders may be present at once.
+- The Defender's game is authoritative for the map, target position, collisions, safe areas, transitions, and encounter lifecycle. The Raider client displays a proxy and sends directional input; the server only matches clients and relays frames.
+- If the player Raider reaches the target, close and despawn that player session before the existing local AI-handled Red Ghost battle. Do not turn this prototype into a networked battle.
+- If the AI Raider contacts first, disconnect and despawn only the player Raider. Preserve the AI Raider's existing battle and despawn behavior.
+- Hide the player Raider while the target is in a normal battle or map transition. Rejoin near the target after they return to an interactive field. Entering an Inn or using Submarimon disconnects and despawns the player Raider permanently for that session.
+- If either player disconnects, end the current raid without a reconnect grace period. A disconnected Raider must enter matchmaking again; a connected Defender stays available for another Raider.
+- In the current prototype build, use `ws://38.47.176.12:7443/ws/raid`. This is unencrypted and intended for the trusted test setup.
+
+## Pull and start the Windows VPS server
+
+The repository is a shallow sparse checkout on the VPS. Keep the source directory and branch used during the initial setup:
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$root = 'C:\DW3Multiplayer'
+$repo = Join-Path $root 'source'
+$project = Join-Path $repo 'multiplayer\server\src\Dw3.Multiplayer.Server\Dw3.Multiplayer.Server.csproj'
+$stage = Join-Path $root 'publish-new'
+$live = Join-Path $root 'publish'
+
+git -C $repo pull --ff-only origin multiplayer-prototype
+if ($LASTEXITCODE -ne 0) { throw 'Git pull gagal.' }
+
+dotnet publish $project `
+  --configuration Release `
+  --runtime win-x64 `
+  --self-contained true `
+  --property:PublishSingleFile=true `
+  --property:IncludeNativeLibrariesForSelfExtract=true `
+  --output $stage
+if ($LASTEXITCODE -ne 0) { throw 'Publish server gagal.' }
+```
+
+To update an existing deployment, stop the old process, back up its executable, and copy the newly published executable into the live directory:
+
+```powershell
+$exe = Join-Path $live 'dw3-multiplayer-server.exe'
+$newExe = Join-Path $stage 'dw3-multiplayer-server.exe'
+
+Stop-Process -Name 'dw3-multiplayer-server' -Force -ErrorAction SilentlyContinue
+if (Test-Path $exe) {
+    Copy-Item $exe "$exe.bak-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+}
+Copy-Item $newExe $exe -Force
+```
+
+Open TCP 7443 in Windows Firewall (run PowerShell as Administrator) and in the VPS provider firewall:
+
+```powershell
+$ruleName = 'DW3MultiplayerWSS7443'
+if (-not (Get-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue)) {
+    New-NetFirewallRule `
+      -Name $ruleName `
+      -DisplayName 'DW3 Multiplayer TCP 7443' `
+      -Direction Inbound `
+      -Protocol TCP `
+      -LocalPort 7443 `
+      -Action Allow `
+      -Profile Any
+}
+```
+
+No certificate or port 80 is required for the prototype's plain WebSocket mode. Start the server in HTTP mode and leave that PowerShell window running:
+
+```powershell
+Set-Location $live
+$env:ASPNETCORE_URLS = 'http://0.0.0.0:7443'
+$env:ASPNETCORE_ENVIRONMENT = 'Production'
+.\dw3-multiplayer-server.exe
+```
+
+From another PowerShell window, verify the local health endpoint and public port:
+
+```powershell
+Invoke-RestMethod 'http://127.0.0.1:7443/healthz'
+Test-NetConnection 38.47.176.12 -Port 7443
+```
+
+On each client, set `multiplayer.server` in `settings.json` to `ws://38.47.176.12:7443/ws/raid`, then choose `Defender` or `Raider` in the launcher. Install the updated Windows game executable or Android 0.0.51 APK so the client has plain `ws://` support.
+
 ## First protocol responsibilities
 
 - Defender becomes available and Raider enters matchmaking. The server automatically pairs them; each client sends its selected role in the WebSocket auth frame.
