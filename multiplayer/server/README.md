@@ -15,10 +15,10 @@ The server does not simulate gameplay, movement, battles, or rewards. The Defend
 
 ## VPS deployment
 
-Publish the self-contained Windows server with `scripts/publish-windows.ps1`, then copy `artifacts/win-x64/` to the Windows VPS. Configure HTTPS on port 7443 with a valid certificate and allow that port through both Windows Firewall and the VPS provider firewall. The clients connect to `wss://<host>:7443/ws/raid`.
+Publish the self-contained Windows server with `scripts/publish-windows.ps1`, then copy `artifacts/win-x64/` to the Windows VPS. For the prototype, set `ASPNETCORE_URLS=http://0.0.0.0:7443`, allow TCP 7443 through Windows Firewall and the VPS provider firewall, and configure clients with `ws://<host>:7443/ws/raid`. The clients also support WSS when TLS is configured.
 
-The service has no accounts or persistent player data. Do not expose an unencrypted public WebSocket endpoint. The role-based matchmaking endpoint is a prototype and should be restricted to trusted test users at the firewall or reverse proxy.
+The service has no accounts or persistent player data. Plain WS is unencrypted and is intended only for trusted prototype tests. The role-based matchmaking endpoint should be restricted to trusted test users at the firewall or reverse proxy.
 
 ## Local development
 
-`scripts/run-local.ps1` listens on `http://127.0.0.1:5080`; `/healthz` can be used to check it. Game clients use WSS for external tests.
+`scripts/run-local.ps1` listens on `http://127.0.0.1:5080`; `/healthz` can be used to check it. The game clients can connect over WS or WSS.

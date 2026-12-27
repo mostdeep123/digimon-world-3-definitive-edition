@@ -25,6 +25,7 @@ The multiplayer Raider is the existing Red Ghost encounter with one change: a re
 - Network work must not block either game's frame loop. Deliver transport events to the game thread before touching FIELDSTG actors.
 - Do not expose rooms or room codes to players. Players choose to be available as a target (Defender) or search for a target (Raider); the server automatically pairs a searching Raider with an available Defender. A Raider may enter during ordinary field gameplay like the AI Raider.
 - The chosen role is sent automatically during the WebSocket handshake. No account, token copying, room code entry, or Windows logon authentication is part of normal gameplay. When a Raider disconnects, that raid ends and the Defender remains available for the next Raider; the Raider must enter matchmaking again. When a Defender disconnects, its current Raider is disconnected too.
+- For the prototype, clients may use plain `ws://`; use `wss://` when TLS is configured for tests outside a trusted network.
 
 ## First protocol responsibilities
 

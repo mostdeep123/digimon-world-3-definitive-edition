@@ -101,7 +101,8 @@ static DWORD WINAPI worker_main(void *arg) {
     HINTERNET session = NULL, connection = NULL, request = NULL;
     HANDLE receiver = NULL;
     DWORD flags = 0;
-    char auth[256], message[MP_TEXT_CAP], https_url[1808];
+    char auth[256], message[MP_TEXT_CAP], request_url[1808];
+    int secure;
     const char *combined = (const char *)arg;
     const char *url_utf8 = strchr(combined, '\n');
     char role_text[32];
@@ -109,23 +110,31 @@ static DWORD WINAPI worker_main(void *arg) {
     if (url_utf8 == NULL || (size_t)(url_utf8 - combined) >= sizeof(role_text)) goto done;
     memcpy(role_text, combined, (size_t)(url_utf8 - combined));
     role_text[url_utf8 - combined] = '\0';
-    const char *wss_url = url_utf8 + 1;
-    if (_strnicmp(wss_url, "wss://", 6) != 0 || strlen(wss_url + 6) + 9 >= sizeof(https_url)) goto done;
-    snprintf(https_url, sizeof(https_url), "https://%s", wss_url + 6);
+    const char *ws_url = url_utf8 + 1;
+    if (_strnicmp(ws_url, "wss://", 6) == 0) {
+        secure = 1;
+        if (strlen(ws_url + 6) + 9 >= sizeof(request_url)) goto done;
+        snprintf(request_url, sizeof(request_url), "https://%s", ws_url + 6);
+    } else if (_strnicmp(ws_url, "ws://", 5) == 0) {
+        secure = 0;
+        if (strlen(ws_url + 5) + 8 >= sizeof(request_url)) goto done;
+        snprintf(request_url, sizeof(request_url), "http://%s", ws_url + 5);
+    } else goto done;
     if (!utf8_to_wide(role_text, role, sizeof(role) / sizeof(role[0])) ||
-        !utf8_to_wide(https_url, url, sizeof(url) / sizeof(url[0]))) goto done;
+        !utf8_to_wide(request_url, url, sizeof(url) / sizeof(url[0]))) goto done;
     memset(&parts, 0, sizeof(parts));
     parts.dwStructSize = sizeof(parts);
     parts.lpszHostName = host;
     parts.dwHostNameLength = sizeof(host) / sizeof(host[0]);
     parts.lpszUrlPath = path;
     parts.dwUrlPathLength = sizeof(path) / sizeof(path[0]);
-    if (!WinHttpCrackUrl(url, 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS ||
+    if (!WinHttpCrackUrl(url, 0, 0, &parts) ||
+        parts.nScheme != (secure ? INTERNET_SCHEME_HTTPS : INTERNET_SCHEME_HTTP) ||
         parts.dwHostNameLength >= sizeof(host) / sizeof(host[0]) ||
         parts.dwUrlPathLength >= sizeof(path) / sizeof(path[0])) goto done;
     host[parts.dwHostNameLength] = L'\0';
     path[parts.dwUrlPathLength] = L'\0';
-    flags = WINHTTP_FLAG_SECURE;
+    if (secure) flags = WINHTTP_FLAG_SECURE;
     session = WinHttpOpen(L"DW3 Multiplayer Prototype/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (session == NULL) goto done;

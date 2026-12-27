@@ -18,6 +18,8 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -55,13 +57,13 @@ public class Dw3Activity extends SDLActivity {
         multiplayerSocket.stop();
     }
 
-    /* A small WSS bridge keeps TLS validation on Android's system CA store and does all socket work off the SDL/game
-     * thread. Frames are bounded to the same 8 KiB limit as the relay. */
+    /* A small WebSocket bridge does all socket work off the SDL/game thread. WSS uses Android's system CA store;
+     * plain WS is available for trusted prototype networks. Frames are bounded to the relay's 8 KiB limit. */
     private static final class MultiplayerSocket {
         private final ArrayBlockingQueue<String> outgoing = new ArrayBlockingQueue<>(32);
         private final ArrayBlockingQueue<String> incoming = new ArrayBlockingQueue<>(32);
         private final AtomicBoolean running = new AtomicBoolean(false);
-        private volatile SSLSocket socket;
+        private volatile Socket socket;
 
         boolean start(String address, String role) {
             if (address == null || role == null || !(role.equals("defender") || role.equals("raider")) ||
@@ -79,7 +81,7 @@ public class Dw3Activity extends SDLActivity {
 
         void stop() {
             running.set(false);
-            SSLSocket current = socket;
+            Socket current = socket;
             if (current != null) try { current.close(); } catch (IOException ignored) {}
             outgoing.clear();
         }
@@ -87,19 +89,27 @@ public class Dw3Activity extends SDLActivity {
         private void connect(String address, String role) {
             try {
                 URI uri = URI.create(address);
-                if (!"wss".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null ||
+                boolean secure = "wss".equalsIgnoreCase(uri.getScheme());
+                if ((!secure && !"ws".equalsIgnoreCase(uri.getScheme())) || uri.getHost() == null ||
                     (uri.getRawPath() != null && !uri.getRawPath().equals("/ws/raid")))
-                    throw new IOException("invalid WSS address");
-                int port = uri.getPort() > 0 ? uri.getPort() : 443;
+                    throw new IOException("invalid WebSocket address");
+                int port = uri.getPort() > 0 ? uri.getPort() : (secure ? 443 : 80);
                 String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/ws/raid" : uri.getRawPath();
                 if (uri.getRawQuery() != null) path += "?" + uri.getRawQuery();
-                SSLSocket current = (SSLSocket)SSLSocketFactory.getDefault().createSocket(uri.getHost(), port);
+                Socket current;
+                if (secure) {
+                    SSLSocket tls = (SSLSocket)SSLSocketFactory.getDefault().createSocket(uri.getHost(), port);
+                    javax.net.ssl.SSLParameters tlsParams = tls.getSSLParameters();
+                    tlsParams.setEndpointIdentificationAlgorithm("HTTPS");
+                    tls.setSSLParameters(tlsParams);
+                    tls.startHandshake();
+                    current = tls;
+                } else {
+                    current = new Socket();
+                    current.connect(new InetSocketAddress(uri.getHost(), port), 10000);
+                }
                 socket = current;
-                javax.net.ssl.SSLParameters tlsParams = current.getSSLParameters();
-                tlsParams.setEndpointIdentificationAlgorithm("HTTPS");
-                current.setSSLParameters(tlsParams);
                 current.setSoTimeout(30000);
-                current.startHandshake();
                 byte[] nonce = new byte[16];
                 new SecureRandom().nextBytes(nonce);
                 String key = Base64.encodeToString(nonce, Base64.NO_WRAP);
@@ -115,7 +125,7 @@ public class Dw3Activity extends SDLActivity {
                     .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII)), Base64.NO_WRAP);
                 if (!headers.startsWith("HTTP/1.1 101") || !headers.toLowerCase(java.util.Locale.ROOT)
                     .contains(("sec-websocket-accept: " + expected).toLowerCase(java.util.Locale.ROOT)))
-                    throw new IOException("WSS upgrade rejected");
+                    throw new IOException("WebSocket upgrade rejected");
 
                 String auth = "{\"type\":\"auth\",\"protocolVersion\":1,\"role\":\"" + role + "\"}";
                 writeFrame(out, 1, auth.getBytes(StandardCharsets.UTF_8));
@@ -134,7 +144,7 @@ public class Dw3Activity extends SDLActivity {
                 // A failed connection is surfaced to the game as a normal peer disconnect.
             } finally {
                 running.set(false);
-                SSLSocket current = socket;
+                Socket current = socket;
                 socket = null;
                 if (current != null) try { current.close(); } catch (IOException ignored) {}
                 incoming.offer("{\"type\":\"match.peer_disconnected\"}");
@@ -147,7 +157,7 @@ public class Dw3Activity extends SDLActivity {
             WsFrame(int opcode, byte[] data) { this.opcode = opcode; this.data = data; }
         }
 
-        private void writeLoop(SSLSocket current) {
+        private void writeLoop(Socket current) {
             try {
                 OutputStream out = current.getOutputStream();
                 while (running.get() && !current.isClosed()) {
@@ -165,17 +175,17 @@ public class Dw3Activity extends SDLActivity {
             int state = 0;
             while (value.length() < 8192) {
                 int b = in.read();
-                if (b < 0) throw new IOException("WSS handshake ended");
+                if (b < 0) throw new IOException("WebSocket handshake ended");
                 value.append((char)b);
                 state = (state == 0 && b == '\r') ? 1 : (state == 1 && b == '\n') ? 2 :
                         (state == 2 && b == '\r') ? 3 : (state == 3 && b == '\n') ? 4 : 0;
                 if (state == 4) return value.toString();
             }
-            throw new IOException("WSS handshake too large");
+            throw new IOException("WebSocket handshake too large");
         }
 
         private static void writeFrame(OutputStream out, int opcode, byte[] payload) throws IOException {
-            if (payload.length > 8192) throw new IOException("WSS frame too large");
+            if (payload.length > 8192) throw new IOException("WebSocket frame too large");
             synchronized (out) {
                 SecureRandom random = new SecureRandom();
                 byte[] mask = new byte[4]; random.nextBytes(mask);
@@ -190,11 +200,11 @@ public class Dw3Activity extends SDLActivity {
 
         private static WsFrame readFrame(InputStream in) throws IOException {
             int first = in.read(), second = in.read();
-            if (first < 0 || second < 0) throw new IOException("WSS closed");
+            if (first < 0 || second < 0) throw new IOException("WebSocket closed");
             int len = second & 0x7f;
             if (len == 126) len = (in.read() << 8) | in.read();
             else if (len == 127) throw new IOException("large WSS frame rejected");
-            if (len > 8192) throw new IOException("WSS frame too large");
+            if (len > 8192) throw new IOException("WebSocket frame too large");
             boolean masked = (second & 0x80) != 0;
             byte[] mask = masked ? readBytes(in, 4) : new byte[0];
             byte[] data = readBytes(in, len);
