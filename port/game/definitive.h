@@ -1020,6 +1020,7 @@ void def_fieldstg_ghost_savestate(struct PortState *s);
 /* Windows AI-raider prototype: called once per field camera frame; ghosts remain passive. */
 void def_raider_frame(void);
 int def_raider_is_actor(const void *actor);
+int def_raider_is_ai_actor(const void *actor);
 int def_raider_battle_active(void);
 void def_raider_battle_end(void);
 void def_raider_submarimon_warp(void);
@@ -1029,6 +1030,11 @@ int def_raider_camera_model(int id);
 void def_raider_battle_prepare(int battle);
 void def_raider_rush_float_begin(void);
 void def_raider_rush_float_end(void);
+/* Multiplayer Raider: the network client owns the session and feeds validated d-pad directions on the game thread.
+ * The field actor keeps the normal Red Ghost collision, battle, and transition lifecycle, but skips AI pathfinding. */
+void def_raider_remote_session(int active);
+void def_raider_remote_input(int pad_dir);
+void def_player_raider_frame(void);
 /* The battle's escape asks first (definitive_flee_ask.c): on (not in a replay script), one frame of the question (0
  * open, 1 run, -1 back to the menu; it closes itself on an answer), close, a new battle's reset, the save state. */
 int def_flee_ask_on(void);

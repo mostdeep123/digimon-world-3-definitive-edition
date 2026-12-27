@@ -3646,10 +3646,12 @@ void fieldstg_camera_apply(FieldstgCamera *obj) {
 #ifdef PC_PORT
 void fieldstg_rush_frame(void);
 int def_raider_is_actor(const void *actor);
+int def_raider_is_ai_actor(const void *actor);
 void def_raider_collision_log(FieldstgActor *actor, s32 attempted_x, s32 attempted_y);
 #endif
 #ifdef PC_PORT
 void def_raider_frame(void);
+void def_player_raider_frame(void);
 #endif
 
 void fieldstg_camera_update(FieldstgCamera *obj) {
@@ -3674,6 +3676,7 @@ void fieldstg_camera_update(FieldstgCamera *obj) {
     case OBJECT_STATE_RUN:
 #ifdef PC_PORT
         def_raider_frame(); /* opt-in AI Raider; separate from passive Local Ghosts on the host ports */
+        def_player_raider_frame(); /* independent player-controlled Raider session */
 #endif
         switch (obj->base.step) {
         case 0:
@@ -5356,6 +5359,7 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
                 if ((gamestate_data.funcs.get_map() != 0x22D || def_raider_is_actor(obj)) &&
                     (obj->base.key2 == 0 || def_raider_is_actor(obj))) {
                     s32 raider_actor = def_raider_is_actor(obj);
+                    s32 ai_raider_actor = def_raider_is_ai_actor(obj);
                     s32 saved_key2 = obj->base.key2;
                     s32 attempted_x = obj->pos.x;
                     s32 attempted_y = obj->pos.y;
@@ -5369,7 +5373,7 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
                     collided = fieldstg_actor_collide(obj);
                     /* A zero-height actor can be pushed back by a blocked probe while
                      * fieldstg_actor_collide() still returns 0; observe the corrected position too. */
-                    if (raider_actor && (collided || obj->pos.x != attempted_x || obj->pos.y != attempted_y)) {
+                    if (ai_raider_actor && (collided || obj->pos.x != attempted_x || obj->pos.y != attempted_y)) {
                         def_raider_collision_log(obj, attempted_x, attempted_y);
                     }
                     if (raider_actor) {

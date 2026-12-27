@@ -1,24 +1,16 @@
 # DW3 multiplayer game client
 
-This folder owns the game-side protocol shared by Windows and Android. It is separate from `../server/`: the game builds and ships client code; the VPS receives only the published server program.
+The Windows and Android game clients use the same C protocol and game actor rules. Windows uses a background WinHTTP WebSocket worker; Android uses a Java `SSLSocket` WSS bridge and passes queued events through JNI. Neither transport blocks FIELDSTG's frame loop.
 
-## Current base
+## Matchmaking
 
-- `include/dw3_mp_protocol.h` and `src/dw3_mp_protocol.c` define protocol-v1 auth/control parsing and the first defender-authoritative `raid.pose` frame.
-- The client core is platform-neutral C and has no third-party dependencies.
-- Platform transport adapters and game-loop integration are not wired yet. They must provide WSS with the same control/data frames on Windows and Android. Windows can use WinHTTP WebSocket APIs; Android needs an app-side WebSocket bridge (the existing `HttpURLConnection` helper is HTTP-only).
+The launcher stores `multiplayer.role` (`off`, `defender`, or `raider`) and `multiplayer.server` in `settings.json`. The server value is a WSS URL such as `wss://host:7443/ws/raid`. There are no room codes or player-visible tokens. Select Defender on the target build and Raider on the attacking build; the server pairs the first waiting players.
 
-## Roles and first game message
+## Prototype boundary
 
-- `defender`: owns the local world and sends authoritative map/player snapshots.
-- `raider`: connects from the attacking build and consumes defender snapshots; later frames will carry Raider inputs/actions.
-- `raid.pose` is an initial protocol frame only. It does not yet spawn or control a remote Raider actor, start a multiplayer battle, or sync rewards.
+- The Defender's game owns map, actor collision, safe-area, transition, and contact-battle decisions.
+- The Raider client renders a local proxy and sends field direction input. It does not simulate the target's battle.
+- Player-controlled and AI Raiders are independent. Either can contact first; multiplayer cleanup removes only the player-controlled actor and leaves the AI's existing lifecycle intact.
+- A disconnect ends the match. The client does not reconnect automatically.
 
-## Next client work
-
-1. Implement the WSS adapters without blocking the game frame.
-2. Add safe configuration for server URL, role, room code, and one-session token.
-3. Integrate the defender snapshot and remote Raider control with `def_raider_frame()` while keeping existing local AI Raider behavior opt-in and independent.
-4. Add Windows-to-Android session tests after the client transport is wired.
-
-Do not put session tokens, VPS certificate files, or player save data in this folder or in Git.
+Do not store account credentials, player saves, or private certificate material in this folder.

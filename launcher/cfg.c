@@ -208,6 +208,8 @@ void cfg_defaults(Cfg *c) {
     c->load = 3; /* faster loading on at 8x */
     c->btext = 1; /* skip: default */
     c->raider = 0; /* opt-in until the player enables AI Raider */
+    c->mp_role = 0;
+    c->mp_server[0] = '\0';
     c->ff_n = 2; /* turbo: SELECT + R1, toggled */
     c->ff_btns[0] = K_SELECT;
     c->ff_btns[1] = K_R1;
@@ -495,6 +497,7 @@ static const char *btext_names[] = {"off", "skip", "async"};
 static const char *log_names[] = {"off", "soft", "heavy"};
 static const char *filter_names[] = {"none", "sharp", "scanlines", "crt", "smooth"};
 static const char *subpixel_names[] = {"off", "on", "perspective"};
+static const char *mp_role_names[] = {"off", "defender", "raider"};
 
 int cfg_auto_scale(const Cfg *c) {
     int dw = 1280, dh = 720;
@@ -518,6 +521,9 @@ static int idx_of(const char *const *names, int n, const char *v, int def) {
  * settings.json is read: the launcher rewrites the rest. */
 static void cfg_read_settings(Cfg *c, const char *j) {
     char s[1200];
+    c->mp_role = 0;
+    if (j_str(j, "multiplayer/role", s, sizeof(s))) c->mp_role = idx_of(mp_role_names, 3, s, 0);
+    if (j_str(j, "multiplayer/server", s, sizeof(s))) snprintf(c->mp_server, sizeof(c->mp_server), "%s", s);
     c->fullscreen = j_bool(j, "video/fullscreen", c->fullscreen);
     c->fill = j_bool(j, "video/fill", c->fill);
     c->fmv_autocrop = j_bool(j, "video/fmv_autocrop", c->fmv_autocrop);
@@ -781,7 +787,7 @@ static int write_settings(const Cfg *c) {
         }
         strcat(kbd, " }");
     }
-    char disc_json[1400], disc_esc[2400];
+    char disc_json[1400], disc_esc[2400], mp_server_esc[520];
     char gpref[600];
     snprintf(gpref, sizeof(gpref), "%s/game/", game_dir);
     if (!strncmp(disc_path, gpref, strlen(gpref))) {
@@ -797,6 +803,15 @@ static int write_settings(const Cfg *c) {
             else if (ch >= 0x20) disc_esc[j++] = (char)ch;
         }
         disc_esc[j] = 0;
+    }
+    {
+        size_t j = 0;
+        for (size_t i = 0; c->mp_server[i] && j + 2 < sizeof(mp_server_esc); i++) {
+            unsigned char ch = (unsigned char)c->mp_server[i];
+            if (ch == '"' || ch == '\\') { mp_server_esc[j++] = '\\'; mp_server_esc[j++] = (char)ch; }
+            else if (ch >= 0x20) mp_server_esc[j++] = (char)ch;
+        }
+        mp_server_esc[j] = 0;
     }
     int vscale = is_pc ? (c->scale > 0 ? c->scale : cfg_auto_scale(c)) : 2;
     int vfull = is_pc ? c->fullscreen : 1;
@@ -820,6 +835,7 @@ static int write_settings(const Cfg *c) {
     char text[8000];
     snprintf(text, sizeof(text),
         "{\n  \"schema\": 1,\n  \"disc\": { \"path\": \"%s\" },\n"
+        "  \"multiplayer\": { \"server\": \"%s\", \"role\": \"%s\" },\n"
         "  \"video\": { \"window\": true, \"scale\": %d, \"fullscreen\": %s, \"fill\": %s,%s%s \"refresh\": %d, \"renderer\": \"%s\", \"filter\": \"%s\"%s },\n"
         "  \"audio\": { \"mute\": false, \"limiter\": %s },\n  \"memcard1\": \"card1.mcd\",\n  \"memcard2\": \"card2.mcd\",\n"
         "  \"watchdog\": 0,\n  \"debug\": { \"logs\": \"%s\" },\n  \"mods\": {\n"
@@ -836,7 +852,8 @@ static int write_settings(const Cfg *c) {
         "\"item\": \"%s\", \"run\": \"%s\", \"inspect\": \"%s\", \"blast\": \"%s\", \"remember_cursor\": %s, \"buffer_input\": \"%s\" },\n"
         "    \"field_controls\": { \"enabled\": true, \"dash\": \"%s\", \"candy\": \"%s\" },\n"
         "    \"led_bar\": { \"enabled\": %s }\n  },\n  \"input\": { \"gamepad\": %s%s }\n}\n",
-        disc_esc, vscale, vfull ? "true" : "false", vfill ? "true" : "false",
+        disc_esc, mp_server_esc, mp_role_names[c->mp_role < 0 || c->mp_role > 2 ? 0 : c->mp_role],
+        vscale, vfull ? "true" : "false", vfill ? "true" : "false",
         (is_pc || is_android) && c->fmv_autocrop ? " \"fmv_autocrop\": true," : "",
         is_pc && c->hide_cursor ? " \"hide_cursor\": true," : "", c->hz, renderer, vfilt, vres,
         c->audio_limiter ? "true" : "false",

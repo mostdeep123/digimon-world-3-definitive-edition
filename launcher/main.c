@@ -128,7 +128,7 @@ static int home_step(void) {
 }
 
 /* The GAME screen's rows; the last is the disc image, which PortMaster does not show. */
-enum { GAME_RAIDER_ROW = 7, GAME_DISC_ROW = 8 };
+enum { GAME_RAIDER_ROW = 7, GAME_MP_ROLE_ROW = 8, GAME_DISC_ROW = 9 };
 static int game_n(void) { return is_portmaster ? GAME_DISC_ROW : GAME_DISC_ROW + 1; }
 static int game_step(void) { return is_portmaster ? 27 : 24; }
 
@@ -556,15 +556,17 @@ static void draw_video(void) {
 static void draw_game(void) {
     header("DIGIMON WORLD 3", "GAME");
     const char *disc_lbl = "BROWSE...";
+    static const char *const mp_role_label[] = {"OFF", "DEFENDER", "RAIDER"};
     if (disc_path[0]) {
         const char *b = path_last_sep(disc_path);
         disc_lbl = b ? b + 1 : disc_path;
     }
     const char *v[GAME_DISC_ROW + 1] = {lang_label[c.lang < 0 || c.lang > 6 ? 0 : c.lang], ff_label[c.ff], load_label[c.load],
                         c.skip ? "ON" : "OFF", c.battles ? "ON" : "OFF", c.battles ? (c.hit ? "ON" : "OFF") : "-",
-                        bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext], c.raider ? "ON" : "OFF", disc_lbl};
+                        bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext], c.raider ? "ON" : "OFF",
+                        mp_role_label[c.mp_role < 0 || c.mp_role > 2 ? 0 : c.mp_role], disc_lbl};
     const char *lab[GAME_DISC_ROW + 1] = {"LANGUAGE", "FAST-FORWARD", "FAST LOAD", "SKIP DIALOGUES", "SKIP BATTLE ANIMS",
-                          "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "DISC IMAGE"};
+                          "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "MULTIPLAYER", "DISC IMAGE"};
     int n = game_n(), st = game_step();
     int gy = (int)(cur_y >= 0 && cur_screen == S_GAME ? cur_y : row_target_y(S_GAME, sel));
     draw_focus(40, gy, W - 80, st < 30 ? 28 : 34, 8, 0);
@@ -579,6 +581,7 @@ static void draw_game(void) {
         "Battle moves play without their animation.", "Keep the hit flinch while animations are skipped.",
         "SKIP: battle text hidden. ASYNC: queued in the HUD without pausing.",
         "Ghost invasion. Spawns randomly when ON.",
+        "Automatic matchmaking. Set multiplayer.server in settings.json.",
         "Pick or change your .cue / .bin disc file."};
     /* The chord that turns fast-forward on and off in the game (cfg.c writes it as the runtime's toggle binding), in the
      * player's buttons and glyphs; the PC's TAB toggles it too. */
@@ -1939,6 +1942,8 @@ static void start_game(void) {
     /* The AI Raider is a launcher-controlled runtime feature. Keep it explicit
      * so Android, Windows, and future ports share the same saved toggle. */
     setenv("DW3_RAIDER_TEST", c.raider ? "1" : "0", 1);
+    setenv("DW3_MP_ROLE", c.mp_role == 1 ? "defender" : c.mp_role == 2 ? "raider" : "off", 1);
+    setenv("DW3_MP_SERVER", c.mp_server, 1);
     if (getenv("DW3_NOEXEC")) { /* test hook: the loading screen without a game */
         launch_pid = -2;
     } else {
@@ -2279,6 +2284,7 @@ static void on_press(int code) {
             case 5: if (c.battles) c.hit = !c.hit; break;
             case 6: c.btext = c.btext == 2 ? 1 : 2; break; /* SKIP <-> ASYNC: the original boxes are gone */
             case GAME_RAIDER_ROW: c.raider = !c.raider; break;
+            case GAME_MP_ROLE_ROW: c.mp_role = (c.mp_role + s + 3) % 3; break;
             case GAME_DISC_ROW:
                 if (ok) {
                     browse_start_dir(b_dir, sizeof(b_dir));

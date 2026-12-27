@@ -1,0 +1,214 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <winhttp.h>
+
+#include "../include/dw3_mp_protocol.h"
+#include "../include/dw3_mp_transport.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { MP_QUEUE_CAP = 32, MP_TEXT_CAP = DW3_MP_FRAME_MAX + 1 };
+static SRWLOCK queue_lock = SRWLOCK_INIT;
+static CONDITION_VARIABLE queue_ready = CONDITION_VARIABLE_INIT;
+static char incoming[MP_QUEUE_CAP][MP_TEXT_CAP];
+static char outgoing[MP_QUEUE_CAP][MP_TEXT_CAP];
+static unsigned in_head, in_count, out_head, out_count;
+static HANDLE worker;
+static HINTERNET active_ws;
+static volatile LONG stopping;
+
+static int queue_put(char queue[MP_QUEUE_CAP][MP_TEXT_CAP], unsigned *head, unsigned *count, const char *text) {
+    unsigned tail;
+    size_t n = strlen(text);
+    if (n == 0 || n >= MP_TEXT_CAP) return 0;
+    AcquireSRWLockExclusive(&queue_lock);
+    if (*count == MP_QUEUE_CAP) {
+        ReleaseSRWLockExclusive(&queue_lock);
+        return 0;
+    }
+    tail = (*head + *count) % MP_QUEUE_CAP;
+    memcpy(queue[tail], text, n + 1);
+    (*count)++;
+    WakeAllConditionVariable(&queue_ready);
+    ReleaseSRWLockExclusive(&queue_lock);
+    return 1;
+}
+
+static int queue_take(char queue[MP_QUEUE_CAP][MP_TEXT_CAP], unsigned *head, unsigned *count,
+                      char *out, size_t out_size, DWORD wait_ms) {
+    AcquireSRWLockExclusive(&queue_lock);
+    while (*count == 0 && InterlockedCompareExchange(&stopping, 0, 0) == 0) {
+        if (!SleepConditionVariableSRW(&queue_ready, &queue_lock, wait_ms, 0)) break;
+    }
+    if (*count == 0) {
+        ReleaseSRWLockExclusive(&queue_lock);
+        return 0;
+    }
+    size_t n = strlen(queue[*head]);
+    if (n + 1 > out_size) {
+        *head = (*head + 1) % MP_QUEUE_CAP;
+        (*count)--;
+        ReleaseSRWLockExclusive(&queue_lock);
+        return -1;
+    }
+    memcpy(out, queue[*head], n + 1);
+    *head = (*head + 1) % MP_QUEUE_CAP;
+    (*count)--;
+    ReleaseSRWLockExclusive(&queue_lock);
+    return (int)n;
+}
+
+static int utf8_to_wide(const char *src, wchar_t *dst, size_t dst_count) {
+    int n;
+    if (src == NULL || dst == NULL || dst_count == 0) return 0;
+    n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, src, -1, dst, (int)dst_count);
+    return n > 0;
+}
+
+static DWORD WINAPI receiver_main(void *unused) {
+    char frame[MP_TEXT_CAP];
+    size_t used = 0;
+    (void)unused;
+    while (InterlockedCompareExchange(&stopping, 0, 0) == 0 && active_ws != NULL) {
+        char chunk[2048];
+        DWORD got = 0;
+        WINHTTP_WEB_SOCKET_BUFFER_TYPE type;
+        DWORD err = WinHttpWebSocketReceive(active_ws, chunk, sizeof(chunk), &got, &type);
+        if (err != NO_ERROR) break;
+        if (type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) break;
+        if (type != WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE &&
+            type != WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) break;
+        if (used + got >= sizeof(frame)) break;
+        memcpy(frame + used, chunk, got);
+        used += got;
+        if (type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
+            frame[used] = '\0';
+            queue_put(incoming, &in_head, &in_count, frame);
+            used = 0;
+        }
+    }
+    if (InterlockedExchange(&stopping, 1) == 0)
+        queue_put(incoming, &in_head, &in_count, "{\"type\":\"match.peer_disconnected\"}");
+    WakeAllConditionVariable(&queue_ready);
+    return 0;
+}
+
+static DWORD WINAPI worker_main(void *arg) {
+    wchar_t url[2048], host[512], path[1024], role[32];
+    URL_COMPONENTS parts;
+    HINTERNET session = NULL, connection = NULL, request = NULL;
+    HANDLE receiver = NULL;
+    DWORD flags = 0;
+    char auth[256], message[MP_TEXT_CAP], https_url[1808];
+    const char *combined = (const char *)arg;
+    const char *url_utf8 = strchr(combined, '\n');
+    char role_text[32];
+    /* URL was copied into the worker argument as "role\nurl" to avoid borrowing caller memory. */
+    if (url_utf8 == NULL || (size_t)(url_utf8 - combined) >= sizeof(role_text)) goto done;
+    memcpy(role_text, combined, (size_t)(url_utf8 - combined));
+    role_text[url_utf8 - combined] = '\0';
+    const char *wss_url = url_utf8 + 1;
+    if (_strnicmp(wss_url, "wss://", 6) != 0 || strlen(wss_url + 6) + 9 >= sizeof(https_url)) goto done;
+    snprintf(https_url, sizeof(https_url), "https://%s", wss_url + 6);
+    if (!utf8_to_wide(role_text, role, sizeof(role) / sizeof(role[0])) ||
+        !utf8_to_wide(https_url, url, sizeof(url) / sizeof(url[0]))) goto done;
+    memset(&parts, 0, sizeof(parts));
+    parts.dwStructSize = sizeof(parts);
+    parts.lpszHostName = host;
+    parts.dwHostNameLength = sizeof(host) / sizeof(host[0]);
+    parts.lpszUrlPath = path;
+    parts.dwUrlPathLength = sizeof(path) / sizeof(path[0]);
+    if (!WinHttpCrackUrl(url, 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS ||
+        parts.dwHostNameLength >= sizeof(host) / sizeof(host[0]) ||
+        parts.dwUrlPathLength >= sizeof(path) / sizeof(path[0])) goto done;
+    host[parts.dwHostNameLength] = L'\0';
+    path[parts.dwUrlPathLength] = L'\0';
+    flags = WINHTTP_FLAG_SECURE;
+    session = WinHttpOpen(L"DW3 Multiplayer Prototype/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (session == NULL) goto done;
+    WinHttpSetTimeouts(session, 5000, 5000, 10000, 10000);
+    connection = WinHttpConnect(session, host, parts.nPort, 0);
+    if (connection == NULL) goto done;
+    request = WinHttpOpenRequest(connection, L"GET", path, NULL, WINHTTP_NO_REFERER,
+                                 WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+    if (request == NULL || !WinHttpSetOption(request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, NULL, 0) ||
+        !WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(request, NULL)) goto done;
+    active_ws = WinHttpWebSocketCompleteUpgrade(request, 0);
+    if (active_ws == NULL) goto done;
+    WinHttpCloseHandle(request);
+    request = NULL;
+
+    if (dw3_mp_auth_frame(role_text, auth, sizeof(auth)) < 0 ||
+        WinHttpWebSocketSend(active_ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
+                             auth, (DWORD)strlen(auth)) != NO_ERROR) goto done;
+    receiver = CreateThread(NULL, 0, receiver_main, NULL, 0, NULL);
+    if (receiver == NULL) goto done;
+    while (InterlockedCompareExchange(&stopping, 0, 0) == 0) {
+        int n = queue_take(outgoing, &out_head, &out_count, message, sizeof(message), 250);
+        if (n > 0 && WinHttpWebSocketSend(active_ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
+                                          message, (DWORD)n) != NO_ERROR) break;
+    }
+
+done:
+    InterlockedExchange(&stopping, 1);
+    WakeAllConditionVariable(&queue_ready);
+    if (active_ws != NULL) {
+        WinHttpWebSocketClose(active_ws, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, NULL, 0);
+        WinHttpCloseHandle(active_ws);
+        active_ws = NULL;
+    }
+    if (receiver != NULL) {
+        WaitForSingleObject(receiver, 3000);
+        CloseHandle(receiver);
+    }
+    if (request != NULL) WinHttpCloseHandle(request);
+    if (connection != NULL) WinHttpCloseHandle(connection);
+    if (session != NULL) WinHttpCloseHandle(session);
+    free(arg);
+    return 0;
+}
+
+int dw3_mp_transport_start(const char *url, const char *role) {
+    size_t role_len, url_len;
+    char *arg;
+    if (url == NULL || role == NULL || (strcmp(role, "defender") && strcmp(role, "raider"))) return 0;
+    if (worker != NULL) return 1;
+    role_len = strlen(role);
+    url_len = strlen(url);
+    if (url_len < 12 || url_len > 1800 || role_len + url_len + 2 > 2048) return 0;
+    arg = malloc(role_len + url_len + 2);
+    if (arg == NULL) return 0;
+    memcpy(arg, role, role_len);
+    arg[role_len] = '\n';
+    memcpy(arg + role_len + 1, url, url_len + 1);
+    InterlockedExchange(&stopping, 0);
+    in_head = in_count = out_head = out_count = 0;
+    worker = CreateThread(NULL, 0, worker_main, arg, 0, NULL);
+    if (worker == NULL) { free(arg); return 0; }
+    return 1;
+}
+
+void dw3_mp_transport_stop(void) {
+    InterlockedExchange(&stopping, 1);
+    WakeAllConditionVariable(&queue_ready);
+    if (active_ws != NULL) WinHttpCloseHandle(active_ws);
+    if (worker != NULL) {
+        WaitForSingleObject(worker, 3000);
+        CloseHandle(worker);
+        worker = NULL;
+    }
+}
+
+int dw3_mp_transport_send(const char *frame) {
+    if (frame == NULL || InterlockedCompareExchange(&stopping, 0, 0) != 0) return 0;
+    return queue_put(outgoing, &out_head, &out_count, frame);
+}
+
+int dw3_mp_transport_poll(char *out, size_t out_size) {
+    if (out == NULL || out_size == 0) return 0;
+    return queue_take(incoming, &in_head, &in_count, out, out_size, 0);
+}

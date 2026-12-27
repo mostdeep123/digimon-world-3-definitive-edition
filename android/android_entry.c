@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "touch_pad.h"
+#include "dw3_mp_transport.h"
 
 extern char game_dir[512];
 extern int dw3_android_launcher_run(int kind, const char *script, int *out_touch_pad, int *out_log_level,
@@ -22,6 +23,71 @@ extern int dw3_game_main(int argc, char **argv);
 static char android_files_dir[512];
 static volatile int saf_done;
 static volatile int saf_ok;
+
+static jmethodID mp_method(JNIEnv *env, jobject activity, const char *name, const char *signature) {
+    jclass cls = activity ? (*env)->GetObjectClass(env, activity) : NULL;
+    jmethodID method = cls ? (*env)->GetStaticMethodID(env, cls, name, signature) : NULL;
+    if (cls) (*env)->DeleteLocalRef(env, cls);
+    return method;
+}
+
+int dw3_mp_transport_start(const char *url, const char *role) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity || (*env)->PushLocalFrame(env, 8) != 0) return 0;
+    jmethodID method = mp_method(env, activity, "multiplayerStart", "(Ljava/lang/String;Ljava/lang/String;)Z");
+    jstring jurl = (*env)->NewStringUTF(env, url ? url : "");
+    jstring jrole = (*env)->NewStringUTF(env, role ? role : "");
+    jboolean ok = method && jurl && jrole ? (*env)->CallStaticBooleanMethod(env, (*env)->GetObjectClass(env, activity), method, jurl, jrole) : JNI_FALSE;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ok = JNI_FALSE; }
+    (*env)->PopLocalFrame(env, NULL);
+    return ok == JNI_TRUE;
+}
+
+void dw3_mp_transport_stop(void) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity || (*env)->PushLocalFrame(env, 4) != 0) return;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID method = cls ? (*env)->GetStaticMethodID(env, cls, "multiplayerStop", "()V") : NULL;
+    if (method) (*env)->CallStaticVoidMethod(env, cls, method);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->PopLocalFrame(env, NULL);
+}
+
+int dw3_mp_transport_send(const char *frame) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity || !frame || (*env)->PushLocalFrame(env, 6) != 0) return 0;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID method = cls ? (*env)->GetStaticMethodID(env, cls, "multiplayerSend", "(Ljava/lang/String;)Z") : NULL;
+    jstring jframe = (*env)->NewStringUTF(env, frame);
+    jboolean ok = method && jframe ? (*env)->CallStaticBooleanMethod(env, cls, method, jframe) : JNI_FALSE;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ok = JNI_FALSE; }
+    (*env)->PopLocalFrame(env, NULL);
+    return ok == JNI_TRUE;
+}
+
+int dw3_mp_transport_poll(char *out, size_t out_size) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity || !out || out_size == 0 || (*env)->PushLocalFrame(env, 6) != 0) return 0;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID method = cls ? (*env)->GetStaticMethodID(env, cls, "multiplayerPoll", "()Ljava/lang/String;") : NULL;
+    jstring result = method ? (jstring)(*env)->CallStaticObjectMethod(env, cls, method) : NULL;
+    int n = 0;
+    if (result) {
+        const char *utf = (*env)->GetStringUTFChars(env, result, NULL);
+        if (utf) {
+            size_t len = strlen(utf);
+            if (len + 1 <= out_size) { memcpy(out, utf, len + 1); n = (int)len; }
+            (*env)->ReleaseStringUTFChars(env, result, utf);
+        }
+    }
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->PopLocalFrame(env, NULL);
+    return n;
+}
 
 JNIEXPORT void JNICALL Java_com_al4xdev_dw2003_Dw3Activity_nativeSetFilesDir(JNIEnv *env, jclass cls, jstring jdir) {
     (void)cls;

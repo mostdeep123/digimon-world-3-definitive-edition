@@ -120,6 +120,7 @@ set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/game/sprite_packs.c" PR
                             OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/game/sprite_packs_builtin.inc")
 file(GLOB DW3_CONFIG_DEPS "${DW3_ROOT}/config/*.symbols.txt" "${DW3_ROOT}/config/wstag/*.symbols.txt")
 file(GLOB DW3_ADAPTER_SRCS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/game/*.c")
+list(APPEND DW3_ADAPTER_SRCS "${DW3_ROOT}/multiplayer/client/src/dw3_mp_protocol.c")
 # Vendored (docs/THIRD_PARTY.md): cJSON, the expansion save's JSON (game/definitive_expansion.c). Built as the adapter is,
 # -Werror included; it is clean at -Wall -Wextra.
 list(APPEND DW3_ADAPTER_SRCS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cjson/cJSON.c")
@@ -144,7 +145,7 @@ if(ANDROID)
         EXE_SYMBOLS "${DW3_ROOT}/config/symbol_addrs.txt"
         VOLATILE "${DW3_INPUTS}/volatile.txt"
         GTEMAC "${DW3_ROOT}/include/psyq/gtemac.h"
-        INCLUDE_DIRS "${DW3_ROOT}/include" "${DW3_ROOT}"
+        INCLUDE_DIRS "${DW3_ROOT}/include" "${DW3_ROOT}" "${DW3_ROOT}/multiplayer/client/include"
         ADAPTER ${DW3_ADAPTER_SRCS}
         MODS_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/mods" ${DW3_EXTRA_MODS_DIRS}
         DEFINES NON_MATCHING
@@ -167,7 +168,8 @@ if(ANDROID)
         "${DW3_ROOT}/android/touch_pad.c"
     )
     target_compile_definitions(main PRIVATE HAVE_SDL3 DW3_TARGET_ANDROID)
-    target_include_directories(main PRIVATE "${DW3_ROOT}/launcher" "${DW3_ROOT}/android")
+    target_include_directories(main PRIVATE "${DW3_ROOT}/launcher" "${DW3_ROOT}/android"
+                               "${DW3_ROOT}/multiplayer/client/include")
 else()
     # Windows: the game's own resource script (the icon, the manifest and the version information; the stack's default has the
     # manifest only). The version is the release's X.Y.Z (PSXSTACK_VERSION, as the launcher's), else 0.0.0.0 and "dev".
@@ -195,11 +197,18 @@ else()
         EXE_SYMBOLS "${DW3_ROOT}/config/symbol_addrs.txt"
         VOLATILE "${DW3_INPUTS}/volatile.txt"
         GTEMAC "${DW3_ROOT}/include/psyq/gtemac.h"
-        INCLUDE_DIRS "${DW3_ROOT}/include" "${DW3_ROOT}"
+        INCLUDE_DIRS "${DW3_ROOT}/include" "${DW3_ROOT}" "${DW3_ROOT}/multiplayer/client/include"
         ADAPTER ${DW3_ADAPTER_SRCS}
         MODS_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/mods" ${DW3_EXTRA_MODS_DIRS}
         DEFINES NON_MATCHING
         CONFIGURE_DEPENDS "${DW3_ROOT}/tools/port_inputs.py" "${DW3_ROOT}/config/wstag.txt" "${DW3_ROOT}/config/wstag_c.txt"
                           "${DW3_ROOT}/src/main/overlay.c" "${DW3_ROOT}/src/fieldstg/fieldstg_80087DB0.c"
                           "${DW3_ROOT}/tests/replay/replay.py" ${DW3_CONFIG_DEPS})
+    if(WIN32)
+        target_sources(dw2003 PRIVATE "${DW3_ROOT}/multiplayer/client/src/dw3_mp_transport_win32.c")
+        target_include_directories(dw2003 PRIVATE "${DW3_ROOT}/multiplayer/client/include")
+        target_link_libraries(dw2003 PRIVATE winhttp)
+    else()
+        target_sources(dw2003 PRIVATE "${DW3_ROOT}/multiplayer/client/src/dw3_mp_transport_stub.c")
+    endif()
 endif()
