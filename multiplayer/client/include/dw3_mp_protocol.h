@@ -38,6 +38,12 @@ typedef struct Dw3MpControl {
     int32_t y;
     int32_t direction;
     int32_t actor_id;
+    uint32_t ack;
+    int has_ack;
+    int moving;
+    int has_moving;
+    int32_t actor_step;
+    int has_actor_step;
     Dw3MpRaidPhase phase;
     const char *raid_json;
     size_t raid_json_len;
@@ -50,6 +56,13 @@ typedef struct Dw3MpPose {
     int32_t y;
     int32_t direction;
     int32_t actor_id;
+    uint32_t ack;
+    int has_ack;
+    int moving;
+    int has_moving;
+    int32_t actor_step;
+    int has_actor_step;
+    uint64_t received_ms; /* Local monotonic receive time; never serialized. */
 } Dw3MpPose;
 
 /* Build the first text frame sent to /ws/raid for automatic matchmaking. */

@@ -3650,6 +3650,8 @@ int def_raider_is_actor(const void *actor);
 int def_multiplayer_raider_avatar_is_actor(const void *actor);
 int def_raider_is_ai_actor(const void *actor);
 void def_raider_collision_log(FieldstgActor *actor, s32 attempted_x, s32 attempted_y);
+void def_player_raider_send_target_pose(FieldstgActor *actor);
+void def_player_raider_record_prediction(FieldstgActor *actor);
 #endif
 #ifdef PC_PORT
 void def_raider_frame(void);
@@ -5268,6 +5270,48 @@ static void fieldstg_tank_move(FieldstgActor *obj) {
     obj->pixel_pos.x = obj->pos.x >> 8;
     obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
 }
+
+/* The multiplayer Raider is a placed field actor, but it is moved by live input like the player.
+ * A single full-speed collision probe can step over a narrow obstacle, so sweep the same game
+ * collision probes in <=1-pixel increments and keep the last clear position on contact. */
+static void fieldstg_multiplayer_raider_move(FieldstgActor *obj, s32 delta_x, s32 delta_y) {
+    s32 start_x = obj->pos.x;
+    s32 start_y = obj->pos.y;
+    s32 last_x = start_x;
+    s32 last_y = start_y;
+    s32 distance_x = abs(delta_x);
+    s32 distance_y = abs(delta_y);
+    s32 steps = (distance_x > distance_y ? distance_x : distance_y) + 0xFF;
+    s32 saved_key2 = obj->base.key2;
+    s32 i;
+
+    steps >>= 8;
+    if (steps < 1) steps = 1;
+
+    /* Keep the Raider out of the NPC collision cache while probing its own hitbox. */
+    obj->base.key2 = 0;
+    fieldstg_actor_boxes_frame = -1;
+    for (i = 1; i <= steps; i++) {
+        s32 candidate_x = start_x + delta_x * i / steps;
+        s32 candidate_y = start_y + delta_y * i / steps;
+
+        obj->pos.x = candidate_x;
+        obj->pos.y = candidate_y;
+        obj->pixel_pos.x = candidate_x >> 8;
+        obj->pixel_pos.y = (candidate_y - obj->climb_height) >> 8;
+        if (fieldstg_actor_collide(obj) || obj->pos.x != candidate_x || obj->pos.y != candidate_y) {
+            obj->pos.x = last_x;
+            obj->pos.y = last_y;
+            break;
+        }
+        last_x = candidate_x;
+        last_y = candidate_y;
+    }
+    obj->base.key2 = saved_key2;
+    fieldstg_actor_boxes_frame = -1;
+    obj->pixel_pos.x = obj->pos.x >> 8;
+    obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+}
 #endif
 
 void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
@@ -5351,39 +5395,48 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
                     fieldstg_sprint_trail.y[0] = (obj->pos.y - obj->height) >> 8;
                 }
                 fieldstg_attr.get_step(&obj->pixel_pos, obj->speed, obj->dir, &run);
-                obj->pos.x += run.x;
-                obj->pos.y += run.y;
-                obj->pixel_pos.x = obj->pos.x >> 8;
-                obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
-                /* WSTAG415/map 0x22D has a game-specific collision exception (the ride
-                 * sequence), but the standalone Raider still needs terrain/tree collision
-                 * there so its pursuit cannot pass through the forest obstacles. */
-                if ((gamestate_data.funcs.get_map() != 0x22D || def_raider_is_actor(obj)) &&
-                    (obj->base.key2 == 0 || def_raider_is_actor(obj))) {
+                {
                     s32 raider_actor = def_raider_is_actor(obj);
                     s32 ai_raider_actor = def_raider_is_ai_actor(obj);
+                    s32 player_raider_actor = raider_actor && !ai_raider_actor;
                     s32 saved_key2 = obj->base.key2;
-                    s32 attempted_x = obj->pos.x;
-                    s32 attempted_y = obj->pos.y;
-                    s32 collided;
-                    if (raider_actor) {
-                        /* The NPC collision cache includes key2==1 actors. Temporarily remove
-                         * the raider from that set while probing its own hitbox. */
-                        obj->base.key2 = 0;
-                        fieldstg_actor_boxes_frame = -1;
+                    if (player_raider_actor) {
+                        fieldstg_multiplayer_raider_move(obj, run.x, run.y);
+                    } else {
+                        s32 attempted_x;
+                        s32 attempted_y;
+                        s32 collided;
+                        obj->pos.x += run.x;
+                        obj->pos.y += run.y;
+                        obj->pixel_pos.x = obj->pos.x >> 8;
+                        obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+                        /* WSTAG415/map 0x22D has a game-specific collision exception (the ride
+                         * sequence), but the standalone Raider still needs terrain/tree collision
+                         * there so its pursuit cannot pass through the forest obstacles. */
+                        if ((gamestate_data.funcs.get_map() != 0x22D || raider_actor) &&
+                            (obj->base.key2 == 0 || raider_actor)) {
+                            attempted_x = obj->pos.x;
+                            attempted_y = obj->pos.y;
+                            if (raider_actor) {
+                                /* The NPC collision cache includes key2==1 actors. Temporarily remove
+                                 * the AI Raider from that set while probing its own hitbox. */
+                                obj->base.key2 = 0;
+                                fieldstg_actor_boxes_frame = -1;
+                            }
+                            collided = fieldstg_actor_collide(obj);
+                            /* A zero-height actor can be pushed back by a blocked probe while
+                             * fieldstg_actor_collide() still returns 0; observe the corrected position too. */
+                            if (ai_raider_actor && (collided || obj->pos.x != attempted_x || obj->pos.y != attempted_y)) {
+                                def_raider_collision_log(obj, attempted_x, attempted_y);
+                            }
+                            if (raider_actor) {
+                                obj->base.key2 = saved_key2;
+                                fieldstg_actor_boxes_frame = -1;
+                            }
+                            obj->pixel_pos.x = obj->pos.x >> 8;
+                            obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+                        }
                     }
-                    collided = fieldstg_actor_collide(obj);
-                    /* A zero-height actor can be pushed back by a blocked probe while
-                     * fieldstg_actor_collide() still returns 0; observe the corrected position too. */
-                    if (ai_raider_actor && (collided || obj->pos.x != attempted_x || obj->pos.y != attempted_y)) {
-                        def_raider_collision_log(obj, attempted_x, attempted_y);
-                    }
-                    if (raider_actor) {
-                        obj->base.key2 = saved_key2;
-                        fieldstg_actor_boxes_frame = -1;
-                    }
-                    obj->pixel_pos.x = obj->pos.x >> 8;
-                    obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
                 }
             }
         }
@@ -5962,6 +6015,10 @@ void fieldstg_actor_update(FieldstgActor *obj, void **data) {
         fieldstg_actor_run_state(obj, data);
         obj->pixel_pos.x = obj->pos.x >> 8;
         obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+#ifdef PC_PORT
+        def_player_raider_send_target_pose(obj);
+        def_player_raider_record_prediction(obj);
+#endif
         if (obj->sprite_file != 0) {
             fieldstg_actor_update_sprite(obj);
 #ifdef PC_PORT

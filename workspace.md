@@ -3,7 +3,7 @@
 ## Branch and current revision
 
 - Branch: `multiplayer-prototype`
-- Latest pushed commit: `5a98c53` — `Allow plain WebSocket for multiplayer prototype`
+- Base commit before the current multiplayer work: `033e76a` — Reduce multiplayer pose delay and rollback
 - Earlier implementation commit: `1a2d862` — automatic matchmaking and the multiplayer Red Ghost actor/client/server integration.
 - `import-artifacts/` is intentionally not committed. Build outputs remain local in that folder.
 
@@ -21,19 +21,26 @@
 
 ## Build results
 
-- Windows game and launcher built with `.ci-cd/windows/build_windows.sh --launcher` as the current multiplayer-prototype build.
-- Android APKs built for `arm64-v8a` and `armeabi-v7a` as version `0.0.64`.
-- APK builds use the debug signing key because `DW3_ANDROID_KEYSTORE` is unset; they do not update an installation signed with a release key.
-- Server is a self-contained Windows x64 publish. It runs in plain HTTP mode with `ASPNETCORE_URLS=http://0.0.0.0:7443`; no certificate is needed for this prototype setup.
-- APK build uses a debug key because `DW3_ANDROID_KEYSTORE` is unset; it will not install over an APK signed with a release key.
-- Build `0.0.64` completed for Windows and both Android ABIs. It keeps Raider-side movement prediction and Defender projection, sets the Defender proxy's walk/idle animation from changing pose samples, and drops the previous map's notice pointer before running objects in the new field heap. The Windows 20:38 crash was symbolized to `player_raider_notice_update()` calling `heap_objects.try_run()` with that stale notice pointer after repeated map transitions. The player Raider is tinted red and shows a blue `TARGET FOUND` banner; the Defender keeps the red `RED GHOST APPROACH` banner. AI Raider spawn and render paths remain unchanged. Runtime paired verification is still needed.
+- Windows game and launcher built successfully with `.ci-cd/windows/build_windows.sh --launcher` as version `0.0.73`.
+- Android `armeabi-v7a` APK built successfully as version `0.0.73` (versionCode 73); package `com.al4xdev.dw2003` and signing certificate match `0.0.72`, so Android can update that debug-signed installation in place.
+- Build `0.0.65` included TCP_NODELAY and one write per masked WebSocket frame on Android, reused the secure random source, and consumed the remote Raider direction lease after actor update.
+- Build `0.0.70` added swept, one-pixel collision checks for the authoritative player-controlled Raider and deferred reconciliation until idle. That reconciliation was superseded by ACK-aligned correction.
+- Build `0.0.71` lets the Defender's authoritative Raider actor apply input immediately after spawn, sends Defender avatar poses after that frame's movement, and logs both sides' pose data every two seconds.
+- Build `0.0.72` added per-input predicted positions and ACK-aligned correction, but its 240-pixel/s rate felt too slow. Video feedback also showed Defender proxy teleports during lag.
+- Build `0.0.73` raises Raider correction to 600 pixels/s with a 24-pixel per-update cap. It holds the Defender proxy through target sample gaps over 300 ms and eases toward resumed samples at 720 pixels/s with the same cap; logs now distinguish raw, projected, rendered, and stale positions.
+- The 01:20:08 video and `.73` Windows Raider log show the Defender proxy moving more smoothly; the user reports that side is now substantially better and only needs polish. The Raider still sometimes animates with little forward progress. Windows input RTT was usually 50–70 ms, with spikes to 173 ms; ACK lag ranged from 3 to 13 and sampled correction errors reached 81 pixels. The latest proxy samples were fresh in the final section, and Windows presented about 60 frames/s. Those readings point to local reconciliation fighting held movement as the main Raider-side issue, with network spikes able to worsen it. No matching Android Defender log for this session is available.
+- A Windows D3D12 execute access violation was recorded about three seconds after the video ended. Its stack does not establish a link to multiplayer movement.
+- Build `0.0.74` records the direction for each sent input and defers Raider position and facing corrections while local or acknowledged input is non-neutral. It resumes ACK-aligned correction after the Defender acknowledges neutral input. The Defender proxy interpolation and stale-sample recovery from `0.0.73` are unchanged.
+- Windows game and launcher plus Android ARM32 APK `0.0.74` built successfully. The APK uses package `com.al4xdev.dw2003`, versionCode `74`, and the same signing certificate as `0.0.73`, so it updates that install in place.
+- Latest manual result: the 52-second `01:35:30` video from `.74` still shows Raider animation with little net progress; the Defender proxy on Windows remains substantially smoother. Windows `game.log` reports deferred reconciliation errors up to `115,-29` pixels while moving, RTT 50–69 ms, ACK lag usually 3–6 (peak 14), fresh Defender proxy samples, and about 60 FPS. This weakens the theory that `.73`'s 600-pixel/s correction alone caused the symptom. The Windows log cannot show the Defender-authoritative Raider coordinates/collision; the matching Android Defender log is still needed. No new movement fix has been written after this report.
+- A Windows execute access violation at `0x0` on map `0x237` was recorded about three seconds after the video ends. Its empty/useful-stack gap does not connect it to the movement issue.
 
 ## Local artifacts
 
 - Windows game: `import-artifacts/multiplayer-prototype/windows/dw2003-multiplayer-prototype.exe`
 - Windows launcher: `import-artifacts/multiplayer-prototype/windows/dw2003-launcher-multiplayer-prototype.exe`
-- Android ARM64: `import-artifacts/multiplayer-prototype/android/dw2003-0.0.64-android-arm64-v8a.apk`
-- Android ARM32: `import-artifacts/multiplayer-prototype/android/dw2003-0.0.64-android-armeabi-v7a.apk`
+- The launcher starts `dw2003.exe` beside itself by default; both expected names contain version `0.0.74`. Windows `0.0.73` files are preserved under `windows/archive-0.0.73/`; `0.0.72` remains under `windows/archive-0.0.72/`.
+- Android ARM32 update APK: `import-artifacts/multiplayer-prototype/android/dw2003-0.0.74-android-armeabi-v7a.apk`
 - Windows VPS server: `import-artifacts/multiplayer-prototype/server/win-x64/dw3-multiplayer-server.exe`
 
 ## Pull and server update
@@ -55,6 +62,11 @@ ws://38.47.176.12:7443/ws/raid
 ```
 
 ## 2026-12-27 paired-log findings
+
+- Latest 21:46 Windows Raider and Android Defender logs both identify build `0.0.65` and show the pair progressed through maps `0x237` → `0x234` → `0x23A`. Android's Defender ghost coordinates change on `0x23A`, confirming local movement, then its log records peer disconnect and matchmaking reconnect. Windows logs record the first Defender pose only, so later pose cadence/age cannot be measured. The logs fit the reported Raider rollback and stale Defender proxy, but do not prove their exact timing mechanism.
+- Current source predicts Raider movement while input is active, then reconciles after 7/8 idle ticks. It has no visible input acknowledgement or pose-age check; a coordinate delta over 48 directly assigns the authoritative position, allowing a delayed pose to plausibly cause rollback. Defender rendering uses the newest pose plus a fixed two-tick projection, without a timestamped interpolation buffer, which can plausibly look stale during uneven packet delivery. Fast-forward settings differ (`2x` Windows, `8x` Android), a timing risk that needs real-time multiplayer clocks; the logs do not confirm fast-forward was active during the movement. No log evidence proves transport queues filled.
+- Windows crash report in the ZIP is an execute access violation (`-1073741819`), stage 2, file `0x367`, map `0x23A`, with `d3d12core.dll+0x60487` in its stack. It indicates a crash involving the D3D12 path but does not identify the exact failing caller or prove a causal link to ordinary movement delay.
+- Historical status at the time of the 2026-12-27 analysis: input acknowledgements, a bounded Defender pose history, and movement diagnostics were proposed but not yet implemented. Later builds added sequence acknowledgements, bounded target-pose sampling, and periodic movement diagnostics. Replaying unacknowledged input, network cadence independent of fast-forward, and queue-drop counters remain open follow-ups.
 
 - The 18:34 Windows Raider and Android Defender logs both recorded a match on map `0x237`; Android created the Red Ghost actor.
 - Windows then repeatedly failed local player Raider proxy allocation because its four-slot scan found no free field sprite VRAM place. Since input transmission followed successful proxy creation, the local allocation failure also left the Defender actor stationary.

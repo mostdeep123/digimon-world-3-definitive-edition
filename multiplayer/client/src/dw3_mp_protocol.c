@@ -86,6 +86,39 @@ static int json_u32_value(const char *json, size_t len, const char *key, uint32_
     return 1;
 }
 
+static int json_bool_value(const char *json, size_t len, const char *key, int *out) {
+    char needle[48];
+    size_t key_len, i;
+    if (json == NULL || key == NULL || out == NULL) return 0;
+    key_len = strlen(key);
+    if (key_len + 3 >= sizeof(needle)) return 0;
+    needle[0] = '"';
+    memcpy(needle + 1, key, key_len);
+    needle[key_len + 1] = '"';
+    needle[key_len + 2] = '\0';
+    for (i = 0; i + key_len + 2 < len; i++) {
+        size_t p;
+        if (memcmp(json + i, needle, key_len + 2) != 0) continue;
+        p = i + key_len + 2;
+        while (p < len && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) p++;
+        if (p >= len || json[p++] != ':') continue;
+        while (p < len && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) p++;
+        if (p + 4 <= len && memcmp(json + p, "true", 4) == 0) {
+            p += 4;
+            *out = 1;
+        } else if (p + 5 <= len && memcmp(json + p, "false", 5) == 0) {
+            p += 5;
+            *out = 0;
+        } else {
+            return 0;
+        }
+        if (p < len && json[p] != ',' && json[p] != '}' && json[p] != ' ' && json[p] != '\t' &&
+            json[p] != '\r' && json[p] != '\n') return 0;
+        return 1;
+    }
+    return 0;
+}
+
 static int json_i32_value(const char *json, size_t len, const char *key, int32_t *out) {
     int64_t value;
     if (!json_integer_value(json, len, key, &value) || value < INT32_MIN || value > INT32_MAX) return 0;
@@ -177,6 +210,13 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
                 !json_i32_value(frame, frame_len, "direction", &out->direction) ||
                 out->map < 0 || out->x < 0 || out->x > 32767 || out->y < 0 || out->y > 32767 ||
                 out->direction < 0 || out->direction > 8) return -1;
+            if (strcmp(type, "raid.pose") == 0)
+                out->has_ack = json_u32_value(frame, frame_len, "ack", &out->ack);
+            if (strcmp(type, "raid.target") == 0) {
+                out->has_moving = json_bool_value(frame, frame_len, "moving", &out->moving);
+                out->has_actor_step = json_i32_value(frame, frame_len, "step", &out->actor_step);
+                if (out->has_actor_step && (out->actor_step < 1 || out->actor_step > 3)) return -1;
+            }
             if (strcmp(type, "raid.target") == 0 &&
                 (!json_i32_value(frame, frame_len, "actor", &out->actor_id) ||
                  (out->actor_id != 1 && out->actor_id != 2 && out->actor_id != 0x6A &&
@@ -204,20 +244,24 @@ int dw3_mp_pose_frame(const Dw3MpPose *pose, char *out, size_t out_size) {
     if (pose == NULL || out == NULL || out_size == 0 || pose->map < 0 || pose->x < 0 || pose->y < 0 ||
         pose->x > 32767 || pose->y > 32767 || pose->direction < 0 || pose->direction > 8) return -1;
     written = snprintf(out, out_size,
-                       "{\"type\":\"raid.pose\",\"frame\":%u,\"map\":%d,\"x\":%d,\"y\":%d,\"direction\":%d}",
-                       pose->frame, pose->map, pose->x, pose->y, pose->direction);
+                       "{\"type\":\"raid.pose\",\"frame\":%u,\"map\":%d,\"x\":%d,\"y\":%d,\"direction\":%d,\"ack\":%u}",
+                       pose->frame, pose->map, pose->x, pose->y, pose->direction, pose->ack);
     return written > 0 && (size_t)written < out_size ? written : -1;
 }
 
 int dw3_mp_target_pose_frame(const Dw3MpPose *pose, char *out, size_t out_size) {
     int written;
+    int actor_step;
     if (pose == NULL || out == NULL || out_size == 0 || pose->map < 0 || pose->x < 0 || pose->y < 0 ||
         pose->x > 32767 || pose->y > 32767 || pose->direction < 0 || pose->direction > 8 ||
         (pose->actor_id != 1 && pose->actor_id != 2 && pose->actor_id != 0x6A &&
          pose->actor_id != 0x146 && pose->actor_id != 0x147)) return -1;
+    actor_step = pose->actor_step;
+    if (actor_step < 1 || actor_step > 3) actor_step = pose->moving ? 2 : 1;
     written = snprintf(out, out_size,
-                       "{\"type\":\"raid.target\",\"frame\":%u,\"map\":%d,\"x\":%d,\"y\":%d,\"direction\":%d,\"actor\":%d}",
-                       pose->frame, pose->map, pose->x, pose->y, pose->direction, pose->actor_id);
+                       "{\"type\":\"raid.target\",\"frame\":%u,\"map\":%d,\"x\":%d,\"y\":%d,\"direction\":%d,\"actor\":%d,\"moving\":%s,\"step\":%d}",
+                       pose->frame, pose->map, pose->x, pose->y, pose->direction, pose->actor_id,
+                       pose->moving ? "true" : "false", actor_step);
     return written > 0 && (size_t)written < out_size ? written : -1;
 }
 
