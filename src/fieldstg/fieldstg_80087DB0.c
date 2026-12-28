@@ -837,6 +837,9 @@ extern s32 fieldstg_spots_effect_depths[];
 extern s32 fieldstg_actor_boxes_frame;
 FieldstgActorBox fieldstg_actor_boxes[20]; /* .bss */
 s32 fieldstg_actor_box_count;
+#ifdef PC_PORT
+static s32 fieldstg_multiplayer_raider_collision_probe;
+#endif
 extern FieldstgPos fieldstg_shatter_tiles[5][6];
 extern s32 fieldstg_shatter_state;
 extern s16 fieldstg_carry_voice;
@@ -3652,6 +3655,9 @@ int def_raider_is_ai_actor(const void *actor);
 void def_raider_collision_log(FieldstgActor *actor, s32 attempted_x, s32 attempted_y);
 void def_player_raider_send_target_pose(FieldstgActor *actor);
 void def_player_raider_record_prediction(FieldstgActor *actor);
+void def_multiplayer_raider_replay_input(void *actor, s32 direction);
+int def_multiplayer_raider_visual_position(const void *actor, s32 *x, s32 *y);
+int def_multiplayer_raider_is_remote_target_actor(const void *actor);
 #endif
 #ifdef PC_PORT
 void def_raider_frame(void);
@@ -3661,6 +3667,9 @@ void def_player_raider_frame(void);
 void fieldstg_camera_update(FieldstgCamera *obj) {
     FieldstgPos dist;
     FieldstgPos sign;
+#ifdef PC_PORT
+    s32 visual_x, visual_y;
+#endif
 
 #ifdef PC_PORT
     fieldstg_rush_frame(); /* the Overlevel Rush's question, while it is up, and its results' panel on the field */
@@ -3692,8 +3701,13 @@ void fieldstg_camera_update(FieldstgCamera *obj) {
                 }
             }
 #endif
-            obj->center.x = obj->actor->pixel_pos.x;
-            obj->center.y = obj->actor->pixel_pos.y - (obj->actor->height >> 8);
+            if (def_multiplayer_raider_visual_position(obj->actor, &visual_x, &visual_y)) {
+                obj->center.x = visual_x;
+                obj->center.y = visual_y - (obj->actor->height >> 8);
+            } else {
+                obj->center.x = obj->actor->pixel_pos.x;
+                obj->center.y = obj->actor->pixel_pos.y - (obj->actor->height >> 8);
+            }
             if ((obj->base.substep == 0) & (obj->snap == 0)) {
                 obj->base.next_substep(obj);
             }
@@ -4779,6 +4793,7 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
     DR_TPAGE *tpage;
     s32 dx;
 #ifdef PC_PORT
+    s32 visual_x, visual_y;
     s32 own_art;
     static int raider_draw_probe_count;
 #endif
@@ -4786,6 +4801,12 @@ void fieldstg_actor_draw(void *arg0, void *arg1, s32 arg) {
     if (obj->base.state == OBJECT_STATE_RUN) {
         ot = layer->get_ot_entry(layer, obj->depth);
         pos = obj->pixel_pos;
+#ifdef PC_PORT
+        if (def_multiplayer_raider_visual_position(obj, &visual_x, &visual_y)) {
+            pos.x = visual_x;
+            pos.y = visual_y;
+        }
+#endif
         layer->get_scroll(layer, ofs);
         pos.x -= ofs[0];
         pos.y -= ofs[1];
@@ -5283,6 +5304,7 @@ static void fieldstg_multiplayer_raider_move(FieldstgActor *obj, s32 delta_x, s3
     s32 distance_y = abs(delta_y);
     s32 steps = (distance_x > distance_y ? distance_x : distance_y) + 0xFF;
     s32 saved_key2 = obj->base.key2;
+    s32 saved_collision_probe = fieldstg_multiplayer_raider_collision_probe;
     s32 i;
 
     steps >>= 8;
@@ -5290,6 +5312,7 @@ static void fieldstg_multiplayer_raider_move(FieldstgActor *obj, s32 delta_x, s3
 
     /* Keep the Raider out of the NPC collision cache while probing its own hitbox. */
     obj->base.key2 = 0;
+    fieldstg_multiplayer_raider_collision_probe = 1;
     fieldstg_actor_boxes_frame = -1;
     for (i = 1; i <= steps; i++) {
         s32 candidate_x = start_x + delta_x * i / steps;
@@ -5308,14 +5331,22 @@ static void fieldstg_multiplayer_raider_move(FieldstgActor *obj, s32 delta_x, s3
         last_y = candidate_y;
     }
     obj->base.key2 = saved_key2;
+    fieldstg_multiplayer_raider_collision_probe = saved_collision_probe;
     fieldstg_actor_boxes_frame = -1;
     obj->pixel_pos.x = obj->pos.x >> 8;
     obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
 }
 
-void def_multiplayer_raider_replay_delta(void *actor, s32 delta_x, s32 delta_y) {
-    if (actor != NULL) fieldstg_multiplayer_raider_move((FieldstgActor *)actor, delta_x, delta_y);
+void def_multiplayer_raider_replay_input(void *actor, s32 direction) {
+    FieldstgActor *obj = (FieldstgActor *)actor;
+    GamestatePos step;
+    if (obj == NULL || direction < 0 || direction >= 16) return;
+    if (direction == 0) return;
+    obj->dir = fieldstg_pad_dirs[direction];
+    fieldstg_attr.get_step(&obj->pixel_pos, obj->speed, obj->dir, &step);
+    fieldstg_multiplayer_raider_move(obj, step.x, step.y);
 }
+
 #endif
 
 void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
@@ -6044,8 +6075,14 @@ void fieldstg_actor_update(FieldstgActor *obj, void **data) {
             }
 #endif
             if (obj->pixel_pos.x + obj->pixel_pos.y != 0) {
+                s32 draw_y = obj->pixel_pos.y;
+#ifdef PC_PORT
+                s32 visual_x, visual_y;
+                if (def_multiplayer_raider_visual_position(obj, &visual_x, &visual_y))
+                    draw_y = visual_y;
+#endif
                 layer = gfx_module.funcs.get_layer(0x1002);
-                layer->add_callback(layer, (void (*)(void *, GfxLayer *, s32))fieldstg_actor_draw, obj, obj->pixel_pos.y, 0);
+                layer->add_callback(layer, (void (*)(void *, GfxLayer *, s32))fieldstg_actor_draw, obj, draw_y, 0);
             }
         }
 #ifdef PC_PORT
@@ -7034,6 +7071,13 @@ s32 fieldstg_attr_is_free(FieldstgPos *pos) {
     if (frame != fieldstg_actor_boxes_frame) {
         for (obj = (FieldstgActor *)heap_objects.find(5, -1, 1), i = 0; obj != NULL;
              obj = (FieldstgActor *)heap_objects.find_next()) {
+#ifdef PC_PORT
+            /* The Raider client renders the Defender as a key2=1 NPC proxy. The Defender's own
+             * authoritative actor is key2=0, so treating that proxy as solid makes their
+             * Raider simulations take different collision paths. */
+            if (fieldstg_multiplayer_raider_collision_probe &&
+                def_multiplayer_raider_is_remote_target_actor(obj)) continue;
+#endif
             r = obj->width;
             fieldstg_actor_boxes[i].x0 = obj->pixel_pos.x - r;
             fieldstg_actor_boxes[i].x1 = obj->pixel_pos.x + r;

@@ -338,3 +338,48 @@ Build `.89` completed for Windows game/launcher and Android ARM32. The APK is ve
 - The `.89` Android Defender log ACK advanced to `5377` and its Raider authority kept moving. The Windows crash report from the same run shows the Defender proxy render within 0–5 px of its received target, while local Raider position diverged by up to about 148×235 px. Every sampled ACK correction was skipped as `input history unavailable`. `.90` replays only through the latest input already simulated by the local actor, excluding the newest sent input that may not have reached the actor update yet; diagnostics now report sent/predicted sequence and the first missing history sequence. The matching Windows crash report also records an execute access violation at PC 0; its saved text has no resolved caller, so the crash needs separate follow-up.
 
 Build `.90` completed for Windows game/launcher and Android ARM32. The APK is versionCode `90`, signer SHA-256 `f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d` (same as `.89`, in-place update), and APK SHA-256 `e9d480c51119fe4db7e8c259c1dbb1c915421490d950039b7336890569c93903`. Manual paired chase validation remains pending.
+
+## 2026-12-28 `.91` Raider proxy collision diagnosis
+
+The `.90` pair still diverged with input replay active. In the Windows sample, the Defender proxy was at `(544,676)` and local Raider at `(543,690)`, while Raider authority was `(611,564)`. The local view was within 1×14 px, but authority was 67×112 px away. Defender-side contact requires both axis gaps to be at most 20 px after the chase delay, so the authoritative Android client correctly did not start battle. ACK correction errors remained large (for example `68,-105` and `43,-132`) despite `replay=1`; ordinary RTT was about 50–70 ms.
+
+Root cause: the Raider client creates its interpolated Defender preview as a `key2=1` NPC actor, and FIELDSTG includes `key2=1` actors in its collision-box cache. The Android Defender is the real `key2=0` player actor and is absent from that cache. Raider prediction on Windows can therefore collide with the preview while Android authority does not collide with its local Defender. `.91` excludes only the remote Defender preview during matched Raider movement/replay collision probes; map collision and other NPC collision remain enabled. Build and paired manual verification are pending.
+
+The Android log records speed lock before the pair and later touch-pad fast-forward toggle events, but no actual `fast-forward: on` after the lock; Windows likewise logs fast-forward off at lock. The configured speed lock appears to have prevented those UI requests from changing simulation pace in this run.
+
+Build `.91` completed for Windows game/launcher and Android ARM32. The APK is versionCode `91`, signer SHA-256 `f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d` (same as `.90`, in-place update), and APK SHA-256 `5ef1812957c2f4a1c51daa407e88de373291f51cb1316fbce81522d32d58e541`. Manual paired collision and contact validation remains pending.
+
+## 2026-12-28 `.91` manual result and `.92` reconciliation
+
+The 16:42:51 video and 16:44:41 Android log show `.91` still dragging during active movement. Windows ACK replay errors reached about 220×145 px while RTT stayed around 49–68 ms and ACK lag was usually 3–6, so relay delay does not explain the main movement error. At rest, Windows local Raider and authority both reached `(506,675)`. The latest Defender proxy pose was `(540,624)`, 34×51 px away; battle requires both axes within 20 px. The final 2–4 seconds had stale pose ages, ACK lag 133–253, and peer disconnect, which can explain a final freeze. The Android authority log continues to ACK through 4786 and ends at `(506,675)`.
+
+This confirms the Raider's live local prediction is what diverges while moving; after correction it settles to the Defender-side Raider authority. The Defender proxy is a separate received stream and becomes stale only during the late disconnect. The `.91` change that excluded the proxy from Raider collision probes was not sufficient. `.92` replaces replay of cached local position deltas with direction-based movement re-simulation from each ACK pose, using FIELDSTG's map movement step and swept collision. Paired gameplay validation remains pending.
+
+Build `.92` completed for Windows game/launcher and Android ARM32. APK versionCode `92`, signer SHA-256 `f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d` (same as `.91`, in-place update), APK SHA-256 `b5e6e3a1736494ef1d2e19ffc35d8c184aba0496f99fcf438841c26801d681b1`. Manual paired input-replay validation remains pending.
+
+
+## 2026-12-28 `.92` manual result and Raider return fix
+
+The 16:59:54 video shows progress, but Raider movement still pulls during correction. In the Windows `.92` run, 79 sampled ACK corrections reached 164 px horizontally and 111 px vertically; RTT was 50–120 ms (mostly 50–80 ms) and ACK lag 3–16. The error is too large to attribute to the relay alone. Switching the relay to UDP would not make the two FIELDSTG movement simulations agree.
+
+The disconnect sequence was a local Raider invasion timeout, not evidence that the Defender disconnected first: Windows logged `invasion lifetime expired; disconnecting` at frame 24075. The Raider had saved its original location on map `0x234`, then followed the Defender through `0x230`, `0x23F`, and `0x23E`. The timeout path ended matchmaking without marking the saved origin for restoration, so the Raider stayed on the followed map. The return request is now shared by peer-disconnect and local lifetime-expiry paths; matchmaking remains blocked until the origin map and position are restored. The separate Windows crash report is an execute access violation at PC 0 and does not identify a cause.
+
+Movement prediction remains open for a separate design change. The next step should keep authoritative pose and local visual prediction distinct so corrections cannot move the controlled actor backward; changing transport alone is not the fix.
+
+Build .93 completed for Windows game/launcher and Android ARM32. APK versionCode 93, signer SHA-256 f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d (same as .92, in-place update), APK SHA-256 aaa1f84f50e3687d49afc37371d6b7360cbf5a82796e86bd5faef8bf6fa1332d. Test Defender disconnect and local Raider lifetime expiry across a Defender map transition; both must restore the saved origin before matchmaking resumes. Movement correction behavior is not changed in .93.
+
+
+## 2026-12-28 .94 split authority and Raider visual prediction
+
+The Raider client now keeps its FIELDSTG actor at the latest Defender-authoritative pose. ACKed local directions are replayed only to calculate a separate render/camera position, capped to 8 pixels per axis from the estimated authority pose and eased at 360 pixels/second. This offset affects drawing and camera follow only; local collision, field interactions, and the Defender-side contact/battle check continue to use the authoritative actor. Initial spawn and map rejoin still synchronize at the received pose. If replay history is unavailable, the visual predictor holds its last position rather than moving the FIELDSTG actor.
+
+The new diagnostic records both authority and visual coordinates, their offset, input/ACK direction, pose age, ACK lag, and RTT. Manual paired movement and contact validation remains required. Test continuous movement, releasing input, turns near walls/trees, and contact; confirm the visible offset stays bounded and battle starts from the Defender-authoritative contact.
+
+Build .94 completed for Windows game/launcher and Android ARM32. APK versionCode 94, signer SHA-256 f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d (same as .93, in-place update), APK SHA-256 ef7daac36da9935dd338c9b8c3e46d865ac1928b61fe3d348cc08e968747e09e. Windows .93 artifacts are archived under windows/archive-0.0.93/; the .93 APK is retained. Paired movement/contact testing remains pending.
+
+
+## 2026-12-28 .95 authority-bounded Raider visual prediction
+
+The Raider client's FIELDSTG actor and contact checks continue to use the latest Defender-authoritative Raider pose. Review of `.94` found its 8-pixel visual cap was centered on an RTT-extrapolated pose, so the drawn Raider could exceed that offset from the actual gameplay actor. `.95` anchors and clamps the visual position to the latest raw authority pose, including after easing and at draw/camera access. The rendered Raider therefore stays within 8 pixels per axis of the position used by FIELDSTG collision and interactions. The Defender's local actor and its battle contact check are unchanged. The Defender avatar preview on the Raider client remains a separate network-smoothed stream and can still lag; screen contact may differ briefly from the Defender-side authoritative contact. Paired movement and contact validation is still required.
+
+Build .95 completed for Windows game/launcher and Android ARM32. APK versionCode 95, signer SHA-256 f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d (same as .94, in-place update), APK SHA-256 2fc07689cd16488fdb3de7d1c07366afe1a2acb59500334e10a3326ce8e54705. Windows .94 artifacts are archived under windows/archive-0.0.94/; the .94 APK is retained. Paired movement/contact testing remains pending.
