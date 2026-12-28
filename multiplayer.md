@@ -116,90 +116,55 @@ The multiplayer Raider is the existing Red Ghost encounter with one change: a re
 
 The .101 field check used Android as Defender and Windows as Raider. The current manual transport check is different: use two Windows clients from this PC, both connected directly to the VPS, as described in the 2026-12-29 hybrid movement section below.
 
-## Pull and start the Windows VPS server
+## Update and restart the Windows VPS server
 
-The repository is a shallow sparse checkout on the VPS. Keep the source directory and branch used during the initial setup:
+After `battle-multiplayer` is pushed, bootstrap the VPS checkout once so the update script is available. Run PowerShell as Administrator and keep the source checkout clean; the script refuses to overwrite local changes.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$root = 'C:\DW3Multiplayer'
-$repo = Join-Path $root 'source'
-$project = Join-Path $repo 'multiplayer\server\src\Dw3.Multiplayer.Server\Dw3.Multiplayer.Server.csproj'
-$stage = Join-Path $root 'publish-new'
-$live = Join-Path $root 'publish'
-
+$repo = 'C:\DW3Multiplayer\source'
+$dirty = git -C $repo status --porcelain
+if ($dirty) {
+    git -C $repo status --short
+    throw 'Inspect local VPS changes before updating.'
+}
+$fetchSpec = 'refs/heads/battle-multiplayer:refs/remotes/origin/battle-multiplayer'
+git -C $repo fetch origin $fetchSpec
+if ($LASTEXITCODE -ne 0) { throw 'Fetch failed.' }
+$localBranch = git -C $repo branch --list battle-multiplayer
+if ($localBranch) {
+    git -C $repo switch battle-multiplayer
+} else {
+    git -C $repo switch --track -c battle-multiplayer origin/battle-multiplayer
+}
+if ($LASTEXITCODE -ne 0) { throw 'Switch to battle-multiplayer failed.' }
 git -C $repo pull --ff-only origin battle-multiplayer
-if ($LASTEXITCODE -ne 0) { throw 'Git pull gagal.' }
-
-dotnet publish $project `
-  --configuration Release `
-  --runtime win-x64 `
-  --self-contained true `
-  --property:PublishSingleFile=true `
-  --property:IncludeNativeLibrariesForSelfExtract=true `
-  --output $stage
-if ($LASTEXITCODE -ne 0) { throw 'Publish server gagal.' }
+if ($LASTEXITCODE -ne 0) { throw 'Pull failed.' }
 ```
 
-To update an existing deployment, stop the old process, back up its executable, and copy the newly published executable into the live directory:
+Run the script. It fetches/pulls the branch, publishes the self-contained server, opens Windows Firewall TCP `7443` and UDP `7444`, backs up the live executable, stops only `dw3-multiplayer-server.exe`, installs the new executable, starts it again in the background, and checks `/healthz`. If publishing fails, the running server stays up. If the new process fails its health check, the script restores and restarts the previous executable. The Windows/Android game clients are not terminated, but their multiplayer connections will drop during the server restart.
 
 ```powershell
-$exe = Join-Path $live 'dw3-multiplayer-server.exe'
-$newExe = Join-Path $stage 'dw3-multiplayer-server.exe'
-
-Stop-Process -Name 'dw3-multiplayer-server' -Force -ErrorAction SilentlyContinue
-if (Test-Path $exe) {
-    Copy-Item $exe "$exe.bak-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
-}
-Copy-Item $newExe $exe -Force
+$script = Join-Path $repo 'multiplayer\server\scripts\update-vps.ps1'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -InstallRoot 'C:\DW3Multiplayer'
 ```
 
-Open inbound TCP 7443 and UDP 7444 in Windows Firewall (run PowerShell as Administrator) and in the VPS provider firewall:
+The script saves timestamped executable backups under `C:\DW3Multiplayer\backups` and captures server stdout/stderr under `C:\DW3Multiplayer`. The current implementation targets TCP `7443` and UDP `7444`. Also allow inbound TCP `7443` and UDP `7444` in the VPS provider firewall; the script can only configure Windows Firewall.
 
-```powershell
-$tcpRuleName = 'DW3MultiplayerTCP7443'
-if (-not (Get-NetFirewallRule -Name $tcpRuleName -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule `
-      -Name $tcpRuleName `
-      -DisplayName 'DW3 Multiplayer TCP 7443' `
-      -Direction Inbound `
-      -Protocol TCP `
-      -LocalPort 7443 `
-      -Action Allow `
-      -Profile Any
-}
-$udpRuleName = 'DW3MultiplayerUDP7444'
-if (-not (Get-NetFirewallRule -Name $udpRuleName -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule `
-      -Name $udpRuleName `
-      -DisplayName 'DW3 Multiplayer UDP 7444' `
-      -Direction Inbound `
-      -Protocol UDP `
-      -LocalPort 7444 `
-      -Action Allow `
-      -Profile Any
-}
-```
-
-No certificate or port 80 is required for the prototype's plain WebSocket mode. Start the server in HTTP mode and leave that PowerShell window running:
-
-```powershell
-Set-Location $live
-$env:ASPNETCORE_URLS = 'http://0.0.0.0:7443'
-$env:DW3_MP_UDP_PORT = '7444'
-$env:ASPNETCORE_ENVIRONMENT = 'Production'
-.\dw3-multiplayer-server.exe
-```
-
-From another PowerShell window, verify the local health endpoint and public port:
+Check the server after it restarts:
 
 ```powershell
 Invoke-RestMethod 'http://127.0.0.1:7443/healthz'
-Test-NetConnection 38.47.176.12 -Port 7443
-# Confirm the server startup log says its movement UDP relay is listening on 0.0.0.0:7444.
+netstat -ano -p udp | findstr ":7444 "
+$log = Get-ChildItem 'C:\DW3Multiplayer\server-*.stdout.log' |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1
+Get-Content $log.FullName -Tail 50
 ```
 
-On each Windows client, set `multiplayer.server` in `settings.json` to `ws://38.47.176.12:7443/ws/raid`, then select one client as Defender and one as Raider in the launcher. Use the Windows game build from `battle-multiplayer` on both clients.
+The health response should report `udpPort: 7444`; server stdout should say the movement UDP relay is listening on `0.0.0.0:7444`. `Test-NetConnection` checks TCP only. Afterward, launch the two Windows clients on this PC against `ws://38.47.176.12:7443/ws/raid`; both logs should report `movement UDP relay ready`.
+
+.NET 10 supports Windows Server 2012 R2 x64. This OS also needs Microsoft Visual C++ 2015–2019 Redistributable x64; install it if it is missing or the server reports a runtime DLL error. See [Microsoft's .NET Windows support requirements](https://learn.microsoft.com/en-us/dotnet/core/install/windows#supported-versions).
 
 ## First protocol responsibilities
 
