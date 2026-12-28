@@ -1201,6 +1201,16 @@ void fieldstg_map_events_update(FieldstgMapEvents *obj, FieldstgMapEventsData *d
         }
         break;
     case OBJECT_STATE_RUN:
+#ifdef PC_PORT
+        /* The Raider client follows the Defender's map through network rejoin. Do not activate local exits,
+         * warps, map scripts, or other field triggers while its avatar is only a remote-session proxy. */
+        if (def_multiplayer_raider_interactions_blocked()) {
+            if (obj->base.step == 1 && data->icon != NULL)
+                data->icon->base.set_state(data->icon, OBJECT_STATE_DONE);
+            obj->base.set_step(obj, 0);
+            break;
+        }
+#endif
         if (fieldstg_stage.event_running == 0 && fieldstg_stage.title_shown == 0
 #ifdef PC_PORT
             && !fieldstg_rush_asking()
@@ -2330,6 +2340,7 @@ static inline void fieldstg_manager_open_menu(FieldstgManager *obj, FieldstgMana
     if (fieldstg_stage.menu_open != 1 && fieldstg_stage.event_running == 0 && fieldstg_stage.actor_busy == 0
 #ifdef PC_PORT
         && !fieldstg_rush_asking()
+        && !def_multiplayer_raider_interactions_blocked()
 #endif
     ) {
         /* Evidence (class B, register priority only; docs/MATCHING.md "LOOP_BLOCK and LOOP_BARRIER"): references
@@ -2505,6 +2516,11 @@ void fieldstg_manager_update(FieldstgManager *obj, FieldstgManagerData *data) {
         default:
 #ifdef PC_PORT
             fieldstg_port_screen = 1;
+            if (def_multiplayer_raider_interactions_blocked()) {
+                fieldstg_port_screen = 0;
+                fieldstg_manager_open_menu(obj, data);
+                break;
+            }
             if (dw3_travel_frame()) {
                 break; /* the Guardromon's SAVE / TELEPORT screen owns the field */
             }
@@ -3649,6 +3665,7 @@ void fieldstg_camera_apply(FieldstgCamera *obj) {
 #ifdef PC_PORT
 void fieldstg_rush_frame(void);
 int def_multiplayer_raider_active(void);
+int def_multiplayer_raider_interactions_blocked(void);
 int def_raider_is_actor(const void *actor);
 int def_multiplayer_raider_avatar_is_actor(const void *actor);
 int def_raider_is_ai_actor(const void *actor);
@@ -3958,6 +3975,10 @@ s32 fieldstg_actor_talk_to(FieldstgActor *obj, FieldstgPos *pos) {
     s32 i;
 
 #ifdef PC_PORT
+    if (def_multiplayer_raider_interactions_blocked()) return 0;
+#endif
+
+#ifdef PC_PORT
     /* The Velvet Room's figures reach further than the game's box (its dealer stands behind the bar's counter). */
     if (other == NULL) {
         other = dw3_velvet_talk_find(pos);
@@ -4027,6 +4048,9 @@ void fieldstg_player_control_height(FieldstgActor *obj) {
     s32 asking = fieldstg_rush_asking();
 
     if (asking) {
+        pressed = 0;
+    }
+    if (def_multiplayer_raider_interactions_blocked()) {
         pressed = 0;
     }
     if (fieldstg_stage.menu_open == 0 && fieldstg_stage.event_running == 0
@@ -4239,6 +4263,10 @@ void fieldstg_player_control(FieldstgActor *obj) {
         dir = (pad_state.get_held(0) >> 4) & 0xF;
         pressed = (pad_state.get_pressed(0) & 0x2000) != 0;
         flag = gamestate_flags.get_flag(0x12, 1);
+        if (def_multiplayer_raider_interactions_blocked()) {
+            pressed = 0;
+            flag = 0;
+        }
         if (pressed || flag) {
 #ifdef PC_PORT
             s32 interacted = 0;

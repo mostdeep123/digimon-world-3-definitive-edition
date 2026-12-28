@@ -169,3 +169,36 @@ The new diagnostic records both authority and visual coordinates, their offset, 
 The Raider client's FIELDSTG actor and contact checks continue to use the latest Defender-authoritative Raider pose. Review of `.94` found its 8-pixel visual cap was centered on an RTT-extrapolated pose, so the drawn Raider could exceed that offset from the actual gameplay actor. `.95` anchors and clamps the visual position to the latest raw authority pose, including after easing and at draw/camera access. The rendered Raider therefore stays within 8 pixels per axis of the position used by FIELDSTG collision and interactions. The Defender's local actor and its battle contact check are unchanged. The Defender avatar preview on the Raider client remains a separate network-smoothed stream and can still lag; screen contact may differ briefly from the Defender-side authoritative contact. Paired movement and contact validation is still required.
 
 - Build 0.0.95 completed for Windows game/launcher and Android ARM32. APK versionCode 95; signer SHA-256 f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d matches .94, so it updates in place. APK SHA-256 2fc07689cd16488fdb3de7d1c07366afe1a2acb59500334e10a3326ce8e54705. Windows .94 files are archived under windows/archive-0.0.94/; the .94 APK is retained. Manual movement/contact validation is pending.
+
+
+## 2026-12-28 .96 adaptive Raider render lead
+
+The Raider client now lets collision-safe input replay move the rendered Raider up to 16 pixels total ahead of the latest raw Defender-authoritative pose while the Defender is far away. The lead tapers linearly from 16 to 0 pixels as the fresh Defender preview closes from 72 to 24 pixels on the larger axis. If that preview is stale or on another map, the conservative 8-pixel base cap applies. Lead is limited by the combined X/Y offset, so diagonal prediction cannot exceed the configured total. The visual predictor eases toward authority when replay history is unavailable or the lead cap shrinks. The FIELDSTG actor, collision, map transitions, Defender-side contact, and battle authority remain unchanged.
+
+Windows logs now include lead_cap, defender_gap, and replay alongside visual offset, ACK lag, pose age, and RTT. Paired manual testing is required for steady movement, turns, releasing input, approaching contact, and stale Defender samples. Check that input feels lighter while far away, eases back near contact, and battle still starts from the Defender-authoritative positions.
+
+- Build 0.0.96 completed for Windows game/launcher and Android ARM32. APK versionCode 96; signer SHA-256 f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d matches .95, so it updates in place without uninstalling. APK SHA-256 923f2da67c7303d5eb4381e2ecbdbd2523236d4efa8a5130e5b9de8606997e62. Windows .95 files are archived under windows/archive-0.0.95/; the .95 APK is retained. Adaptive visual lead behavior needs paired manual validation.
+
+
+## 2026-12-28 .97 immediate Raider visual input
+
+The .96 paired run keeps the Defender authoritative Raider moving and reaches contact. Its matching Windows log reports median RTT about 64 ms and median ACK lag 5, with one ACK backlog of 71 and repeated rendered offsets of zero while local input is active. The Raider client now predicts the newest sent input that has not yet been simulated by FIELDSTG, using the same swept collision movement as authority. If ACK replay is unavailable, the render-only position continues to apply the current held direction from its previous visual position, within the existing adaptive 16-pixel envelope. Releasing input or approaching a fresh Defender sample still eases the image toward authority. The actor position, collision, map state, and Defender-side battle/contact logic do not change.
+
+The diagnostic now includes input_tail to show when this local visual movement supplied a step. Manually compare steady movement and turns in open space, near trees, during input release, and near contact. The Android Defender log confirms movement and contact; the Windows Raider game log is needed to evaluate input_tail, replay, ACK lag, and visual offset during the same manual run.
+
+- Build 0.0.97 completed for Windows game/launcher and Android ARM32. APK versionCode 97; signer SHA-256 f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d matches .96, so it updates in place without uninstalling. APK SHA-256 b60624f1c2accbd3b264288b16b00c559a40e09251e72e55dcd71a70aa8e2bca. Windows .96 files are archived under windows/archive-0.0.96/; the .96 APK is retained. Input-tail prediction still needs paired manual validation.
+
+
+## 2026-12-28 multiplayer .98 map-transition follow-up
+
+Built .98 on `multiplayer-prototype`. Android now waits off the stale original-map actor during Raider rejoin and accelerates only CD data reads during a paired transition; fast-forward and game pace remain locked during the whole match. The Android .97 log shows a real SIGSEGV immediately after requesting map `0x237` while the local map remains `0x23F`; manual Android rejoin validation is still required. Windows AI Raider contact/battle worked before the user force-closed the app, so its `.152110` report is not treated as a game crash. The separate Windows `.151927` D3D12 report remains uncorrelated.
+
+Artifacts: `import-artifacts/multiplayer-prototype/android/dw2003-0.0.98-android-armeabi-v7a.apk` (APK SHA-256 7796f100ab0cc42138fc12e70751738d01134710b4112ef24213cdebff7972a5; signer SHA-256 f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d, same as .97 for in-place update); Windows game `import-artifacts/multiplayer-prototype/windows/dw2003-multiplayer-prototype.exe` (SHA-256 52c29118cadd5047fb1c617035d547db0938f2c71b1e8a4b3c717dffc6717e38); launcher is beside it. Previous .97 Windows files are preserved in `windows/archive-0.0.97/`. Manual paired validation is pending.
+
+## Multiplayer Raider interaction lock
+
+The Raider client is now blocked from talking to NPCs, opening field spots/items, activating map-event triggers, opening the field menu, or invoking port-provided NPC screens while its saved original-map location is active. Movement and Defender-directed map rejoin remain enabled. The lock ends only after the Raider is restored to its original map and position. Build .99 completed; APK signer SHA-256 f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d matches .98 for in-place update. APK SHA-256 eceb183e112d153d29dbfa45ef5e3e283b6aefd212a96757c5a02d9459eda25e, Windows game SHA-256 a3e7d5d68f9014dc9a17d8a4d465aad05af35f293fbf44aec1124a66a270bf43. Paired manual validation is pending.
+
+## 2026-12-28 Android .98 log review
+
+The 22:51 Android export bundles a SIGSEGV report from build .97 (`7064675`) at the stale rejoin sequence from map `0x23F` toward `0x237`; it is not a crash from the later .98 sessions in the same archive. The .98 sessions continue across maps and reach Raider contact/battle. Several peer disconnects occur before the last successful pairing, but the Android log does not identify their source. This is the checkpoint before further multiplayer battle work.

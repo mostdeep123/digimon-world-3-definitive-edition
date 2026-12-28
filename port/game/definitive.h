@@ -1032,6 +1032,7 @@ int def_raider_camera_model(int id);
 void def_raider_battle_prepare(int battle);
 void def_raider_rush_float_begin(void);
 void def_raider_rush_float_end(void);
+int def_multiplayer_raider_interactions_blocked(void);
 /* Multiplayer Raider: the network client owns the session and feeds validated d-pad directions on the game thread.
  * The field actor keeps the normal Red Ghost collision, battle, and transition lifecycle, but skips AI pathfinding. */
 void def_raider_remote_session(int active);
