@@ -758,14 +758,18 @@ void def_player_raider_record_prediction(FieldstgActor *actor) {
 }
 
 static int multiplayer_replay_pending_inputs(FieldstgActor *actor, s32 map,
-                                             const Dw3MpPose *pose, uint32_t latest_sequence,
-                                             s32 *out_x, s32 *out_y) {
-    uint32_t pending_count = latest_sequence - pose->ack;
+                                             const Dw3MpPose *pose, uint32_t replay_sequence,
+                                             s32 *out_x, s32 *out_y, uint32_t *failed_sequence) {
+    uint32_t pending_count = replay_sequence - pose->ack;
     uint32_t offset;
     s32 saved_pos_x, saved_pos_y, saved_pixel_x, saved_pixel_y;
     s32 saved_direction;
 
-    if (pending_count > MULTIPLAYER_INPUT_HISTORY_SIZE) return 0;
+    if (failed_sequence != NULL) *failed_sequence = 0;
+    if (pending_count > MULTIPLAYER_INPUT_HISTORY_SIZE) {
+        if (failed_sequence != NULL) *failed_sequence = pose->ack + 1;
+        return 0;
+    }
     for (offset = 1; offset <= pending_count; offset++) {
         uint32_t sequence = pose->ack + offset;
         size_t index = sequence % MULTIPLAYER_INPUT_HISTORY_SIZE;
@@ -774,7 +778,10 @@ static int multiplayer_replay_pending_inputs(FieldstgActor *actor, s32 map,
             !multiplayer_input_history[index].predicted_valid ||
             !multiplayer_input_history[index].delta_valid ||
             multiplayer_input_history[index].input_map != map ||
-            multiplayer_input_history[index].predicted_map != map) return 0;
+            multiplayer_input_history[index].predicted_map != map) {
+            if (failed_sequence != NULL) *failed_sequence = sequence;
+            return 0;
+        }
     }
 
     saved_pos_x = actor->pos.x;
@@ -2987,10 +2994,19 @@ void def_player_raider_frame(void) {
                     multiplayer_input_history[ack_index].sequence == multiplayer_remote_pose.ack &&
                     multiplayer_input_history[ack_index].input_map == map) {
                     s32 ack_direction = multiplayer_input_history[ack_index].direction;
-                    uint32_t pending_count = multiplayer_latest_input_sequence - multiplayer_remote_pose.ack;
-                    int replayed = multiplayer_replay_pending_inputs(player, map, &multiplayer_remote_pose,
-                                                                      multiplayer_latest_input_sequence,
-                                                                      &target_x, &target_y);
+                    /* The camera can send this frame's input after the actor update; only replay positions already sampled. */
+                    uint32_t predicted_sequence = multiplayer_last_prediction_sequence;
+                    uint32_t sent_pending_count = multiplayer_latest_input_sequence - multiplayer_remote_pose.ack;
+                    uint32_t predicted_pending_count = predicted_sequence >= multiplayer_remote_pose.ack
+                        ? predicted_sequence - multiplayer_remote_pose.ack : 0;
+                    uint32_t failed_sequence = 0;
+                    int prediction_horizon_valid = predicted_sequence >= multiplayer_remote_pose.ack &&
+                        predicted_sequence <= multiplayer_latest_input_sequence &&
+                        multiplayer_latest_input_sequence - predicted_sequence <= MULTIPLAYER_INPUT_HISTORY_SIZE;
+                    int replayed = prediction_horizon_valid &&
+                        multiplayer_replay_pending_inputs(player, map, &multiplayer_remote_pose,
+                                                          predicted_sequence, &target_x, &target_y,
+                                                          &failed_sequence);
                     if (replayed) {
                         if (target_x < 0) target_x = 0;
                         if (target_x > 32767) target_x = 32767;
@@ -3032,8 +3048,10 @@ void def_player_raider_frame(void) {
                             if (!input_active) player->dir = multiplayer_remote_pose.direction;
                             if ((abs(error_x) > 8 || abs(error_y) > 8) &&
                                 (multiplayer_last_reconcile_log_ms == 0 || now_ms - multiplayer_last_reconcile_log_ms >= 2000)) {
-                                port_log("multiplayer: Raider ack reconcile error=%d,%d ack=%u ack_lag=%u pending=%u replay=1 rate=%u input=%d ack_input=%d rtt=%u ms",
-                                         error_x, error_y, multiplayer_remote_pose.ack, ack_lag, pending_count,
+                                port_log("multiplayer: Raider ack reconcile error=%d,%d ack=%u ack_lag=%u sent_pending=%u pending=%u sent=%u predicted=%u replay=1 rate=%u input=%d ack_input=%d rtt=%u ms",
+                                         error_x, error_y, multiplayer_remote_pose.ack, ack_lag,
+                                         sent_pending_count, predicted_pending_count,
+                                         multiplayer_latest_input_sequence, predicted_sequence,
                                          correction_rate, multiplayer_latest_input_direction,
                                          ack_direction, multiplayer_rtt_ms);
                                 multiplayer_last_reconcile_log_ms = now_ms;
@@ -3041,8 +3059,11 @@ void def_player_raider_frame(void) {
                         }
                     } else if (multiplayer_last_reconcile_log_ms == 0 ||
                                now_ms - multiplayer_last_reconcile_log_ms >= 2000) {
-                        port_log("multiplayer: Raider ack reconcile skipped ack=%u ack_lag=%u pending=%u reason=input history unavailable",
-                                 multiplayer_remote_pose.ack, ack_lag, pending_count);
+                        port_log("multiplayer: Raider ack reconcile skipped ack=%u ack_lag=%u sent_pending=%u pending=%u sent=%u predicted=%u failed=%u reason=%s",
+                                 multiplayer_remote_pose.ack, ack_lag, sent_pending_count,
+                                 predicted_pending_count, multiplayer_latest_input_sequence,
+                                 predicted_sequence, failed_sequence,
+                                 prediction_horizon_valid ? "input history unavailable" : "prediction horizon unavailable");
                         multiplayer_last_reconcile_log_ms = now_ms;
                     }
                 }
