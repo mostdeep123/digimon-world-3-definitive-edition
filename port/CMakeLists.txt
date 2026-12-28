@@ -205,9 +205,11 @@ else()
                           "${DW3_ROOT}/src/main/overlay.c" "${DW3_ROOT}/src/fieldstg/fieldstg_80087DB0.c"
                           "${DW3_ROOT}/tests/replay/replay.py" ${DW3_CONFIG_DEPS})
     if(WIN32)
-        target_sources(dw2003 PRIVATE "${DW3_ROOT}/multiplayer/client/src/dw3_mp_transport_win32.c")
+        target_sources(dw2003 PRIVATE
+            "${DW3_ROOT}/multiplayer/client/src/dw3_mp_transport_win32.c"
+            "${DW3_ROOT}/multiplayer/client/src/dw3_mp_udp_win32.c")
         target_include_directories(dw2003 PRIVATE "${DW3_ROOT}/multiplayer/client/include")
-        target_link_libraries(dw2003 PRIVATE winhttp)
+        target_link_libraries(dw2003 PRIVATE winhttp ws2_32)
     else()
         target_sources(dw2003 PRIVATE "${DW3_ROOT}/multiplayer/client/src/dw3_mp_transport_stub.c")
     endif()

@@ -19,6 +19,9 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -39,14 +42,15 @@ public class Dw3Activity extends SDLActivity {
     private static final int REQ_PICK_DISC = 9001;
     private static final int REQ_EXPORT_LOGS = 9002;
     private static final MultiplayerSocket multiplayerSocket = new MultiplayerSocket();
+    private static final MultiplayerUdp multiplayerUdp = new MultiplayerUdp();
     private String pendingLogExportPath;
 
     private static native void nativeSetFilesDir(String dir);
     private static native void nativeOnDiscPicked(boolean ok);
     private static native void nativeOnLogsExported(boolean ok);
 
-    public static boolean multiplayerStart(String url, String role) {
-        return multiplayerSocket.start(url, role);
+    public static boolean multiplayerStart(String url, String role, String resumeToken) {
+        return multiplayerSocket.start(url, role, resumeToken);
     }
 
     public static boolean multiplayerSend(String frame) {
@@ -58,8 +62,18 @@ public class Dw3Activity extends SDLActivity {
     }
 
     public static void multiplayerStop() {
+        multiplayerUdp.stop();
         multiplayerSocket.stop();
     }
+
+    public static boolean multiplayerUdpStart(String url, String role, String token, int port) {
+        return multiplayerUdp.start(url, role, token, port);
+    }
+
+    public static boolean multiplayerUdpSend(String frame) { return multiplayerUdp.send(frame); }
+    public static boolean multiplayerUdpReady() { return multiplayerUdp.isReady(); }
+    public static String multiplayerUdpPoll() { return multiplayerUdp.poll(); }
+    public static void multiplayerUdpStop() { multiplayerUdp.stop(); }
 
     /* A small WebSocket bridge does all socket work off the SDL/game thread. WSS uses Android's system CA store;
      * plain WS is available for trusted prototype networks. Frames are bounded to the relay's 8 KiB limit. */
@@ -70,11 +84,13 @@ public class Dw3Activity extends SDLActivity {
         private final AtomicBoolean running = new AtomicBoolean(false);
         private volatile Socket socket;
 
-        boolean start(String address, String role) {
-            if (address == null || role == null || !(role.equals("defender") || role.equals("raider")) ||
+        boolean start(String address, String role, String resumeToken) {
+            if (address == null || role == null || resumeToken == null ||
+                !(role.equals("defender") || role.equals("raider")) ||
+                (!resumeToken.isEmpty() && !resumeToken.matches("[0-9A-Fa-f]{64}")) ||
                 !running.compareAndSet(false, true)) return false;
             outgoing.clear(); incoming.clear();
-            new Thread(() -> connect(address, role), "dw3-mp-connect").start();
+            new Thread(() -> connect(address, role, resumeToken), "dw3-mp-connect").start();
             return true;
         }
 
@@ -91,7 +107,7 @@ public class Dw3Activity extends SDLActivity {
             outgoing.clear();
         }
 
-        private void connect(String address, String role) {
+        private void connect(String address, String role, String resumeToken) {
             try {
                 URI uri = URI.create(address);
                 boolean secure = "wss".equalsIgnoreCase(uri.getScheme());
@@ -135,7 +151,9 @@ public class Dw3Activity extends SDLActivity {
                     .contains(("sec-websocket-accept: " + expected).toLowerCase(java.util.Locale.ROOT)))
                     throw new IOException("WebSocket upgrade rejected");
 
-                String auth = "{\"type\":\"auth\",\"protocolVersion\":1,\"role\":\"" + role + "\"}";
+                String auth = "{\"type\":\"auth\",\"protocolVersion\":2,\"role\":\"" + role + "\"";
+                if (!resumeToken.isEmpty()) auth += ",\"resumeToken\":\"" + resumeToken + "\"";
+                auth += "}";
                 writeFrame(out, 1, auth.getBytes(StandardCharsets.UTF_8));
                 Thread writer = new Thread(() -> writeLoop(current), "dw3-mp-send");
                 writer.start();
@@ -155,7 +173,7 @@ public class Dw3Activity extends SDLActivity {
                 Socket current = socket;
                 socket = null;
                 if (current != null) try { current.close(); } catch (IOException ignored) {}
-                incoming.offer("{\"type\":\"match.peer_disconnected\"}");
+                incoming.offer("{\"type\":\"transport.disconnected\"}");
             }
         }
 
@@ -238,6 +256,113 @@ public class Dw3Activity extends SDLActivity {
                 offset += n;
             }
             return data;
+        }
+    }
+
+    /* Movement datagrams are isolated from the WebSocket worker and bounded to the relay's 1200-byte limit. */
+    private static final class MultiplayerUdp {
+        private final ArrayBlockingQueue<String> outgoing = new ArrayBlockingQueue<>(32);
+        private final ArrayBlockingQueue<String> incoming = new ArrayBlockingQueue<>(32);
+        private final AtomicBoolean running = new AtomicBoolean(false);
+        private volatile boolean ready;
+        private volatile DatagramSocket socket;
+
+        boolean start(String address, String role, String token, int port) {
+            if (address == null || role == null || token == null || port < 1 || port > 65535 ||
+                !(role.equals("defender") || role.equals("raider")) || !token.matches("[0-9A-Fa-f]{64}") ||
+                !running.compareAndSet(false, true)) return false;
+            ready = false;
+            outgoing.clear(); incoming.clear();
+            new Thread(() -> run(address, role, token, port), "dw3-mp-udp").start();
+            return true;
+        }
+
+        boolean send(String frame) {
+            if (!ready || frame == null) return false;
+            byte[] bytes = frame.getBytes(StandardCharsets.UTF_8);
+            if (bytes.length == 0 || bytes.length > 1200) return false;
+            if (outgoing.offer(frame)) return true;
+            outgoing.poll();
+            return outgoing.offer(frame);
+        }
+
+        boolean isReady() { return ready; }
+        String poll() { return incoming.poll(); }
+
+        void stop() {
+            running.set(false);
+            ready = false;
+            DatagramSocket current = socket;
+            socket = null;
+            if (current != null) current.close();
+            outgoing.clear(); incoming.clear();
+        }
+
+        private void run(String address, String role, String token, int port) {
+            try {
+                URI uri = URI.create(address);
+                if (uri.getHost() == null) return;
+                DatagramSocket current = new DatagramSocket();
+                current.connect(new InetSocketAddress(InetAddress.getByName(uri.getHost()), port));
+                current.setSoTimeout(15);
+                socket = current;
+                byte[] bind = ("DW3MPU1 BIND " + role + " " + token).getBytes(StandardCharsets.US_ASCII);
+                byte[] confirm = ("DW3MPU1 CONFIRM " + role + " " + token).getBytes(StandardCharsets.US_ASCII);
+                byte[] fallback = ("DW3MPU1 FALLBACK " + role + " " + token).getBytes(StandardCharsets.US_ASCII);
+                byte[] receiveBuffer = new byte[1201];
+                long lastBind = 0, lastAck = 0, lastConfirm = 0;
+                boolean awaitingReady = false;
+                while (running.get() && !current.isClosed()) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastBind >= 1000) {
+                        current.send(new DatagramPacket(bind, bind.length));
+                        lastBind = now;
+                    }
+                    String frame = ready ? outgoing.poll() : null;
+                    if (frame != null) {
+                        byte[] bytes = frame.getBytes(StandardCharsets.UTF_8);
+                        current.send(new DatagramPacket(bytes, bytes.length));
+                    }
+                    try {
+                        DatagramPacket packet = new DatagramPacket(receiveBuffer, receiveBuffer.length);
+                        current.receive(packet);
+                        String text = new String(packet.getData(), packet.getOffset(), packet.getLength(), StandardCharsets.UTF_8);
+                        if (text.equals("DW3MPU1 ACK")) {
+                            current.send(new DatagramPacket(confirm, confirm.length));
+                            lastConfirm = System.currentTimeMillis();
+                            awaitingReady = true;
+                        } else if (text.equals("DW3MPU1 READY")) {
+                            ready = true;
+                            lastAck = System.currentTimeMillis();
+                            awaitingReady = false;
+                        } else if (packet.getLength() <= 1200) {
+                            if (!incoming.offer(text)) { incoming.poll(); incoming.offer(text); }
+                        }
+                    } catch (SocketTimeoutException ignored) {}
+                    now = System.currentTimeMillis();
+                    if (awaitingReady && now - lastConfirm > 1000) {
+                        current.send(new DatagramPacket(fallback, fallback.length));
+                        awaitingReady = false;
+                        ready = false;
+                        lastBind = now;
+                        outgoing.clear();
+                    }
+                    if (ready && now - lastAck > 3500) {
+                        current.send(new DatagramPacket(fallback, fallback.length));
+                        ready = false;
+                        lastBind = now;
+                        outgoing.clear();
+                    }
+                }
+            } catch (Throwable ignored) {
+                // UDP failure leaves the WebSocket movement fallback available.
+            } finally {
+                ready = false;
+                running.set(false);
+                DatagramSocket current = socket;
+                socket = null;
+                if (current != null) current.close();
+            }
         }
     }
 

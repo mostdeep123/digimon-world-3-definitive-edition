@@ -33,20 +33,22 @@ static jmethodID mp_method(JNIEnv *env, jobject activity, const char *name, cons
     return method;
 }
 
-int dw3_mp_transport_start(const char *url, const char *role) {
+int dw3_mp_transport_start(const char *url, const char *role, const char *resume_token) {
     JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
     jobject activity = (jobject)SDL_GetAndroidActivity();
     if (!env || !activity || (*env)->PushLocalFrame(env, 8) != 0) return 0;
-    jmethodID method = mp_method(env, activity, "multiplayerStart", "(Ljava/lang/String;Ljava/lang/String;)Z");
+    jmethodID method = mp_method(env, activity, "multiplayerStart", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z");
     jstring jurl = (*env)->NewStringUTF(env, url ? url : "");
     jstring jrole = (*env)->NewStringUTF(env, role ? role : "");
-    jboolean ok = method && jurl && jrole ? (*env)->CallStaticBooleanMethod(env, (*env)->GetObjectClass(env, activity), method, jurl, jrole) : JNI_FALSE;
+    jstring jtoken = (*env)->NewStringUTF(env, resume_token ? resume_token : "");
+    jboolean ok = method && jurl && jrole && jtoken ? (*env)->CallStaticBooleanMethod(env, (*env)->GetObjectClass(env, activity), method, jurl, jrole, jtoken) : JNI_FALSE;
     if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ok = JNI_FALSE; }
     (*env)->PopLocalFrame(env, NULL);
     return ok == JNI_TRUE;
 }
 
 void dw3_mp_transport_stop(void) {
+    dw3_mp_transport_udp_stop();
     JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
     jobject activity = (jobject)SDL_GetAndroidActivity();
     if (!env || !activity || (*env)->PushLocalFrame(env, 4) != 0) return;
@@ -55,6 +57,87 @@ void dw3_mp_transport_stop(void) {
     if (method) (*env)->CallStaticVoidMethod(env, cls, method);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     (*env)->PopLocalFrame(env, NULL);
+}
+
+int dw3_mp_transport_udp_start(const char *url, const char *role, const char *token, int port) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    jmethodID method;
+    jclass cls;
+    jstring jurl, jrole, jtoken;
+    jboolean ok;
+    if (!env || !activity || !url || !role || !token || (*env)->PushLocalFrame(env, 8) != 0) return 0;
+    cls = (*env)->GetObjectClass(env, activity);
+    method = cls ? (*env)->GetStaticMethodID(env, cls, "multiplayerUdpStart", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;I)Z") : NULL;
+    jurl = (*env)->NewStringUTF(env, url);
+    jrole = (*env)->NewStringUTF(env, role);
+    jtoken = (*env)->NewStringUTF(env, token);
+    ok = method && jurl && jrole && jtoken ? (*env)->CallStaticBooleanMethod(env, cls, method, jurl, jrole, jtoken, (jint)port) : JNI_FALSE;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ok = JNI_FALSE; }
+    (*env)->PopLocalFrame(env, NULL);
+    return ok == JNI_TRUE;
+}
+
+void dw3_mp_transport_udp_stop(void) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity || (*env)->PushLocalFrame(env, 4) != 0) return;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID method = cls ? (*env)->GetStaticMethodID(env, cls, "multiplayerUdpStop", "()V") : NULL;
+    if (method) (*env)->CallStaticVoidMethod(env, cls, method);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->PopLocalFrame(env, NULL);
+}
+
+int dw3_mp_transport_udp_send(const char *frame) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity || !frame || (*env)->PushLocalFrame(env, 6) != 0) return 0;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID method = cls ? (*env)->GetStaticMethodID(env, cls, "multiplayerUdpSend", "(Ljava/lang/String;)Z") : NULL;
+    jstring jframe = (*env)->NewStringUTF(env, frame);
+    jboolean ok = method && jframe ? (*env)->CallStaticBooleanMethod(env, cls, method, jframe) : JNI_FALSE;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ok = JNI_FALSE; }
+    (*env)->PopLocalFrame(env, NULL);
+    return ok == JNI_TRUE;
+}
+
+int dw3_mp_transport_udp_ready(void) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity || (*env)->PushLocalFrame(env, 4) != 0) return 0;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID method = cls ? (*env)->GetStaticMethodID(env, cls, "multiplayerUdpReady", "()Z") : NULL;
+    jboolean ready = method ? (*env)->CallStaticBooleanMethod(env, cls, method) : JNI_FALSE;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ready = JNI_FALSE; }
+    (*env)->PopLocalFrame(env, NULL);
+    return ready == JNI_TRUE;
+}
+
+int dw3_mp_transport_udp_poll(char *out, size_t out_size) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    int n = 0;
+    if (!env || !activity || !out || out_size == 0 || (*env)->PushLocalFrame(env, 6) != 0) return 0;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID method = cls ? (*env)->GetStaticMethodID(env, cls, "multiplayerUdpPoll", "()Ljava/lang/String;") : NULL;
+    jstring result = method ? (jstring)(*env)->CallStaticObjectMethod(env, cls, method) : NULL;
+    if (result) {
+        const char *utf = (*env)->GetStringUTFChars(env, result, NULL);
+        if (utf) {
+            size_t len = strlen(utf);
+            if (len + 1 <= out_size) { memcpy(out, utf, len + 1); n = (int)len; }
+            (*env)->ReleaseStringUTFChars(env, result, utf);
+        }
+    }
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->PopLocalFrame(env, NULL);
+    return n;
+}
+
+int dw3_mp_transport_send_movement(const char *frame) {
+    if (dw3_mp_transport_udp_send(frame)) return 1;
+    return dw3_mp_transport_send(frame);
 }
 
 int dw3_mp_transport_send(const char *frame) {
@@ -88,6 +171,7 @@ int dw3_mp_transport_poll(char *out, size_t out_size) {
     }
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     (*env)->PopLocalFrame(env, NULL);
+    if (n == 0) n = dw3_mp_transport_udp_poll(out, out_size);
     return n;
 }
 

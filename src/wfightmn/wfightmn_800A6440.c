@@ -13,6 +13,15 @@
 #ifdef PC_PORT
 extern int def_raider_battle_active(void);
 extern void def_raider_battle_end(void);
+extern int def_multiplayer_battle_frame(void);
+extern int def_multiplayer_battle_abort_event_needed(void);
+extern int def_multiplayer_battle_disconnect_expired(void);
+extern s32 def_multiplayer_battle_timeout_map(void);
+extern int def_multiplayer_battle_is_pvp(void);
+extern int def_multiplayer_battle_local_is_raider(void);
+extern int def_multiplayer_battle_contact_map(void);
+extern void def_multiplayer_battle_return_raider_to_origin(void);
+extern void def_multiplayer_battle_finish(void);
 #endif
 
 /* WFIGHTMN: the battle overlay FIGHTSTG loads (file 0x208) for a normal battle. Its main object
@@ -322,6 +331,16 @@ void wfightmn_main_update(WfightmnMain *obj, WfightmnMainData *data) {
     s32 map;
     FightstgMember *party;
 
+#ifdef PC_PORT
+    if (def_multiplayer_battle_frame()) return;
+    if (obj->base.state == OBJECT_STATE_RUN && def_multiplayer_battle_abort_event_needed()) {
+        /* Bypass any open command menu or in-progress turn handler and enter the ordinary result-0 cleanup. */
+        fightstg_events.result = 0;
+        obj->base.set_step(obj, 7); /* wfightmn_battle_end */
+        obj->base.substep = 0;
+        return;
+    }
+#endif
     switch (obj->base.state) {
     case OBJECT_STATE_INIT:
     default:
@@ -878,13 +897,28 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
         /* The host-side Red Phantom track must be stopped before any result
          * transition, especially Game Over, because the battle heap may be
          * reclaimed before OBJECT_STATE_END gets another update. */
-        if (def_raider_battle_active()) {
+        if (def_raider_battle_active() || def_multiplayer_battle_is_pvp()) {
             sound_module.stop_all();
         }
 #endif
         switch (fightstg_events.result) {
         case 0:
         default:
+#ifdef PC_PORT
+            if (def_multiplayer_battle_is_pvp()) {
+                if (def_multiplayer_battle_local_is_raider()) {
+                    /* Any aborted PvP setup or disconnected battle restores the Raider's saved origin. */
+                    def_multiplayer_battle_return_raider_to_origin();
+                    gamestate_data.funcs.set_next_map(gamestate_data.field_map, 0);
+                } else {
+                    s32 contact_map = def_multiplayer_battle_contact_map();
+                    gamestate_data.funcs.set_next_map(contact_map >= 0 ? contact_map : gamestate_data.field_map, 0);
+                }
+            } else if (def_multiplayer_battle_disconnect_expired()) {
+                s32 contact_map = def_multiplayer_battle_timeout_map();
+                gamestate_data.funcs.set_next_map(contact_map >= 0 ? contact_map : gamestate_data.field_map, 0);
+            } else
+#endif
             gamestate_data.funcs.set_next_map(gamestate_data.field_map, 0);
             break;
         case 1:
@@ -912,8 +946,14 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
             break;
         case 2:
 #ifdef PC_PORT
+            if (def_multiplayer_battle_is_pvp() && def_multiplayer_battle_local_is_raider()) {
+                /* A human Raider that loses despawns and returns to its saved map without Game Over. */
+                def_multiplayer_battle_return_raider_to_origin();
+                gamestate_data.funcs.set_next_map(gamestate_data.field_map, 0);
+                break;
+            }
             if (def_raider_battle_active()) {
-                /* Raider defeat is a normal player defeat: continue to the game's Game Over map. */
+                /* AI Raider defeat remains a normal player defeat: continue to the game's Game Over map. */
                 gamestate_data.funcs.set_next_map(0xE00, 0);
                 break;
             }
@@ -930,6 +970,7 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
         }
 #ifdef PC_PORT
         def_raider_battle_end();
+        def_multiplayer_battle_finish();
 #endif
         break;
     }

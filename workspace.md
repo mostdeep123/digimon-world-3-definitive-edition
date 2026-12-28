@@ -2,8 +2,8 @@
 
 ## Branch and current revision
 
-- Branch: `multiplayer-prototype`
-- Base commit before the current multiplayer work: `033e76a` — Reduce multiplayer pose delay and rollback
+- Active branch: `battle-multiplayer`, branched from `multiplayer-prototype` at `3778934` — Checkpoint Raider authority sync .101.
+- Earlier multiplayer prototype base before the movement iterations: `033e76a` — Reduce multiplayer pose delay and rollback
 - Earlier implementation commit: `1a2d862` — automatic matchmaking and the multiplayer Red Ghost actor/client/server integration.
 - `import-artifacts/` is intentionally not committed. Build outputs remain local in that folder.
 
@@ -211,3 +211,46 @@ After .99, the Android Defender log shows a stable chase with mostly 50–90 ms 
 - Paired .100 test (23:40/23:43 videos): map 0x23C spawn aligned at 1195,1014, then Raider local movement diverged 400–788 px from Defender authority despite fresh poses, 55–61 ms RTT, and low ACK lag. This explains the missed contacts; battle checks use Defender authority within 20 px on each axis. Restore the previous authority reconciliation plus bounded smooth local render prediction for .101. Windows was force-closed by the user, not classified as a game crash. Windows and Android ARMv7 .101 built; APK versionCode 101 and signer matches .100. APK SHA-256 255cb7d0ef8a4b7c49008cee19baa307e12bb5fd8f524092430e04940c71967c; Windows game SHA-256 d7d3f7844fbf72cafa44e66fb6883eabce87f96bbfd26447af9c6784bfa828bc. Paired manual validation is pending.
 
 - Reviewed the 23:54:56 .101 video: field movement and map changes look steadier, with no obvious large pullback or long walk-in-place. It shows one viewpoint and no clear battle start, so paired contact validation remains useful. User says the build is much better and approved pushing this checkpoint.
+
+## 2026-12-29 `battle-multiplayer` transport foundation
+
+The active branch is `battle-multiplayer`, based on `3778934` (`Checkpoint Raider authority sync .101`). The client protocol is v2 on Windows and Android, with resume-token auth framing plus builders/validators for offer, roster, and READY. The v2 relay reserves an active battle pairing for 60 seconds and can resume it with the same role token; v1/v2 queues remain separate.
+
+The client now contains disconnect lifecycle hooks: same-pair token reconnect, a 60-second FIGHTSTG/input pause, and role-specific timeout routing. PvP is not playable yet because contact offers, runtime party exchange/READY, battle entry, synchronized turns/commits, and result handling still need to be connected. The live VPS is still on its existing build; deploy the updated server before connecting a v2 game client. No build or runtime validation has been performed for this slice.
+
+### Work to do
+
+1. Keep battle modes isolated with an explicit context for ordinary single-player, AI Raider, and human-versus-human Raider battle. Preserve the existing single-player and AI Raider entry, combat, save, and Game Over paths.
+2. Trigger PvP only from the Defender-authoritative same-map contact check. Add a distinct multiplayer entry point that keeps the peer session alive and locks both field clients while the battle offer, party exchange, and READY handshake complete.
+3. Exchange each player's own active Digimon party as a validated, read-only snapshot. Show the same Raider roster on both devices and the same Defender roster on both devices; do not copy remote party data into either local save.
+4. Reuse the existing battle UI and speed/event turn queue. The player who owns the active Digimon sends that turn's command; the other client waits. Make the Defender the proposed coordinator for validating turns, resolving combat/RNG once, and sending committed state to the Raider. Add battle IDs, turn IDs, and sequence checks to prevent duplicate or stale commands.
+5. Connect the PvP contact/turn path to the disconnect hooks. During active PvP, preserve the last committed state and pause turns/input for a 60-second grace. Reconnect only to the same pairing. Raider timeout returns Defender to the contact map; Defender timeout returns Raider to its original map without Game Over. Actual combat defeat keeps its role-specific outcome.
+6. Decide before implementation which battle costs/rewards persist (HP/MP, status, items, experience). Persist only each client's own Digimon data; never write the remote snapshot.
+7. Complete typed turn/command/commit/result payloads and connect the battle runtime to the existing v2 relay reservation and resume hooks. Reconnect must recover the same peer and battle state, never general matchmaking. Keep the VPS out of combat simulation and preserve Windows/Android game-thread safety.
+
+### Acceptance checklist
+
+- Offline single-player and AI Raider encounters behave exactly as before.
+- A human-vs-human battle begins once, only after Defender-authoritative same-map contact and both clients are READY.
+- Each player's roster and battle state match on both screens; only the active owner's client can submit a valid turn.
+- Raider defeat restores the original map without Game Over; Defender defeat enters normal Game Over.
+- Setup disconnects abort cleanly. Active-battle disconnects pause for 60 seconds and resume the same battle if the peer reconnects; on timeout, Raider loss returns Defender to the contact map, while Defender loss returns Raider to the original map and despawns it. Disconnects never count as combat defeats.
+- Test contact alignment and battle flow on paired Windows and Android clients after the field checkpoint is confirmed.
+
+Open rules to confirm while implementing: whether turns follow the existing speed queue (planned) or must strictly alternate by player, and which normal battle rewards/costs should persist.
+
+
+## 2026-12-29 battle disconnect implementation status
+
+The `battle-multiplayer` client has disconnect hooks that preserve the token and battle memory, pause FIGHTSTG turn processing and input for up to 60 seconds, reconnect to the reserved peer, and route timeout aborts by role without a defeat/Game Over. The PvP entry and turn scheduler still need to call the public begin/active hooks and send typed battle messages; the current AI contact battle is unchanged, so end-to-end disconnect behavior is not yet testable. Deploy the v2 relay before testing. No build or paired runtime validation has been run.
+
+PvP battle music must match the existing AI Raider BGM (`RAIDER_BATTLE_MUSIC`, `0x60880000`); disconnect handling leaves it unchanged.
+
+
+## 2026-12-29 battle protocol/outcome follow-up
+
+Added validated turn-owner and action-command wire fields for battle protocol v2, and separated PvP abort/defeat cleanup from the AI Raider defeat path. Disconnect or setup abort returns the Defender to the contact map and the Raider to its original map; losing as a human Raider does not invoke Game Over. PvP setup selects the existing AI Raider BGM `0x60880000` in the battle frame hook before WFIGHTMN loads its bank; the AI Raider track itself is unchanged. The game runtime still does not start PvP from field contact or replicate turns/commits, so this is not ready for battle acceptance testing. Manual paired Windows/Android checks remain required once the full path is wired.
+
+- 2026-12-29: clarified the manual movement test: launch two Windows clients on this PC, both connected directly to the VPS. Hybrid transport sends only `raid.input`, `raid.pose`, and `raid.target` over UDP; auth, matchmaking, reconnect, battle, and results remain on WebSocket/TCP. UDP uses the paired session resume token, a separate configurable server port (default UDP 7444), ACK/heartbeat registration, and TCP fallback. Open TCP 7443 and UDP 7444 on the VPS before the user test.
+- UDP transport validation: .NET server Release build succeeded with 0 warnings/errors; Windows `dw2003.exe` built successfully at `build/port-win/dw2003.exe` after fixing a Winsock parameter type. No VPS deployment or paired gameplay run has happened yet; the manual test is two Windows clients from this PC connected directly to the VPS.
+- Android UDP Java/JNI bridge was added alongside the Windows path; Android compilation was not run because this environment has no Gradle executable. The requested manual test uses Windows clients.

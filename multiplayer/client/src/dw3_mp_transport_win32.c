@@ -90,7 +90,7 @@ static DWORD WINAPI receiver_main(void *unused) {
         }
     }
     if (InterlockedExchange(&stopping, 1) == 0)
-        queue_put(incoming, &in_head, &in_count, "{\"type\":\"match.peer_disconnected\"}");
+        queue_put(incoming, &in_head, &in_count, "{\"type\":\"transport.disconnected\"}");
     WakeAllConditionVariable(&queue_ready);
     return 0;
 }
@@ -104,13 +104,18 @@ static DWORD WINAPI worker_main(void *arg) {
     char auth[256], message[MP_TEXT_CAP], request_url[1808];
     int secure;
     const char *combined = (const char *)arg;
-    const char *url_utf8 = strchr(combined, '\n');
-    char role_text[32];
-    /* URL was copied into the worker argument as "role\nurl" to avoid borrowing caller memory. */
-    if (url_utf8 == NULL || (size_t)(url_utf8 - combined) >= sizeof(role_text)) goto done;
-    memcpy(role_text, combined, (size_t)(url_utf8 - combined));
-    role_text[url_utf8 - combined] = '\0';
-    const char *ws_url = url_utf8 + 1;
+    const char *role_end = strchr(combined, '\n');
+    const char *token_end;
+    char role_text[32], token_text[DW3_MP_TOKEN_MAX];
+    /* The immutable worker argument is "role\nresume-token\nurl". */
+    if (role_end == NULL || (size_t)(role_end - combined) >= sizeof(role_text)) goto done;
+    token_end = strchr(role_end + 1, '\n');
+    if (token_end == NULL || (size_t)(token_end - role_end - 1) >= sizeof(token_text)) goto done;
+    memcpy(role_text, combined, (size_t)(role_end - combined));
+    role_text[role_end - combined] = '\0';
+    memcpy(token_text, role_end + 1, (size_t)(token_end - role_end - 1));
+    token_text[token_end - role_end - 1] = '\0';
+    const char *ws_url = token_end + 1;
     if (_strnicmp(ws_url, "wss://", 6) == 0) {
         secure = 1;
         if (strlen(ws_url + 6) + 9 >= sizeof(request_url)) goto done;
@@ -151,7 +156,7 @@ static DWORD WINAPI worker_main(void *arg) {
     WinHttpCloseHandle(request);
     request = NULL;
 
-    if (dw3_mp_auth_frame(role_text, auth, sizeof(auth)) < 0 ||
+    if (dw3_mp_auth_frame(role_text, token_text, auth, sizeof(auth)) < 0 ||
         WinHttpWebSocketSend(active_ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
                              auth, (DWORD)strlen(auth)) != NO_ERROR) goto done;
     receiver = CreateThread(NULL, 0, receiver_main, NULL, 0, NULL);
@@ -181,19 +186,23 @@ done:
     return 0;
 }
 
-int dw3_mp_transport_start(const char *url, const char *role) {
-    size_t role_len, url_len;
+int dw3_mp_transport_start(const char *url, const char *role, const char *resume_token) {
+    size_t role_len, token_len, url_len;
     char *arg;
     if (url == NULL || role == NULL || (strcmp(role, "defender") && strcmp(role, "raider"))) return 0;
     if (worker != NULL) return 1;
     role_len = strlen(role);
+    token_len = resume_token != NULL ? strlen(resume_token) : 0;
     url_len = strlen(url);
-    if (url_len < 12 || url_len > 1800 || role_len + url_len + 2 > 2048) return 0;
-    arg = malloc(role_len + url_len + 2);
+    if (token_len >= DW3_MP_TOKEN_MAX || url_len < 12 || url_len > 1800 ||
+        role_len + token_len + url_len + 3 > 2048) return 0;
+    arg = malloc(role_len + token_len + url_len + 3);
     if (arg == NULL) return 0;
     memcpy(arg, role, role_len);
     arg[role_len] = '\n';
-    memcpy(arg + role_len + 1, url, url_len + 1);
+    if (token_len > 0) memcpy(arg + role_len + 1, resume_token, token_len);
+    arg[role_len + token_len + 1] = '\n';
+    memcpy(arg + role_len + token_len + 2, url, url_len + 1);
     InterlockedExchange(&stopping, 0);
     in_head = in_count = out_head = out_count = 0;
     worker = CreateThread(NULL, 0, worker_main, arg, 0, NULL);
@@ -202,6 +211,7 @@ int dw3_mp_transport_start(const char *url, const char *role) {
 }
 
 void dw3_mp_transport_stop(void) {
+    dw3_mp_transport_udp_stop();
     InterlockedExchange(&stopping, 1);
     WakeAllConditionVariable(&queue_ready);
     if (active_ws != NULL) WinHttpCloseHandle(active_ws);
@@ -218,6 +228,14 @@ int dw3_mp_transport_send(const char *frame) {
 }
 
 int dw3_mp_transport_poll(char *out, size_t out_size) {
+    int n;
     if (out == NULL || out_size == 0) return 0;
-    return queue_take(incoming, &in_head, &in_count, out, out_size, 0);
+    n = queue_take(incoming, &in_head, &in_count, out, out_size, 0);
+    if (n != 0) return n;
+    return dw3_mp_transport_udp_poll(out, out_size);
+}
+
+int dw3_mp_transport_send_movement(const char *frame) {
+    if (dw3_mp_transport_udp_send(frame)) return 1;
+    return dw3_mp_transport_send(frame);
 }

@@ -16,13 +16,13 @@ The multiplayer Raider is the existing Red Ghost encounter with one change: a re
 - When the target enters an unrelated battle or starts a map transition, hide the player-controlled Red Ghost on both clients and stop applying movement input. Keep that multiplayer transport alive while the target is away from the field.
 - When the Defender returns to a normal field on a different map, the Raider client follows to that exact internal map and searches for a free nearby tile around the Defender for the player Raider. It then resumes from the authoritative Red Ghost pose near the Defender. This placement applies only to the player Raider; AI remains suppressed for the duration of the matched player-Raider session. `safe` states for Inns and Submarimon suspend the field actors without teleporting the Raider client into those areas; resume only after the Defender returns to a normal field.
 - After the target returns to an interactive field, re-create or reveal the player-controlled Red Ghost near the target using the existing rejoin spawn behavior. This is a direct rejoin/teleport; do not pathfind across maps or battles.
-- If the player-controlled Red Ghost reaches the target, it only triggers the existing AI-handled Red Ghost battle. Keep the Defender's currently active Digimon party; use the AI Raider's current enemy roster and battle control. Do not add a networked battle simulation.
-- When that contact starts battle, close the multiplayer socket and despawn only the player-controlled actor. After battle returns to field, both clients automatically open a fresh connection and re-enter ordinary matchmaking. Do not resume the old match or add a reconnect grace period.
+- Human Raider contact uses the dedicated PvP battle path after Defender-authoritative same-map contact. Keep it separate from ordinary and AI Raider battles; the upcoming PvP entry point must not call the AI-contact path.
+- Keep the session alive during PvP setup and battle. A setup disconnect aborts without a defeat. During an active battle, pause turn progression for 60 seconds and resume the same battle/session if the peer reconnects. On timeout, Raider disconnect returns Defender to the contact map; Defender disconnect restores Raider to its original map and despawns it.
 - A matched player-Raider session suppresses the local AI Raider, so both actors cannot race to contact the target. Eligible offline AI encounters keep their existing AI battle handling.
 - If the target enters an inn, the Velvet Room, or uses Submarimon, send `raid.state` with phase `safe` and suspend the player-controlled actor. Keep the transport open. Resume the actor and send field state after the target returns to a normal field map.
 - Field actors are visible only when both clients report the same internal map ID. On a normal Defender map transition, the Raider client uses the relayed map and avatar pose to follow to that map before resuming actor display. A `safe` Inn/Submarimon phase never triggers that teleport.
-- On either peer or local transport disconnect, clients close stale transport state and retry matchmaking with a fresh WebSocket after a short delay. Failed connection attempts back off before retry; old sessions are not resumed.
-- The AI Raider and player-controlled Raider keep separate actor state, alert state, movement/controller paths, and cleanup. The eligibility rule above prevents them from being active together on the same client. Both use the existing Red Ghost battle engine and AI-controlled enemy roster when contact starts battle.
+- Field-only peer or local transport disconnects keep the existing cleanup and fresh-matchmaking behavior. Active PvP battles use the 60-second resume token and never re-enter the general queue during that grace period.
+- The AI Raider and player-controlled Raider keep separate actor state, alert state, movement/controller paths, and cleanup. AI encounters retain their AI enemy roster; PvP battles use each player's own party snapshot. Preserve the existing AI Raider battle BGM (`RAIDER_BATTLE_MUSIC`, `0x60880000`) for PvP.
 
 ## Platform behavior
 
@@ -37,11 +37,11 @@ The multiplayer Raider is the existing Red Ghost encounter with one change: a re
 - There are no rooms, room codes, or manual pairing steps. A Defender makes their game available; a Raider joins matchmaking. The server pairs the first waiting clients with opposite roles.
 - The player-controlled Raider is separate from the local AI Raider and uses player input instead of pathfinding. The local AI Raider is absent for Raider-role clients and while a player Raider is matched with a Defender.
 - The Defender's game is authoritative for the map, target position, collisions, safe areas, transitions, and encounter lifecycle. The Raider client uses its local player actor as the Red Ghost, follows authoritative pose updates, and sends directional input. The Defender also relays its avatar pose in `raid.target` frames. The server only matches clients and relays frames.
-- Player Raider contact only triggers the existing AI-controlled Red Ghost encounter. The Defender keeps their current Digimon party; enemies use the AI Raider roster.
-- A player Raider contact battle closes the current WebSocket; both clients automatically re-enter matchmaking after returning to field.
+- The current field prototype still uses its AI encounter until the separate PvP battle entry path is connected. The target PvP contract is documented below; do not treat the AI encounter as a networked battle.
+- The PvP battle path keeps its WebSocket and resumes the reserved opponent session during the active-battle grace period; the old field-only retry path remains unchanged.
 - While a player Raider is matched, the AI Raider cannot initiate a competing encounter or interrupt that transport. Offline AI encounters retain their existing battle cleanup.
 - Hide/suspend the player Raider during normal battles, map transitions, Inns, the Velvet Room, and Submarimon. Keep the transport open in safe areas and resume the actor after the Defender returns to a normal field.
-- Either peer or transport may disconnect. Clients retry ordinary matchmaking on a fresh connection; there is no old-session grace period.
+- Field-only disconnects retry matchmaking. Active PvP battle disconnects pause for 60 seconds and resume by token; timeout uses the role-specific return map described below.
 - In the current prototype build, use `ws://38.47.176.12:7443/ws/raid`. This is unencrypted and intended for the trusted test setup.
 
 ## Latest manual-test findings (2026-12-28)
@@ -112,9 +112,9 @@ The multiplayer Raider is the existing Red Ghost encounter with one change: a re
 - Build `.76` addresses the remaining run-in-place appearance by basing animation on observed authority displacement, not only input or actor step. It does not change collision or automatic pursuit; the Raider player still steers around blocked terrain.
 - The Defender avatar proxy interpolation remains unchanged. No server code or deployment change is needed.
 
-### Next paired check
+### Previous field-movement check
 
-- Keep Android as Defender and Windows as Raider. On open ground, confirm the Raider moves and animates; then hold a direction into a wall/tree and confirm the sprite idles after the short hold while position remains collision-safe. Steer around the obstacle and confirm movement resumes without a pullback. Export both logs from the same run. Android `Defender Raider authority` lines show input, lease, ACK, and position; Windows `Raider authority` lines now include effective movement, rendered/local position, pose age, and ACK gap.
+The .101 field check used Android as Defender and Windows as Raider. The current manual transport check is different: use two Windows clients from this PC, both connected directly to the VPS, as described in the 2026-12-29 hybrid movement section below.
 
 ## Pull and start the Windows VPS server
 
@@ -128,7 +128,7 @@ $project = Join-Path $repo 'multiplayer\server\src\Dw3.Multiplayer.Server\Dw3.Mu
 $stage = Join-Path $root 'publish-new'
 $live = Join-Path $root 'publish'
 
-git -C $repo pull --ff-only origin multiplayer-prototype
+git -C $repo pull --ff-only origin battle-multiplayer
 if ($LASTEXITCODE -ne 0) { throw 'Git pull gagal.' }
 
 dotnet publish $project `
@@ -154,17 +154,28 @@ if (Test-Path $exe) {
 Copy-Item $newExe $exe -Force
 ```
 
-Open TCP 7443 in Windows Firewall (run PowerShell as Administrator) and in the VPS provider firewall:
+Open inbound TCP 7443 and UDP 7444 in Windows Firewall (run PowerShell as Administrator) and in the VPS provider firewall:
 
 ```powershell
-$ruleName = 'DW3MultiplayerWSS7443'
-if (-not (Get-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue)) {
+$tcpRuleName = 'DW3MultiplayerTCP7443'
+if (-not (Get-NetFirewallRule -Name $tcpRuleName -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule `
-      -Name $ruleName `
+      -Name $tcpRuleName `
       -DisplayName 'DW3 Multiplayer TCP 7443' `
       -Direction Inbound `
       -Protocol TCP `
       -LocalPort 7443 `
+      -Action Allow `
+      -Profile Any
+}
+$udpRuleName = 'DW3MultiplayerUDP7444'
+if (-not (Get-NetFirewallRule -Name $udpRuleName -ErrorAction SilentlyContinue)) {
+    New-NetFirewallRule `
+      -Name $udpRuleName `
+      -DisplayName 'DW3 Multiplayer UDP 7444' `
+      -Direction Inbound `
+      -Protocol UDP `
+      -LocalPort 7444 `
       -Action Allow `
       -Profile Any
 }
@@ -175,6 +186,7 @@ No certificate or port 80 is required for the prototype's plain WebSocket mode. 
 ```powershell
 Set-Location $live
 $env:ASPNETCORE_URLS = 'http://0.0.0.0:7443'
+$env:DW3_MP_UDP_PORT = '7444'
 $env:ASPNETCORE_ENVIRONMENT = 'Production'
 .\dw3-multiplayer-server.exe
 ```
@@ -184,9 +196,10 @@ From another PowerShell window, verify the local health endpoint and public port
 ```powershell
 Invoke-RestMethod 'http://127.0.0.1:7443/healthz'
 Test-NetConnection 38.47.176.12 -Port 7443
+# Confirm the server startup log says its movement UDP relay is listening on 0.0.0.0:7444.
 ```
 
-On each client, set `multiplayer.server` in `settings.json` to `ws://38.47.176.12:7443/ws/raid`, then choose `Defender` or `Raider` in the launcher. Install the updated Windows game executable or Android 0.0.51 APK so the client has plain `ws://` support.
+On each Windows client, set `multiplayer.server` in `settings.json` to `ws://38.47.176.12:7443/ws/raid`, then select one client as Defender and one as Raider in the launcher. Use the Windows game build from `battle-multiplayer` on both clients.
 
 ## First protocol responsibilities
 
@@ -466,3 +479,77 @@ Windows game/launcher and Android ARMv7 .101 builds completed. APK versionCode 1
 ## 2026-12-28 .101 video review
 
 The 23:54:56 recording shows noticeably steadier Raider movement through the field chase and across map changes. In the sampled sequence there is no obvious large pullback or extended walk-in-place, and the Raider remains visually close to the Defender. The clip is one viewpoint and does not show a clear battle start, so exact cross-client hitbox/contact alignment still needs confirmation from a paired contact test. The user reports the build is much better and approved pushing this checkpoint.
+
+## 2026-12-29 battle-multiplayer transport foundation
+
+The `battle-multiplayer` branch starts from `.101` (`3778934`, `Checkpoint Raider authority sync .101`). The first implementation slice adds protocol v2 recognition for battle messages, adds Android/Windows resume-token auth framing, and lets the relay reserve an active v2 pairing for a 60-second reconnect window. The current live VPS has not been updated. A v2 game client requires the v2 server source to be deployed before it can authenticate.
+
+This branch contains the v2 transport foundation and client disconnect hooks. The client stores its match token, pauses FIGHTSTG turns and input during the active-battle grace, reconnects to the same v2 pairing, and routes timeout aborts by role. PvP contact, party exchange, READY, and synchronized turn handling are not yet connected, so the branch is not yet a playable multiplayer battle. The architecture below remains the implementation contract.
+
+### Gameplay contract
+
+- A matched human Raider and Defender start this battle only when the Defender's authoritative field simulation detects their Raider and Defender actors making contact on the same map. The Raider client's local picture does not independently start a battle.
+- Each player uses their own active Digimon party. The party owner is the source of truth: the Raider's party shown in battle must match the Raider's local party, and the Defender's party shown must match the Defender's local party. The remote client receives a read-only battle snapshot; it never writes the other player's party into its save. This does not require both players to choose identical species or lineups.
+- Each action is turn-based. Only the owner of the Digimon whose turn is active may submit its command; the other player waits. Use the existing battle speed/event queue as the initial turn-order rule, so one player's Digimon may have consecutive actions if the normal queue schedules them. Strict Raider/Defender alternation would be a separate gameplay change.
+- Keep offline battles and the existing AI Red Ghost encounter on their current single-player setup and result paths. A human Raider contact uses a new multiplayer battle entry point; it must not call the AI-contact path that disarms the peer session and creates an AI enemy roster. Use the existing AI Raider BGM (`RAIDER_BATTLE_MUSIC`, `0x60880000`) without changing it.
+
+### Proposed flow and responsibilities
+
+1. **Contact and offer:** The Defender remains authoritative for map, collision, and contact. On contact it creates a unique battle ID, locks field movement/interactions on both clients, and sends a battle offer. Repeated contact frames must not create duplicate battles.
+2. **Party snapshots and readiness:** Both clients send compact snapshots of their own battle party (species/identity, level, battle stats, current HP/MP, moves, and battle-relevant statuses). Validate the battle ID, party bounds, and values. Each client shows its local party plus the other player's snapshot. Start only after both snapshots are accepted and both peers send READY. A timeout, mismatch, or disconnect aborts setup cleanly; it is not a defeat.
+3. **Battle setup:** Add an explicit battle context such as `SINGLE_PLAYER`, `AI_RAIDER`, and `MULTIPLAYER_PVP`, plus a side-owner mapping for Raider and Defender. Reuse the existing battle scene, UI, animations, and combat primitives where practical, but route multiplayer initialization and teardown through their own functions. Do not let multiplayer context change the single-player or AI Raider branches.
+4. **Turn input and resolution:** Keep the Defender as battle coordinator because its field simulation authorized contact. Both clients render the same battle and wait on the same active turn. The active owner sends a command tagged with battle ID, turn ID, sequence number, and party slot. The Defender validates ownership and turn order, resolves the action and random results once using the existing battle rules, then relays an authoritative action result and updated battle state. The Raider applies that commit for display and cannot resolve the same action a second time. Reject duplicate, stale, out-of-turn, or foreign-party commands.
+5. **Completion, disconnect grace, and cleanup:** A disconnect during an active PvP battle pauses turn progression and preserves the last committed battle state for 60 seconds. Reconnect only to that same battle/session; never put either player back into general matchmaking during the grace window. If the Raider does not reconnect within 60 seconds, abort without declaring a winner and return the Defender to the exact field map saved when authoritative contact started the battle. If the Defender does not reconnect within 60 seconds, abort without Game Over and restore the Raider to its saved original map/position, despawning the Raider from the Defender's field. A reconnect within the window resumes from the committed turn. Normal combat defeat still follows its role-specific outcome. The Raider's local save may persist only its own party changes through the normal local save path; decide experience, items, and rewards before implementation. Never persist the remote party snapshot.
+
+### Protocol boundary
+
+- Keep the VPS as a matchmaking and message relay; it does not simulate turns or decide battle outcomes.
+- Add typed battle messages under the existing `raid.*` relay namespace (for example `raid.battle.offer`, `raid.battle.roster`, `raid.battle.ready`, `raid.battle.command`, `raid.battle.commit`, `raid.battle.result`, and `raid.battle.abort`). Include battle/turn IDs and monotonic sequence numbers so clients can reject stale or replayed messages.
+- Client protocol v2 validates offer, roster, READY, and battle message envelopes. The v2 relay separates v1/v2 queues and reserves active battles for 60 seconds; client runtime hooks use the per-match token to resume the same opponent and preserve local in-memory battle state. Deploy the v2 server before connecting v2 game clients. The PvP entry and turn code still needs to emit and consume the complete battle payloads.
+- The VPS remains a relay and does not simulate combat. The v2 server reserves an active battle pairing for 60 seconds after a socket drop and authenticates reconnects to that same pairing; field-only sessions keep their existing disconnect behavior. Deploy this server before testing.
+- Deliver network events to the game thread before touching battle state. Keep socket work out of the game frame loop, consistent with the existing Windows and Android transport architecture.
+
+### Implementation order and acceptance checks
+
+1. Add multiplayer battle context and side ownership without changing single-player or AI Raider setup/results.
+2. Add authoritative contact offer, idempotent field lock, party snapshot exchange, READY gate, timeout, and abort recovery.
+3. Adapt the existing turn scheduler so only the owning client can issue a command for its active Digimon; add coordinator resolution and replicated commits.
+4. Wire PvP completion into the disconnect hooks. On grace expiry, Raider disconnect returns Defender to the saved contact map; Defender disconnect returns Raider to its saved original map and despawns it. Neither disconnect is a combat defeat.
+5. Connect the PvP contact/READY/turn flow to `def_multiplayer_battle_begin()` and `def_multiplayer_battle_mark_active()`, then validate offline single-player and AI Raider battles remain unchanged. Test contact, party mirroring, turn ownership, reconnect before 60 seconds, and both timeout routes on Windows and Android.
+
+The current `.101` video supports the improved field movement checkpoint but does not prove mutual contact alignment or show a confirmed battle start. Verify contact from both viewpoints and logs before using PvP battle tests to diagnose battle behavior.
+
+
+## 2026-12-29 battle disconnect runtime slice
+
+The client stores the per-match resume token, retries the same v2 pairing after local transport loss, and preserves in-memory battle state when the relay reports `match.peer_disconnected`. `WFIGHTMN` pauses turn processing and pad input during the 60-second grace, resumes without reinitializing the battle on `match.resumed`, and enters result-0 cleanup directly after expiry, even if a command menu was open. Raider-side timeout requests restoration to the original map/position; Defender-side timeout routes to the contact map captured by the PvP entry. Setup disconnects use result-0 cleanup without a grace window. Existing AI Raider and offline battles do not opt into these hooks.
+
+The new PvP contact/READY/turn implementation must call `def_multiplayer_battle_begin()` with the authoritative contact map and call `def_multiplayer_battle_mark_active()` after both peers are READY and the first turn is authorized. Until that entry point emits battle frames, this disconnect slice is not end-to-end testable and the old AI contact battle remains unchanged. The v2 server changes must be deployed before clients can resume tokens. No build or paired runtime validation has been run for this slice.
+
+
+## 2026-12-29 PvP turn envelope and outcome isolation
+
+The v2 client protocol now has strict `raid.battle.turn` and `raid.battle.command` builders/parsers. Turn frames carry the turn ID, owner role, and acting party slot. Command frames carry the turn ID, sender role, acting slot, menu command, arguments, and team technique; fields are range-checked before use. Runtime menu submission, Defender turn validation, authoritative commit payloads, and synchronized action resolution remain unconnected, so this protocol increment does not make battle PvP playable.
+
+The battle cleanup path now distinguishes an active PvP context from the AI Raider encounter. On result-0 setup abort or 60-second disconnect expiry, a Raider returns to its saved original map and a Defender returns to the contact map. A normal PvP Raider defeat returns to its origin without Game Over; a Defender defeat keeps the game's Game Over route. The AI Raider result route and its BGM constant `0x60880000` are unchanged. Manual paired validation is still required after contact, turn, commit, and battle entry are fully connected. No build or paired runtime validation was run for this slice.
+
+
+## 2026-12-29 remaining battle work and hybrid movement transport
+
+The next paired manual check uses **two Windows clients launched on this PC, both connected directly to the VPS**. This is not a loopback-server test. Keep the clients on the same protocol/build; use separate portable settings directories so their Defender/Raider roles do not overwrite one shared `settings.json`.
+
+### Movement transport
+
+Only high-frequency field movement frames use UDP: `raid.input`, `raid.pose`, and `raid.target`. Authentication, matchmaking, match state, reconnect, battle messages, and results stay on WebSocket/TCP. A client binds the UDP socket with the unguessable resume token issued by the paired WebSocket session. The server relays datagrams only between those paired v2 clients and only for those three movement message types.
+
+Until the UDP bind is acknowledged, and again if its heartbeat ACKs go stale, the client sends/receives movement through the existing TCP relay. Input and pose frame/sequence checks remain in the current parser and game path. UDP is a transport change; it does not change FIELDSTG movement, collision, pairing, or battle authority.
+
+### VPS and client rollout
+
+The server defaults the movement relay to UDP port `7444`; set `DW3_MP_UDP_PORT` to override it. Keep the existing WebSocket TCP port `7443` open and also allow inbound UDP `7444` in both Windows Firewall and the VPS provider firewall. Deploy the server with its UDP relay before installing the matching Windows client build. Check `/healthz` for `udpPort: 7444`; it reports the configured listener port, while the server log confirms the UDP socket actually bound. The current server Release build succeeded with zero warnings/errors, and the Windows game executable is `build/port-win/dw2003.exe`.
+
+For the manual run, launch one Windows client as Defender and the other as Raider from this PC, and point both at the VPS WebSocket URL. Confirm both logs report `movement UDP relay ready`. Then compare movement, mutual Raider visibility, contact/battle start, and map transitions. If either log reports the initial five-second TCP fallback or later `movement UDP acknowledgement lost`, capture both logs and check the UDP firewall/listener before interpreting movement quality. The user performs the gameplay test after the VPS is updated; this checkout does not deploy to the VPS.
+
+### Remaining battle work
+
+Continue battle implementation and validation separately from transport checks: verify that both clients use the same battle roster, take turns from server-ordered commands, preserve the existing AI Raider BGM selection, and apply the agreed role-specific win/loss and disconnect return rules. Movement transport does not make PvP battle ready by itself.

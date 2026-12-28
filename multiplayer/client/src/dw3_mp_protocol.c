@@ -2,6 +2,7 @@
 
 #include <limits.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -126,6 +127,106 @@ static int json_i32_value(const char *json, size_t len, const char *key, int32_t
     return 1;
 }
 
+static int json_i32_array_value(const char *json, size_t len, const char *key,
+                                int32_t *out, size_t count) {
+    char needle[16];
+    size_t key_len, i, p, parsed;
+    if (json == NULL || key == NULL || out == NULL || count == 0) return 0;
+    key_len = strlen(key);
+    if (key_len + 3 >= sizeof(needle)) return 0;
+    needle[0] = '"';
+    memcpy(needle + 1, key, key_len);
+    needle[key_len + 1] = '"';
+    needle[key_len + 2] = '\0';
+    for (i = 0; i + key_len + 2 < len; i++) {
+        if (memcmp(json + i, needle, key_len + 2) != 0) continue;
+        p = i + key_len + 2;
+        while (p < len && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) p++;
+        if (p >= len || json[p++] != ':') continue;
+        while (p < len && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) p++;
+        if (p >= len || json[p++] != '[') return 0;
+        for (parsed = 0; parsed < count; parsed++) {
+            size_t start;
+            char number[32];
+            char *end;
+            long long value;
+            while (p < len && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) p++;
+            start = p;
+            if (p < len && json[p] == '-') p++;
+            while (p < len && json[p] >= '0' && json[p] <= '9') p++;
+            if (p == start || (p == start + 1 && json[start] == '-') || p - start >= sizeof(number)) return 0;
+            if (p >= len || (parsed + 1 < count ? json[p] != ',' : json[p] != ']')) return 0;
+            memcpy(number, json + start, p - start);
+            number[p - start] = '\0';
+            value = strtoll(number, &end, 10);
+            if (*end != '\0' || value < INT32_MIN || value > INT32_MAX) return 0;
+            out[parsed] = (int32_t)value;
+            if (parsed + 1 < count) p++;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static void battle_member_values(const Dw3MpBattleMember *member, int32_t values[DW3_MP_BATTLE_MEMBER_VALUE_COUNT]) {
+    size_t i, at = 0;
+    values[at++] = member->species;
+    values[at++] = member->level;
+    values[at++] = member->hp;
+    values[at++] = member->max_hp;
+    values[at++] = member->mp;
+    values[at++] = member->max_mp;
+    for (i = 0; i < DW3_MP_BATTLE_STAT_COUNT; i++) values[at++] = member->stats[i];
+    for (i = 0; i < DW3_MP_BATTLE_RESIST_COUNT; i++) values[at++] = member->resists[i];
+    for (i = 0; i < DW3_MP_BATTLE_PENALTY_COUNT; i++) values[at++] = member->penalties[i];
+    for (i = 0; i < DW3_MP_BATTLE_TECHNIQUE_COUNT; i++) values[at++] = member->techniques[i];
+}
+
+static int battle_member_from_values(const int32_t values[DW3_MP_BATTLE_MEMBER_VALUE_COUNT], Dw3MpBattleMember *member) {
+    size_t i, at = 0;
+    if (member == NULL || values == NULL || values[0] <= 0 || values[0] > 65535 ||
+        values[1] < 1 || values[1] > 99 || values[2] < 0 || values[2] > 9999 ||
+        values[3] < 1 || values[3] > 9999 || values[2] > values[3] ||
+        values[4] < 0 || values[4] > 9999 || values[5] < 1 || values[5] > 9999 ||
+        values[4] > values[5]) return 0;
+    memset(member, 0, sizeof(*member));
+    member->species = values[at++];
+    member->level = values[at++];
+    member->hp = values[at++];
+    member->max_hp = values[at++];
+    member->mp = values[at++];
+    member->max_mp = values[at++];
+    for (i = 0; i < DW3_MP_BATTLE_STAT_COUNT; i++) {
+        if (values[at] < -9999 || values[at] > 9999) return 0;
+        member->stats[i] = values[at++];
+    }
+    for (i = 0; i < DW3_MP_BATTLE_RESIST_COUNT; i++) {
+        if (values[at] < -9999 || values[at] > 9999) return 0;
+        member->resists[i] = values[at++];
+    }
+    for (i = 0; i < DW3_MP_BATTLE_PENALTY_COUNT; i++) {
+        if (values[at] < -9999 || values[at] > 9999) return 0;
+        member->penalties[i] = values[at++];
+    }
+    for (i = 0; i < DW3_MP_BATTLE_TECHNIQUE_COUNT; i++) {
+        if (values[at] < 0 || values[at] > 65535) return 0;
+        member->techniques[i] = values[at++];
+    }
+    return at == DW3_MP_BATTLE_MEMBER_VALUE_COUNT;
+}
+
+static int battle_appendf(char *out, size_t out_size, size_t *used, const char *format, ...) {
+    int written;
+    va_list args;
+    if (out == NULL || used == NULL || *used >= out_size) return 0;
+    va_start(args, format);
+    written = vsnprintf(out + *used, out_size - *used, format, args);
+    va_end(args);
+    if (written < 0 || (size_t)written >= out_size - *used) return 0;
+    *used += (size_t)written;
+    return 1;
+}
+
 static const char *phase_name(Dw3MpRaidPhase phase) {
     switch (phase) {
     case DW3_MP_PHASE_FIELD: return "field";
@@ -144,13 +245,26 @@ static Dw3MpRaidPhase phase_value(const char *phase) {
     return DW3_MP_PHASE_INVALID;
 }
 
-int dw3_mp_auth_frame(const char *role, char *out, size_t out_size) {
+int dw3_mp_auth_frame(const char *role, const char *resume_token, char *out, size_t out_size) {
     int written;
+    size_t i;
     if (out == NULL || out_size == 0 || role == NULL ||
         (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0)) return -1;
-    written = snprintf(out, out_size,
-                       "{\"type\":\"auth\",\"protocolVersion\":%d,\"role\":\"%s\"}",
-                       DW3_MP_PROTOCOL_VERSION, role);
+    if (resume_token != NULL && resume_token[0] != '\0') {
+        if (strlen(resume_token) != DW3_MP_TOKEN_MAX - 1) return -1;
+        for (i = 0; i < DW3_MP_TOKEN_MAX - 1; i++) {
+            if (!((resume_token[i] >= '0' && resume_token[i] <= '9') ||
+                  (resume_token[i] >= 'A' && resume_token[i] <= 'F') ||
+                  (resume_token[i] >= 'a' && resume_token[i] <= 'f'))) return -1;
+        }
+        written = snprintf(out, out_size,
+                           "{\"type\":\"auth\",\"protocolVersion\":%d,\"role\":\"%s\",\"resumeToken\":\"%s\"}",
+                           DW3_MP_PROTOCOL_VERSION, role, resume_token);
+    } else {
+        written = snprintf(out, out_size,
+                           "{\"type\":\"auth\",\"protocolVersion\":%d,\"role\":\"%s\"}",
+                           DW3_MP_PROTOCOL_VERSION, role);
+    }
     return written > 0 && (size_t)written < out_size ? written : -1;
 }
 
@@ -159,6 +273,7 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
     char role[DW3_MP_ROLE_MAX];
     char code[64];
     const char *value;
+    int64_t protocol_version;
 
     if (frame == NULL || out == NULL || frame_len == 0 || frame_len > DW3_MP_FRAME_MAX) return -1;
     memset(out, 0, sizeof(*out));
@@ -167,16 +282,31 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
 
     if (strcmp(type, "auth.ok") == 0) {
         value = json_string_value(frame, frame_len, "role", role, sizeof(role));
-        if (value == NULL || (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0)) return -1;
+        if (value == NULL || (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) ||
+            !json_integer_value(frame, frame_len, "protocolVersion", &protocol_version) ||
+            protocol_version != DW3_MP_PROTOCOL_VERSION) return -1;
         out->kind = DW3_MP_CONTROL_AUTH_OK;
         memcpy(out->role, role, strlen(role) + 1);
         return 0;
     }
-    if (strcmp(type, "match.ready") == 0) {
+    if (strcmp(type, "match.ready") == 0 || strcmp(type, "match.resumed") == 0) {
+        char token[DW3_MP_TOKEN_MAX];
+        size_t i;
         value = json_string_value(frame, frame_len, "peerRole", role, sizeof(role));
         if (value == NULL || (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0)) return -1;
-        out->kind = DW3_MP_CONTROL_MATCH_READY;
+        out->kind = strcmp(type, "match.ready") == 0 ? DW3_MP_CONTROL_MATCH_READY : DW3_MP_CONTROL_MATCH_RESUMED;
         memcpy(out->role, role, strlen(role) + 1);
+        if (!json_i32_value(frame, frame_len, "udpPort", &out->udp_port) ||
+            out->udp_port < 1 || out->udp_port > 65535) return -1;
+        if (out->kind == DW3_MP_CONTROL_MATCH_READY) {
+            if (json_string_value(frame, frame_len, "resumeToken", token, sizeof(token)) == NULL ||
+                strlen(token) != DW3_MP_TOKEN_MAX - 1) return -1;
+            for (i = 0; i < DW3_MP_TOKEN_MAX - 1; i++) {
+                if (!((token[i] >= '0' && token[i] <= '9') || (token[i] >= 'A' && token[i] <= 'F') ||
+                      (token[i] >= 'a' && token[i] <= 'f'))) return -1;
+            }
+            memcpy(out->resume_token, token, sizeof(token));
+        }
         return 0;
     }
     if (strcmp(type, "match.waiting") == 0) {
@@ -185,6 +315,12 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
     }
     if (strcmp(type, "match.peer_disconnected") == 0) {
         out->kind = DW3_MP_CONTROL_PEER_DISCONNECTED;
+        out->has_grace_seconds = json_i32_value(frame, frame_len, "graceSeconds", &out->grace_seconds);
+        if (out->has_grace_seconds && (out->grace_seconds < 0 || out->grace_seconds > 60)) return -1;
+        return 0;
+    }
+    if (strcmp(type, "transport.disconnected") == 0) {
+        out->kind = DW3_MP_CONTROL_TRANSPORT_DISCONNECTED;
         return 0;
     }
     if (strcmp(type, "error") == 0) {
@@ -192,6 +328,74 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
         if (value == NULL) return -1;
         out->kind = DW3_MP_CONTROL_ERROR;
         memcpy(out->code, code, strlen(code) + 1);
+        return 0;
+    }
+    if (strncmp(type, "raid.battle.", 12) == 0) {
+        uint32_t count;
+        size_t i;
+        if (strlen(type) >= sizeof(out->raid_type) ||
+            !json_u32_value(frame, frame_len, "battleId", &out->battle_id) || out->battle_id == 0 ||
+            !json_u32_value(frame, frame_len, "sequence", &out->sequence) || out->sequence == 0) return -1;
+        memcpy(out->raid_type, type, strlen(type) + 1);
+        if (strcmp(type, "raid.battle.offer") == 0) {
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_OFFER;
+            if (!json_i32_value(frame, frame_len, "map", &out->map) || out->map < 0) return -1;
+        } else if (strcmp(type, "raid.battle.roster") == 0) {
+            Dw3MpBattleRoster *roster = &out->battle_roster;
+            char key[4];
+            if (json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
+                (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) ||
+                !json_u32_value(frame, frame_len, "count", &count) || count == 0 ||
+                count > DW3_MP_BATTLE_PARTY_MAX) return -1;
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_ROSTER;
+            roster->battle_id = out->battle_id;
+            roster->sequence = out->sequence;
+            roster->count = count;
+            memcpy(roster->role, role, strlen(role) + 1);
+            for (i = 0; i < count; i++) {
+                int32_t values[DW3_MP_BATTLE_MEMBER_VALUE_COUNT];
+                snprintf(key, sizeof(key), "p%u", (unsigned)i);
+                if (!json_i32_array_value(frame, frame_len, key, values, DW3_MP_BATTLE_MEMBER_VALUE_COUNT) ||
+                    !battle_member_from_values(values, &roster->members[i])) return -1;
+            }
+        } else if (strcmp(type, "raid.battle.ready") == 0) {
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_READY;
+            if (json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
+                (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0)) return -1;
+            memcpy(out->role, role, strlen(role) + 1);
+        } else if (strcmp(type, "raid.battle.turn") == 0) {
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_TURN;
+            if (!json_u32_value(frame, frame_len, "turnId", &out->turn_id) || out->turn_id == 0 ||
+                json_string_value(frame, frame_len, "ownerRole", role, sizeof(role)) == NULL ||
+                (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) ||
+                !json_i32_value(frame, frame_len, "member", &out->member) ||
+                out->member < 0 || out->member >= DW3_MP_BATTLE_PARTY_MAX) return -1;
+            memcpy(out->role, role, strlen(role) + 1);
+        } else if (strcmp(type, "raid.battle.command") == 0) {
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_COMMAND;
+            if (!json_u32_value(frame, frame_len, "turnId", &out->turn_id) || out->turn_id == 0 ||
+                json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
+                (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) ||
+                !json_i32_value(frame, frame_len, "member", &out->member) ||
+                !json_i32_value(frame, frame_len, "command", &out->command) ||
+                !json_i32_value(frame, frame_len, "arg", &out->arg) ||
+                !json_i32_value(frame, frame_len, "arg2", &out->arg2) ||
+                !json_i32_value(frame, frame_len, "teamTech", &out->team_tech) ||
+                out->member < 0 || out->member >= DW3_MP_BATTLE_PARTY_MAX ||
+                out->command < 0 || out->command > 7 || out->arg < 0 || out->arg > 65535 ||
+                out->arg2 < 0 || out->arg2 > 65535 || out->team_tech < 0 || out->team_tech > 65535)
+                return -1;
+            memcpy(out->role, role, strlen(role) + 1);
+        } else if (strcmp(type, "raid.battle.commit") == 0) out->battle_kind = DW3_MP_BATTLE_MESSAGE_COMMIT;
+        else if (strcmp(type, "raid.battle.result") == 0) out->battle_kind = DW3_MP_BATTLE_MESSAGE_RESULT;
+        else if (strcmp(type, "raid.battle.abort") == 0) {
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_ABORT;
+            if (!json_i32_value(frame, frame_len, "reason", &out->reason) || out->reason < 1 || out->reason > 5)
+                return -1;
+        } else return -1;
+        out->kind = DW3_MP_CONTROL_RAID_BATTLE_MESSAGE;
+        out->raid_json = frame;
+        out->raid_json_len = frame_len;
         return 0;
     }
     if (strncmp(type, "raid.", 5) == 0) {
@@ -281,4 +485,91 @@ int dw3_mp_state_frame(uint32_t frame, int32_t map, Dw3MpRaidPhase phase, char *
     written = snprintf(out, out_size, "{\"type\":\"raid.state\",\"frame\":%u,\"map\":%d,\"phase\":\"%s\"}",
                        frame, map, name);
     return written > 0 && (size_t)written < out_size ? written : -1;
+}
+
+
+int dw3_mp_battle_offer_frame(uint32_t battle_id, uint32_t sequence, int32_t map,
+                              char *out, size_t out_size) {
+    int written;
+    if (out == NULL || out_size == 0 || battle_id == 0 || sequence == 0 || map < 0) return -1;
+    written = snprintf(out, out_size,
+                       "{\"type\":\"raid.battle.offer\",\"battleId\":%u,\"sequence\":%u,\"map\":%d}",
+                       battle_id, sequence, map);
+    return written > 0 && (size_t)written < out_size && (size_t)written <= DW3_MP_FRAME_MAX ? written : -1;
+}
+
+int dw3_mp_battle_roster_frame(const Dw3MpBattleRoster *roster, char *out, size_t out_size) {
+    size_t used = 0, i, j;
+    if (roster == NULL || out == NULL || out_size == 0 || roster->battle_id == 0 || roster->sequence == 0 ||
+        roster->count == 0 || roster->count > DW3_MP_BATTLE_PARTY_MAX ||
+        (strcmp(roster->role, "defender") != 0 && strcmp(roster->role, "raider") != 0)) return -1;
+    out[0] = '\0';
+    if (!battle_appendf(out, out_size, &used,
+                        "{\"type\":\"raid.battle.roster\",\"battleId\":%u,\"sequence\":%u,\"role\":\"%s\",\"count\":%u",
+                        roster->battle_id, roster->sequence, roster->role, roster->count)) return -1;
+    for (i = 0; i < roster->count; i++) {
+        int32_t values[DW3_MP_BATTLE_MEMBER_VALUE_COUNT];
+        Dw3MpBattleMember checked;
+        char key[4];
+        battle_member_values(&roster->members[i], values);
+        if (!battle_member_from_values(values, &checked)) return -1;
+        snprintf(key, sizeof(key), "p%u", (unsigned)i);
+        if (!battle_appendf(out, out_size, &used, ",\"%s\":[", key)) return -1;
+        for (j = 0; j < DW3_MP_BATTLE_MEMBER_VALUE_COUNT; j++) {
+            if (!battle_appendf(out, out_size, &used, "%s%d", j == 0 ? "" : ",", values[j])) return -1;
+        }
+        if (!battle_appendf(out, out_size, &used, "]")) return -1;
+    }
+    if (!battle_appendf(out, out_size, &used, "}") || used > DW3_MP_FRAME_MAX) return -1;
+    return (int)used;
+}
+
+int dw3_mp_battle_ready_frame(uint32_t battle_id, uint32_t sequence, const char *role,
+                              char *out, size_t out_size) {
+    int written;
+    if (out == NULL || out_size == 0 || battle_id == 0 || sequence == 0 || role == NULL ||
+        (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0)) return -1;
+    written = snprintf(out, out_size,
+                       "{\"type\":\"raid.battle.ready\",\"battleId\":%u,\"sequence\":%u,\"role\":\"%s\"}",
+                       battle_id, sequence, role);
+    return written > 0 && (size_t)written < out_size && (size_t)written <= DW3_MP_FRAME_MAX ? written : -1;
+}
+
+
+int dw3_mp_battle_turn_frame(uint32_t battle_id, uint32_t sequence, uint32_t turn_id,
+                             const char *owner_role, int32_t member, char *out, size_t out_size) {
+    int written;
+    if (out == NULL || out_size == 0 || battle_id == 0 || sequence == 0 || turn_id == 0 ||
+        owner_role == NULL || (strcmp(owner_role, "defender") != 0 && strcmp(owner_role, "raider") != 0) ||
+        member < 0 || member >= DW3_MP_BATTLE_PARTY_MAX) return -1;
+    written = snprintf(out, out_size,
+                       "{\"type\":\"raid.battle.turn\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"ownerRole\":\"%s\",\"member\":%d}",
+                       battle_id, sequence, turn_id, owner_role, member);
+    return written > 0 && (size_t)written < out_size && (size_t)written <= DW3_MP_FRAME_MAX ? written : -1;
+}
+
+int dw3_mp_battle_command_frame(uint32_t battle_id, uint32_t sequence, uint32_t turn_id,
+                                const char *role, int32_t member, int32_t command,
+                                int32_t arg, int32_t arg2, int32_t team_tech,
+                                char *out, size_t out_size) {
+    int written;
+    if (out == NULL || out_size == 0 || battle_id == 0 || sequence == 0 || turn_id == 0 || role == NULL ||
+        (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) ||
+        member < 0 || member >= DW3_MP_BATTLE_PARTY_MAX || command < 0 || command > 7 ||
+        arg < 0 || arg > 65535 || arg2 < 0 || arg2 > 65535 || team_tech < 0 || team_tech > 65535) return -1;
+    written = snprintf(out, out_size,
+                       "{\"type\":\"raid.battle.command\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"%s\",\"member\":%d,\"command\":%d,\"arg\":%d,\"arg2\":%d,\"teamTech\":%d}",
+                       battle_id, sequence, turn_id, role, member, command, arg, arg2, team_tech);
+    return written > 0 && (size_t)written < out_size && (size_t)written <= DW3_MP_FRAME_MAX ? written : -1;
+}
+
+int dw3_mp_battle_abort_frame(uint32_t battle_id, uint32_t sequence, const char *role, int32_t reason,
+                              char *out, size_t out_size) {
+    int written;
+    if (out == NULL || out_size == 0 || battle_id == 0 || sequence == 0 || role == NULL ||
+        (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) || reason < 1 || reason > 5) return -1;
+    written = snprintf(out, out_size,
+                       "{\"type\":\"raid.battle.abort\",\"battleId\":%u,\"sequence\":%u,\"role\":\"%s\",\"reason\":%d}",
+                       battle_id, sequence, role, reason);
+    return written > 0 && (size_t)written < out_size && (size_t)written <= DW3_MP_FRAME_MAX ? written : -1;
 }

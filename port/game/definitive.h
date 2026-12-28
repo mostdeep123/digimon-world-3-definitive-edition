@@ -4,6 +4,7 @@
 #ifndef PORT_DEFINITIVE_H
 #define PORT_DEFINITIVE_H
 #include <stddef.h>
+#include <stdint.h>
 
 /* The tunable numbers (the battle log has none). */
 #define DEF_FAMILIES 5          /* element families on the grouped screens (Water+Ice, Thunder+Machine as one each) */
@@ -1039,6 +1040,18 @@ void def_raider_remote_session(int active);
 void def_raider_remote_input(int pad_dir);
 void def_multiplayer_raider_replay_delta(void *actor, int delta_x, int delta_y);
 void def_player_raider_frame(void);
+/* Human-vs-human battle disconnect lifecycle. Call begin at authoritative contact, then mark_active after READY. */
+void def_multiplayer_battle_begin(uint32_t battle_id, int contact_map);
+void def_multiplayer_battle_mark_active(uint32_t battle_id, uint32_t sequence);
+int def_multiplayer_battle_frame(void);
+int def_multiplayer_battle_abort_event_needed(void);
+int def_multiplayer_battle_disconnect_expired(void);
+int def_multiplayer_battle_timeout_map(void);
+int def_multiplayer_battle_is_pvp(void);
+int def_multiplayer_battle_local_is_raider(void);
+int def_multiplayer_battle_contact_map(void);
+void def_multiplayer_battle_return_raider_to_origin(void);
+void def_multiplayer_battle_finish(void);
 /* The battle's escape asks first (definitive_flee_ask.c): on (not in a replay script), one frame of the question (0
  * open, 1 run, -1 back to the menu; it closes itself on an answer), close, a new battle's reset, the save state. */
 int def_flee_ask_on(void);

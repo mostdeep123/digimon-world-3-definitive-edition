@@ -11,7 +11,13 @@ builder.WebHost.ConfigureKestrel(options =>
     options.Limits.MaxConcurrentConnections = 256;
 });
 
+var udpPort = int.TryParse(Environment.GetEnvironmentVariable("DW3_MP_UDP_PORT"), out var configuredUdpPort)
+    ? configuredUdpPort : 7444;
+if (udpPort < 1 || udpPort > 65535) throw new InvalidOperationException("DW3_MP_UDP_PORT must be 1..65535.");
+
 builder.Services.AddSingleton<RaidRoomRegistry>();
+builder.Services.AddSingleton(new UdpMovementRelayOptions(udpPort));
+builder.Services.AddHostedService<UdpMovementRelay>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -33,20 +39,22 @@ app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSecond
 app.MapGet("/healthz", (RaidRoomRegistry rooms) => Results.Ok(new
 {
     status = "ok",
-    protocolVersion = 1,
+    protocolVersion = 2,
     activeMatches = rooms.ActiveMatchCount,
     waitingDefenders = rooms.WaitingDefenderCount,
-    waitingRaiders = rooms.WaitingRaiderCount
+    waitingRaiders = rooms.WaitingRaiderCount,
+    udpPort
 }));
 
-app.MapGet("/ws/raid", HandleRaidWebSocketAsync).RequireRateLimiting("match-connect");
+app.MapGet("/ws/raid", (HttpContext context, RaidRoomRegistry matches) =>
+    HandleRaidWebSocketAsync(context, matches, udpPort)).RequireRateLimiting("match-connect");
 
 app.Run();
 
 static string GetRateLimitKey(HttpContext context) =>
     context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry matches)
+static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry matches, int udpPort)
 {
     if (!context.WebSockets.IsWebSocketRequest)
     {
@@ -61,24 +69,40 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
     try
     {
         var authPayload = await ReceiveTextFrameAsync(socket, 2048, context.RequestAborted);
-        if (authPayload is null || !TryReadAuth(authPayload, out var role))
+        if (authPayload is null || !TryReadAuth(authPayload, out var role, out var protocolVersion, out var resumeToken))
         {
             await RejectAsync(socket, "auth_required", context.RequestAborted);
             return;
         }
 
         peer = new RaidPeer(socket);
-        if (!matches.TryJoinQueue(role, peer, out var otherPeer))
+        var resumed = !string.IsNullOrEmpty(resumeToken);
+        RaidPeer? otherPeer;
+        if (resumed)
+        {
+            if (!matches.TryResume(role, protocolVersion, resumeToken!, peer, out otherPeer))
+            {
+                await RejectAsync(socket, "resume_unavailable", context.RequestAborted);
+                return;
+            }
+        }
+        else if (!matches.TryJoinQueue(role, protocolVersion, peer, out otherPeer))
         {
             await RejectAsync(socket, "matchmaking_unavailable", context.RequestAborted);
             return;
         }
 
-        await peer.SendJsonAsync(new { type = "auth.ok", protocolVersion = 1, role }, context.RequestAborted);
-        if (otherPeer is not null)
+        await peer.SendJsonAsync(new { type = "auth.ok", protocolVersion, role }, context.RequestAborted);
+        if (resumed)
         {
-            await peer.SendJsonAsync(new { type = "match.ready", peerRole = otherPeer.Role }, context.RequestAborted);
-            await otherPeer.SendJsonAsync(new { type = "match.ready", peerRole = peer.Role }, context.RequestAborted);
+            await peer.SendJsonAsync(new { type = "match.resumed", peerRole = otherPeer?.Role ?? (role == "defender" ? "raider" : "defender"), udpPort }, context.RequestAborted);
+            if (otherPeer is not null)
+                await otherPeer.SendJsonAsync(new { type = "match.resumed", peerRole = role, udpPort }, context.RequestAborted);
+        }
+        else if (otherPeer is not null)
+        {
+            await peer.SendJsonAsync(new { type = "match.ready", peerRole = otherPeer.Role, resumeToken = peer.ResumeToken, udpPort }, context.RequestAborted);
+            await otherPeer.SendJsonAsync(new { type = "match.ready", peerRole = peer.Role, resumeToken = otherPeer.ResumeToken, udpPort }, context.RequestAborted);
         }
         else
         {
@@ -99,10 +123,12 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
                 break;
             }
 
+            matches.ObserveBattleMessage(peer, payload);
             var target = matches.GetOtherPeer(peer);
             if (target is null)
             {
-                await peer.SendJsonAsync(new { type = "match.waiting" }, context.RequestAborted);
+                if (!matches.HasBattleSuspendedPeer(peer))
+                    await peer.SendJsonAsync(new { type = "match.waiting" }, context.RequestAborted);
                 continue;
             }
 
@@ -128,8 +154,23 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
     {
         if (peer is not null)
         {
-            var otherPeer = matches.Detach(peer);
-            if (otherPeer is not null && otherPeer.Socket.State == WebSocketState.Open)
+            var disconnect = matches.Disconnect(peer);
+            var otherPeer = disconnect.OtherPeer;
+            if (disconnect.BattleSuspended)
+            {
+                if (otherPeer is not null && otherPeer.Socket.State == WebSocketState.Open)
+                {
+                    try
+                    {
+                        await otherPeer.SendJsonAsync(new { type = "match.peer_disconnected", graceSeconds = 60 }, CancellationToken.None);
+                    }
+                    catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
+                    {
+                        // The remaining peer may have closed at the same time.
+                    }
+                }
+            }
+            else if (otherPeer is not null && otherPeer.Socket.State == WebSocketState.Open)
             {
                 try
                 {
@@ -144,8 +185,8 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
                         var nextRaider = matches.RequeueDefender(otherPeer);
                         if (nextRaider is not null)
                         {
-                            await otherPeer.SendJsonAsync(new { type = "match.ready", peerRole = "raider" }, CancellationToken.None);
-                            await nextRaider.SendJsonAsync(new { type = "match.ready", peerRole = "defender" }, CancellationToken.None);
+                            await otherPeer.SendJsonAsync(new { type = "match.ready", peerRole = "raider", resumeToken = otherPeer.ResumeToken, udpPort }, CancellationToken.None);
+                            await nextRaider.SendJsonAsync(new { type = "match.ready", peerRole = "defender", resumeToken = nextRaider.ResumeToken, udpPort }, CancellationToken.None);
                         }
                     }
                 }
@@ -158,22 +199,31 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
     }
 }
 
-static bool TryReadAuth(byte[] payload, out string role)
+static bool TryReadAuth(byte[] payload, out string role, out int protocolVersion, out string? resumeToken)
 {
     role = string.Empty;
+    protocolVersion = 0;
+    resumeToken = null;
     try
     {
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object ||
             !root.TryGetProperty("type", out var type) || type.GetString() != "auth" ||
-            !root.TryGetProperty("protocolVersion", out var version) || version.GetInt32() != 1 ||
+            !root.TryGetProperty("protocolVersion", out var version) || !version.TryGetInt32(out protocolVersion) ||
+            (protocolVersion != 1 && protocolVersion != 2) ||
             !root.TryGetProperty("role", out var roleValue) || roleValue.ValueKind != JsonValueKind.String)
         {
             return false;
         }
 
         role = roleValue.GetString() ?? string.Empty;
+        if (root.TryGetProperty("resumeToken", out var tokenValue))
+        {
+            if (tokenValue.ValueKind != JsonValueKind.String) return false;
+            resumeToken = tokenValue.GetString();
+            if (resumeToken is null || resumeToken.Length != 64 || !resumeToken.All(Uri.IsHexDigit)) return false;
+        }
         return role is "defender" or "raider";
     }
     catch (JsonException)

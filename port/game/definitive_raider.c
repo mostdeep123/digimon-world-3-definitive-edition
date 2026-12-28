@@ -68,6 +68,28 @@ static s32 player_raider_input_ticks;
 static int multiplayer_boot_checked;
 static int multiplayer_started;
 static int multiplayer_matched;
+static char multiplayer_resume_token[DW3_MP_TOKEN_MAX];
+static char multiplayer_server_url[256];
+static int multiplayer_udp_ready_logged;
+static int multiplayer_udp_fallback_logged;
+static Uint64 multiplayer_udp_started_ms;
+static int multiplayer_battle_engine_active;
+static int multiplayer_battle_setup;
+static int multiplayer_battle_active;
+static int multiplayer_battle_suspended;
+static int multiplayer_battle_abort_pending;
+static int multiplayer_battle_disconnect_expired;
+static int multiplayer_battle_abort_event_queued;
+static int multiplayer_battle_close_pending;
+static Uint64 multiplayer_battle_grace_deadline_ms;
+static Uint64 multiplayer_battle_close_deadline_ms;
+static int multiplayer_battle_input_locked;
+static s32 (*multiplayer_saved_get_pressed)(s32 port);
+static s32 (*multiplayer_saved_get_held)(s32 port);
+static s32 (*multiplayer_saved_get_repeat)(s32 port);
+static uint32_t multiplayer_battle_id;
+static uint32_t multiplayer_battle_sequence;
+static s32 multiplayer_battle_contact_map = RAIDER_MAP_UNUSED;
 static int multiplayer_role_defender;
 static int multiplayer_role_known;
 static Uint64 multiplayer_retry_after_ms;
@@ -655,8 +677,39 @@ static void multiplayer_transition_loading_boost_update(void) {
     multiplayer_transition_loading_boost_set(0);
 }
 
+static s32 multiplayer_battle_no_input(s32 port) {
+    (void)port;
+    return 0;
+}
+
+static void multiplayer_battle_input_lock(int enabled) {
+    if (enabled) {
+        if (multiplayer_battle_input_locked) return;
+        multiplayer_saved_get_pressed = pad_state.get_pressed;
+        multiplayer_saved_get_held = pad_state.get_held;
+        multiplayer_saved_get_repeat = pad_state.get_repeat;
+        pad_state.get_pressed = multiplayer_battle_no_input;
+        pad_state.get_held = multiplayer_battle_no_input;
+        pad_state.get_repeat = multiplayer_battle_no_input;
+        multiplayer_battle_input_locked = 1;
+#ifdef PC_PORT
+        port_bm_clear();
+#endif
+        return;
+    }
+    if (!multiplayer_battle_input_locked) return;
+    pad_state.get_pressed = multiplayer_saved_get_pressed;
+    pad_state.get_held = multiplayer_saved_get_held;
+    pad_state.get_repeat = multiplayer_saved_get_repeat;
+    multiplayer_saved_get_pressed = NULL;
+    multiplayer_saved_get_held = NULL;
+    multiplayer_saved_get_repeat = NULL;
+    multiplayer_battle_input_locked = 0;
+}
+
 static void multiplayer_stop(void) {
     int was_started = multiplayer_started;
+    multiplayer_battle_input_lock(0);
     multiplayer_transition_loading_boost_set(0);
     port_multiplayer_speed_lock(0);
     if (multiplayer_started) dw3_mp_transport_stop();
@@ -664,6 +717,20 @@ static void multiplayer_stop(void) {
     multiplayer_matched = 0;
     multiplayer_boot_checked = 0;
     multiplayer_retry_after_ms = SDL_GetTicks() + (was_started ? 2000 : 0);
+    multiplayer_resume_token[0] = '\0';
+    multiplayer_battle_engine_active = 0;
+    multiplayer_battle_setup = 0;
+    multiplayer_battle_active = 0;
+    multiplayer_battle_suspended = 0;
+    multiplayer_battle_abort_pending = 0;
+    multiplayer_battle_disconnect_expired = 0;
+    multiplayer_battle_abort_event_queued = 0;
+    multiplayer_battle_close_pending = 0;
+    multiplayer_battle_grace_deadline_ms = 0;
+    multiplayer_battle_close_deadline_ms = 0;
+    multiplayer_battle_id = 0;
+    multiplayer_battle_sequence = 0;
+    multiplayer_battle_contact_map = RAIDER_MAP_UNUSED;
     def_raider_remote_session(0);
 }
 
@@ -692,7 +759,7 @@ static void multiplayer_send_pose(FieldstgActor *actor, s32 map) {
     pose.ack = multiplayer_have_input_sequence ? multiplayer_last_input_sequence : 0;
     pose.moving = actor->base.step == 2 || actor->base.step == 3;
     pose.actor_step = actor->base.step;
-    if (dw3_mp_pose_frame(&pose, frame, sizeof(frame)) >= 0) (void)dw3_mp_transport_send(frame);
+    if (dw3_mp_pose_frame(&pose, frame, sizeof(frame)) >= 0) (void)dw3_mp_transport_send_movement(frame);
     now_ms = SDL_GetTicks();
     if (multiplayer_last_authority_diag_ms == 0 || now_ms - multiplayer_last_authority_diag_ms >= 2000) {
         port_log("multiplayer: Defender Raider authority pos=%d,%d input=%d lease=%d ack=%u profile=%d,%d,%d,%d,%d",
@@ -714,7 +781,7 @@ static void multiplayer_send_target_pose(FieldstgActor *actor, s32 map) {
     pose.actor_id = actor->base.key1;
     pose.moving = actor->base.step == 2 || actor->base.step == 3;
     pose.actor_step = actor->base.step;
-    if (dw3_mp_target_pose_frame(&pose, frame, sizeof(frame)) >= 0) (void)dw3_mp_transport_send(frame);
+    if (dw3_mp_target_pose_frame(&pose, frame, sizeof(frame)) >= 0) (void)dw3_mp_transport_send_movement(frame);
 }
 
 /* FIELDSTG calls this after the local player actor has completed movement for the frame. */
@@ -1240,9 +1307,14 @@ static void multiplayer_boot(void) {
         port_log("multiplayer: invalid role configuration");
         return;
     }
+    if (strlen(url) >= sizeof(multiplayer_server_url)) {
+        port_log("multiplayer: server address is too long");
+        return;
+    }
+    snprintf(multiplayer_server_url, sizeof(multiplayer_server_url), "%s", url);
     multiplayer_role_defender = strcmp(role, "defender") == 0;
     multiplayer_role_known = 1;
-    multiplayer_started = dw3_mp_transport_start(url, role);
+    multiplayer_started = dw3_mp_transport_start(url, role, multiplayer_resume_token);
     if (!multiplayer_started) {
         port_log("multiplayer: could not start transport; retrying");
         multiplayer_boot_checked = 0;
@@ -1272,7 +1344,25 @@ static void multiplayer_poll(void) {
     char text[DW3_MP_FRAME_MAX + 1];
     Dw3MpControl control;
     int n;
+    if (multiplayer_battle_close_pending && SDL_GetTicks() >= multiplayer_battle_close_deadline_ms) {
+        multiplayer_battle_close_pending = 0;
+        multiplayer_stop();
+    }
     if (!multiplayer_started) return;
+    if (multiplayer_matched && multiplayer_udp_ready_logged && !dw3_mp_transport_udp_ready()) {
+        multiplayer_udp_ready_logged = 0;
+        multiplayer_udp_fallback_logged = 1;
+        multiplayer_udp_started_ms = SDL_GetTicks();
+        port_log("multiplayer: movement UDP acknowledgement lost; switching to TCP fallback");
+    } else if (multiplayer_matched && !multiplayer_udp_ready_logged && dw3_mp_transport_udp_ready()) {
+        multiplayer_udp_ready_logged = 1;
+        multiplayer_udp_fallback_logged = 0;
+        port_log("multiplayer: movement UDP relay ready; battle/control remains on TCP");
+    } else if (multiplayer_matched && !multiplayer_udp_ready_logged && !multiplayer_udp_fallback_logged &&
+               multiplayer_udp_started_ms != 0 && SDL_GetTicks() - multiplayer_udp_started_ms >= 5000) {
+        multiplayer_udp_fallback_logged = 1;
+        port_log("multiplayer: movement UDP not ready after 5s; continuing over TCP");
+    }
     while ((n = dw3_mp_transport_poll(text, sizeof(text))) > 0) {
         if (dw3_mp_parse_frame(text, (size_t)n, &control) != 0) continue;
         if (control.kind == DW3_MP_CONTROL_MATCH_READY) {
@@ -1285,6 +1375,25 @@ static void multiplayer_poll(void) {
             multiplayer_raider_origin_return_requested = 0;
             if (!multiplayer_role_defender && gamestate_data.funcs.get_map != NULL)
                 multiplayer_raider_capture_origin(gamestate_data.funcs.get_map());
+            memcpy(multiplayer_resume_token, control.resume_token, sizeof(multiplayer_resume_token));
+            multiplayer_udp_ready_logged = 0;
+            multiplayer_udp_fallback_logged = 0;
+            multiplayer_udp_started_ms = SDL_GetTicks();
+            if (!dw3_mp_transport_udp_start(multiplayer_server_url,
+                    multiplayer_role_defender ? "defender" : "raider",
+                    multiplayer_resume_token, control.udp_port))
+                port_log("multiplayer: movement UDP startup unavailable; continuing over TCP");
+            multiplayer_battle_engine_active = 0;
+            multiplayer_battle_setup = 0;
+            multiplayer_battle_active = 0;
+            multiplayer_battle_suspended = 0;
+            multiplayer_battle_abort_pending = 0;
+            multiplayer_battle_disconnect_expired = 0;
+            multiplayer_battle_abort_event_queued = 0;
+            multiplayer_battle_grace_deadline_ms = 0;
+            multiplayer_battle_id = 0;
+            multiplayer_battle_sequence = 0;
+            multiplayer_battle_contact_map = RAIDER_MAP_UNUSED;
             multiplayer_matched = 1;
             multiplayer_frame = 0;
             multiplayer_have_remote_frame = 0;
@@ -1317,7 +1426,41 @@ static void multiplayer_poll(void) {
             if (multiplayer_role_defender && gamestate_data.funcs.get_map != NULL)
                 raider_suppress_for_player_raider(gamestate_data.funcs.get_map());
             port_log("multiplayer: matched with %s", control.role);
+        } else if (control.kind == DW3_MP_CONTROL_MATCH_RESUMED) {
+            multiplayer_matched = 1;
+            multiplayer_udp_ready_logged = 0;
+            multiplayer_udp_fallback_logged = 0;
+            multiplayer_udp_started_ms = SDL_GetTicks();
+            if (multiplayer_resume_token[0] != '\0' &&
+                !dw3_mp_transport_udp_start(multiplayer_server_url,
+                    multiplayer_role_defender ? "defender" : "raider",
+                    multiplayer_resume_token, control.udp_port))
+                port_log("multiplayer: resumed session without UDP movement; using TCP fallback");
+            multiplayer_battle_suspended = 0;
+            multiplayer_battle_grace_deadline_ms = 0;
+            multiplayer_battle_close_pending = 0;
+            multiplayer_boot_checked = 1;
+            port_multiplayer_speed_lock(1);
+            multiplayer_battle_input_lock(0);
+            port_log("multiplayer: resumed battle session with %s; keeping local battle state", control.role);
         } else if (control.kind == DW3_MP_CONTROL_PEER_DISCONNECTED) {
+            if (multiplayer_battle_active) {
+                if (!multiplayer_battle_suspended) {
+                    int grace = control.has_grace_seconds ? control.grace_seconds : 60;
+                    multiplayer_battle_suspended = 1;
+                    multiplayer_battle_grace_deadline_ms = SDL_GetTicks() + (Uint64)grace * 1000;
+                    port_log("multiplayer: battle paused; peer reconnect grace=%d seconds", grace);
+                }
+                multiplayer_battle_input_lock(1);
+                continue;
+            }
+            if (multiplayer_battle_engine_active && multiplayer_battle_setup) {
+                multiplayer_battle_abort_pending = 1;
+                multiplayer_battle_suspended = 0;
+                multiplayer_battle_input_lock(1);
+                port_log("multiplayer: peer left during battle setup; aborting without a defeat");
+                continue;
+            }
             port_log("multiplayer: peer disconnected; ending session");
             multiplayer_transition_loading_boost_set(0);
             multiplayer_raider_request_origin_return("peer disconnect");
@@ -1359,6 +1502,69 @@ static void multiplayer_poll(void) {
             multiplayer_remote_rejoin_pose_ready = 0;
             multiplayer_remote_target_clear_actor();
             multiplayer_stop();
+        } else if (control.kind == DW3_MP_CONTROL_TRANSPORT_DISCONNECTED) {
+            if (multiplayer_battle_active) {
+                if (!multiplayer_battle_suspended) {
+                    multiplayer_battle_suspended = 1;
+                    multiplayer_battle_grace_deadline_ms = SDL_GetTicks() + 60000;
+                    port_log("multiplayer: local transport lost during battle; reconnect grace=60 seconds");
+                }
+                multiplayer_battle_input_lock(1);
+                if (multiplayer_started) dw3_mp_transport_stop();
+                multiplayer_started = 0;
+                multiplayer_boot_checked = 0;
+                multiplayer_retry_after_ms = SDL_GetTicks() + 2000;
+                continue;
+            }
+            if (multiplayer_battle_engine_active && multiplayer_battle_setup) {
+                multiplayer_battle_abort_pending = 1;
+                multiplayer_battle_suspended = 0;
+                multiplayer_battle_input_lock(1);
+                port_log("multiplayer: local transport lost during battle setup; aborting without a defeat");
+                if (multiplayer_started) dw3_mp_transport_stop();
+                multiplayer_started = 0;
+                multiplayer_boot_checked = 1;
+                continue;
+            }
+            port_log("multiplayer: local transport disconnected; ending field session");
+            multiplayer_raider_request_origin_return("local transport disconnect");
+            multiplayer_stop();
+        } else if (control.kind == DW3_MP_CONTROL_RAID_BATTLE_MESSAGE) {
+            if (control.battle_kind == DW3_MP_BATTLE_MESSAGE_OFFER) {
+                if (!multiplayer_battle_active && multiplayer_battle_id == 0) {
+                    multiplayer_battle_id = control.battle_id;
+                    multiplayer_battle_sequence = control.sequence;
+                    multiplayer_battle_contact_map = control.map;
+                    multiplayer_battle_setup = 1;
+                }
+            } else if (control.battle_kind == DW3_MP_BATTLE_MESSAGE_TURN ||
+                       control.battle_kind == DW3_MP_BATTLE_MESSAGE_COMMAND ||
+                       control.battle_kind == DW3_MP_BATTLE_MESSAGE_COMMIT) {
+                if (multiplayer_battle_id != 0 && multiplayer_battle_id != control.battle_id) continue;
+                multiplayer_battle_id = control.battle_id;
+                if ((int32_t)(control.sequence - multiplayer_battle_sequence) > 0)
+                    multiplayer_battle_sequence = control.sequence;
+                multiplayer_battle_engine_active = 1;
+                multiplayer_battle_setup = 0;
+                multiplayer_battle_active = 1;
+            } else if (control.battle_kind == DW3_MP_BATTLE_MESSAGE_ABORT) {
+                if (multiplayer_battle_id != 0 && multiplayer_battle_id != control.battle_id) continue;
+                multiplayer_battle_id = control.battle_id;
+                multiplayer_battle_active = 0;
+                multiplayer_battle_setup = 0;
+                multiplayer_battle_abort_pending = 1;
+                multiplayer_battle_disconnect_expired = 0;
+                if (multiplayer_battle_engine_active) multiplayer_battle_input_lock(1);
+                port_log("multiplayer: received battle abort reason=%d", control.reason);
+            } else if (control.battle_kind == DW3_MP_BATTLE_MESSAGE_RESULT) {
+                if (multiplayer_battle_id != 0 && multiplayer_battle_id != control.battle_id) continue;
+                multiplayer_battle_active = 0;
+                multiplayer_battle_setup = 0;
+                multiplayer_battle_engine_active = 0;
+                multiplayer_battle_suspended = 0;
+                multiplayer_battle_grace_deadline_ms = 0;
+                multiplayer_resume_token[0] = '\0';
+            }
         } else if (control.kind == DW3_MP_CONTROL_RAID_MESSAGE) {
             int fresh = !multiplayer_have_remote_frame || (int32_t)(control.frame - multiplayer_last_remote_frame) > 0;
             if (!fresh) continue;
@@ -1459,6 +1665,125 @@ static void multiplayer_poll(void) {
         }
     }
 }
+/* Called by the human-vs-human contact entry point before the battle overlay replaces FIELDSTG.
+ * AI Raider and ordinary single-player encounters must never call this API. */
+void def_multiplayer_battle_begin(uint32_t battle_id, s32 contact_map) {
+    if (!multiplayer_started || !multiplayer_matched || battle_id == 0) return;
+    multiplayer_battle_engine_active = 1;
+    multiplayer_battle_setup = 1;
+    multiplayer_battle_active = 0;
+    multiplayer_battle_suspended = 0;
+    multiplayer_battle_abort_pending = 0;
+    multiplayer_battle_disconnect_expired = 0;
+    multiplayer_battle_abort_event_queued = 0;
+    multiplayer_battle_grace_deadline_ms = 0;
+    multiplayer_battle_input_lock(0);
+    multiplayer_battle_id = battle_id;
+    multiplayer_battle_sequence = 0;
+    multiplayer_battle_contact_map = contact_map >= 0 ? contact_map :
+        (gamestate_data.funcs.get_map != NULL ? gamestate_data.funcs.get_map() : RAIDER_MAP_UNUSED);
+    port_log("multiplayer: battle %u setup on contact map 0x%X", battle_id, multiplayer_battle_contact_map);
+}
+
+/* Called by the battle coordinator after both peers are READY and the first turn starts. */
+void def_multiplayer_battle_mark_active(uint32_t battle_id, uint32_t sequence) {
+    if (!multiplayer_battle_engine_active || battle_id == 0 || battle_id != multiplayer_battle_id) return;
+    multiplayer_battle_active = 1;
+    multiplayer_battle_setup = 0;
+    if ((int32_t)(sequence - multiplayer_battle_sequence) > 0)
+        multiplayer_battle_sequence = sequence;
+}
+
+/* WFIGHTMN calls this once per frame. A nonzero return freezes its event queue while a peer may reconnect. */
+int def_multiplayer_battle_frame(void) {
+    Uint64 now_ms;
+    if (!multiplayer_battle_engine_active) return 0;
+    /* Select the existing AI Raider track before WFIGHTMN loads the battle bank. */
+    records_state.music = RAIDER_BATTLE_MUSIC;
+    multiplayer_boot();
+    multiplayer_poll();
+    if (!multiplayer_battle_active || !multiplayer_battle_suspended) return 0;
+    now_ms = SDL_GetTicks();
+    if (now_ms < multiplayer_battle_grace_deadline_ms) return 1;
+    multiplayer_battle_suspended = 0;
+    multiplayer_battle_disconnect_expired = 1;
+    multiplayer_battle_abort_pending = 1;
+    if (!multiplayer_role_defender)
+        multiplayer_raider_request_origin_return("battle peer reconnect grace expired");
+    port_log("multiplayer: battle peer reconnect grace expired; aborting without a winner");
+    return 0;
+}
+
+int def_multiplayer_battle_abort_event_needed(void) {
+    if (!multiplayer_battle_engine_active || !multiplayer_battle_abort_pending ||
+        multiplayer_battle_abort_event_queued) return 0;
+    multiplayer_battle_abort_event_queued = 1;
+    return 1;
+}
+
+int def_multiplayer_battle_disconnect_expired(void) {
+    return multiplayer_battle_disconnect_expired;
+}
+
+s32 def_multiplayer_battle_timeout_map(void) {
+    if (!multiplayer_battle_disconnect_expired || !multiplayer_role_defender)
+        return RAIDER_MAP_UNUSED;
+    return multiplayer_battle_contact_map;
+}
+
+int def_multiplayer_battle_is_pvp(void) {
+    return multiplayer_battle_engine_active;
+}
+
+int def_multiplayer_battle_local_is_raider(void) {
+    return multiplayer_battle_engine_active && !multiplayer_role_defender;
+}
+
+int def_multiplayer_battle_contact_map(void) {
+    if (!multiplayer_battle_engine_active || !multiplayer_role_defender)
+        return RAIDER_MAP_UNUSED;
+    return multiplayer_battle_contact_map;
+}
+
+void def_multiplayer_battle_return_raider_to_origin(void) {
+    if (multiplayer_battle_engine_active && !multiplayer_role_defender)
+        multiplayer_raider_request_origin_return("multiplayer battle ended without a Defender victory");
+}
+
+void def_multiplayer_battle_finish(void) {
+    char frame[192];
+    const char *role = multiplayer_role_defender ? "defender" : "raider";
+    int should_close = multiplayer_battle_abort_pending;
+    int send_abort = multiplayer_battle_disconnect_expired && multiplayer_started && multiplayer_battle_id != 0;
+    if (!multiplayer_battle_engine_active) return;
+    multiplayer_battle_input_lock(0);
+    if (send_abort) {
+        uint32_t sequence = multiplayer_battle_sequence + 1;
+        if (sequence == 0) sequence = 1;
+        if (dw3_mp_battle_abort_frame(multiplayer_battle_id, sequence, role, 1, frame, sizeof(frame)) >= 0)
+            (void)dw3_mp_transport_send(frame);
+    }
+    multiplayer_battle_engine_active = 0;
+    multiplayer_battle_active = 0;
+    multiplayer_battle_setup = 0;
+    multiplayer_battle_suspended = 0;
+    multiplayer_battle_abort_pending = 0;
+    multiplayer_battle_disconnect_expired = 0;
+    multiplayer_battle_abort_event_queued = 0;
+    multiplayer_battle_grace_deadline_ms = 0;
+    if (should_close && send_abort) {
+        /* Let the socket worker flush raid.battle.abort before closing this pairing. */
+        multiplayer_battle_close_pending = 1;
+        multiplayer_battle_close_deadline_ms = SDL_GetTicks() + 500;
+    } else if (should_close) {
+        multiplayer_stop();
+    } else {
+        multiplayer_battle_id = 0;
+        multiplayer_battle_sequence = 0;
+        multiplayer_battle_contact_map = RAIDER_MAP_UNUSED;
+    }
+}
+
 static s32 raider_frame_probe_count;
 static int raider_force_repath;
 static s32 raider_blocked_x[RAIDER_BLOCKED_CELLS];
@@ -3109,7 +3434,7 @@ void def_player_raider_frame(void) {
             uint32_t sequence = multiplayer_next_input_sequence;
             if (dw3_mp_input_frame(sequence, direction, input, sizeof(input)) >= 0) {
                 Uint64 sent_ms = SDL_GetTicks();
-                if (dw3_mp_transport_send(input)) {
+                if (dw3_mp_transport_send_movement(input)) {
                     multiplayer_input_history_record(sequence, sent_ms, map, direction);
                     multiplayer_latest_input_sequence = sequence;
                     multiplayer_next_input_sequence++;
