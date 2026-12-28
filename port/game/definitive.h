@@ -1036,6 +1036,7 @@ void def_raider_rush_float_end(void);
  * The field actor keeps the normal Red Ghost collision, battle, and transition lifecycle, but skips AI pathfinding. */
 void def_raider_remote_session(int active);
 void def_raider_remote_input(int pad_dir);
+void def_multiplayer_raider_replay_delta(void *actor, int delta_x, int delta_y);
 void def_player_raider_frame(void);
 /* The battle's escape asks first (definitive_flee_ask.c): on (not in a replay script), one frame of the question (0
  * open, 1 run, -1 back to the menu; it closes itself on an answer), close, a new battle's reset, the save state. */

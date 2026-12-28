@@ -5312,6 +5312,10 @@ static void fieldstg_multiplayer_raider_move(FieldstgActor *obj, s32 delta_x, s3
     obj->pixel_pos.x = obj->pos.x >> 8;
     obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
 }
+
+void def_multiplayer_raider_replay_delta(void *actor, s32 delta_x, s32 delta_y) {
+    if (actor != NULL) fieldstg_multiplayer_raider_move((FieldstgActor *)actor, delta_x, delta_y);
+}
 #endif
 
 void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
@@ -5372,10 +5376,15 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
         }
 #ifdef PC_PORT
         if (!(obj->base.key2 & 0xE)) {
+            s32 multiplayer_player_raider =
+                (def_raider_is_actor(obj) && !def_raider_is_ai_actor(obj)) ||
+                def_multiplayer_raider_avatar_is_actor(obj);
             s32 is_digmon = def_on() && obj->base.key2 == 0 && obj->base.key1 == 0x146;
-            s32 is_sprint = def_on() && def_dash_unlocked() && obj->base.key2 == 0 && obj->base.key1 != 0x146 &&
-                            obj->base.key1 != 0x147 && fieldstg_stage.menu_open == 0 &&
-                            fieldstg_stage.event_running == 0 && fieldstg_stage.battle_starting == 0 &&
+            /* Keep both sides on the same normal movement rate for the matched player Raider. */
+            s32 is_sprint = !multiplayer_player_raider && def_on() && def_dash_unlocked() &&
+                            obj->base.key2 == 0 && obj->base.key1 != 0x146 && obj->base.key1 != 0x147 &&
+                            fieldstg_stage.menu_open == 0 && fieldstg_stage.event_running == 0 &&
+                            fieldstg_stage.battle_starting == 0 &&
                             port_field_button_held(PORT_FIELD_DASH, pad_state.get_held(0));
             s32 substeps = (is_digmon || is_sprint) ? 5 : 1;
             s32 si;
@@ -5398,7 +5407,8 @@ void fieldstg_actor_run_state(FieldstgActor *obj, void **data) {
                 {
                     s32 raider_actor = def_raider_is_actor(obj);
                     s32 ai_raider_actor = def_raider_is_ai_actor(obj);
-                    s32 player_raider_actor = raider_actor && !ai_raider_actor;
+                    s32 player_raider_actor = (raider_actor && !ai_raider_actor) ||
+                                              def_multiplayer_raider_avatar_is_actor(obj);
                     s32 saved_key2 = obj->base.key2;
                     if (player_raider_actor) {
                         fieldstg_multiplayer_raider_move(obj, run.x, run.y);

@@ -6,23 +6,23 @@ The multiplayer Raider is the existing Red Ghost encounter with one change: a re
 
 ## Gameplay contract
 
-- Keep the current Red Ghost spawn cadence, lifetime, safe-area exclusions, encounter trigger, battle setup, and transition handling for both kinds of Raider.
+- Preserve the existing AI Raider cadence, lifetime, safe-area exclusions, encounter trigger, battle setup, and transition handling when AI spawning is allowed. Do not spawn AI Raider on a Raider-role client; on a Defender, despawn it when a player Raider match becomes active and keep it suppressed until that session ends.
 - On the target player's game, create a separate player-controlled Red Ghost field actor using the existing actor setup, sprite, movement, and collision behavior. Its controller consumes movement input received from the Raider client. Do not run pathfinding or pursuit AI for this actor. On the Raider client, reuse the local player actor as the visible Red Ghost and keep the field camera focused on that actor.
-- Keep the original AI Raider as its own independent actor, state, alert, and lifecycle. It may spawn and attack at the same time as the player-controlled Raider; neither actor replaces or controls the other.
+- Keep the AI Raider as its own actor, state, alert, and lifecycle, separate from the player-controlled Raider. They must not be active together on the same client: AI is allowed offline or on an unpaired Defender, and is suppressed on the Raider client and throughout a matched player-Raider session on the Defender.
 - The target player's game is authoritative for the field map, target position, encounter lifecycle, battle state, and transition state. The VPS relays session messages and does not simulate gameplay.
 - The Raider client's local player actor becomes the Red Ghost visually and follows the Defender's authoritative Red Ghost map and position, keeping the camera on the controlled ghost. Movement input is sent to the target player's game. The Defender also sends its avatar's map, position, direction, and field actor ID to the Raider as `raid.target` frames so the Defender avatar can be rendered there.
-- On the Raider client, the local ghost predicts movement while input is held and reconciles to acknowledged Defender authority after a short idle window. The Defender avatar proxy uses recent receive-timestamped poses and bounded extrapolation. The Raider client's own avatar is tinted red and receives a blue `TARGET FOUND` banner; the Defender retains the red `RED GHOST APPROACH` alert. These changes do not alter AI Raider spawning or rendering.
+- On the Raider client, render the local ghost from the Defender's authoritative `raid.pose` stream, using a short pose history, bounded extrapolation, and the same smoothing used by the Defender avatar proxy. Input changes facing immediately. The Raider animation follows recent authoritative position changes, so a held direction does not keep the sprite running in place when collision blocks movement. The Raider client's own avatar is tinted red and receives a blue `TARGET FOUND` banner; the Defender retains the red `RED GHOST APPROACH` alert. AI Raider spawning and rendering follow the eligibility rule above.
 - The Raider-side Defender proxy follows FIELDSTG walk and idle animation states based on successive `raid.target` positions. When changing maps, discard Raider-side notice pointers from the old heap before creating or running objects in the new map heap. This prevents a stale `TARGET FOUND` notice from being run after a transition.
 - When the target enters an unrelated battle or starts a map transition, hide the player-controlled Red Ghost on both clients and stop applying movement input. Keep that multiplayer transport alive while the target is away from the field.
-- When the Defender returns to a normal field on a different map, the Raider client follows to that exact internal map and searches for a free nearby tile around the Defender for the player Raider. It then resumes from the authoritative Red Ghost pose near the Defender. This placement applies only to the player Raider; AI Raider spawn behavior is unchanged. `safe` states for Inns and Submarimon suspend the field actors without teleporting the Raider client into those areas; resume only after the Defender returns to a normal field.
+- When the Defender returns to a normal field on a different map, the Raider client follows to that exact internal map and searches for a free nearby tile around the Defender for the player Raider. It then resumes from the authoritative Red Ghost pose near the Defender. This placement applies only to the player Raider; AI remains suppressed for the duration of the matched player-Raider session. `safe` states for Inns and Submarimon suspend the field actors without teleporting the Raider client into those areas; resume only after the Defender returns to a normal field.
 - After the target returns to an interactive field, re-create or reveal the player-controlled Red Ghost near the target using the existing rejoin spawn behavior. This is a direct rejoin/teleport; do not pathfind across maps or battles.
 - If the player-controlled Red Ghost reaches the target, it only triggers the existing AI-handled Red Ghost battle. Keep the Defender's currently active Digimon party; use the AI Raider's current enemy roster and battle control. Do not add a networked battle simulation.
 - When that contact starts battle, close the multiplayer socket and despawn only the player-controlled actor. After battle returns to field, both clients automatically open a fresh connection and re-enter ordinary matchmaking. Do not resume the old match or add a reconnect grace period.
-- Contact order is resolved by the existing AI Raider frame running before the player-controlled Raider frame. If the AI Raider touches the target first, its AI battle owns the encounter; suspend the player-controlled actor across the battle and keep its multiplayer transport alive. Resume the player actor afterward. AI state must never stop or reset the player session.
+- A matched player-Raider session suppresses the local AI Raider, so both actors cannot race to contact the target. Eligible offline AI encounters keep their existing AI battle handling.
 - If the target enters an inn, the Velvet Room, or uses Submarimon, send `raid.state` with phase `safe` and suspend the player-controlled actor. Keep the transport open. Resume the actor and send field state after the target returns to a normal field map.
 - Field actors are visible only when both clients report the same internal map ID. On a normal Defender map transition, the Raider client uses the relayed map and avatar pose to follow to that map before resuming actor display. A `safe` Inn/Submarimon phase never triggers that teleport.
 - On either peer or local transport disconnect, clients close stale transport state and retry matchmaking with a fresh WebSocket after a short delay. Failed connection attempts back off before retry; old sessions are not resumed.
-- The AI Raider and player-controlled Raider have separate actor state, alert state, movement/controller paths, and cleanup. They share only the game's existing Red Ghost battle engine and its AI-controlled enemy roster when contact starts battle.
+- The AI Raider and player-controlled Raider keep separate actor state, alert state, movement/controller paths, and cleanup. The eligibility rule above prevents them from being active together on the same client. Both use the existing Red Ghost battle engine and AI-controlled enemy roster when contact starts battle.
 
 ## Platform behavior
 
@@ -35,11 +35,11 @@ The multiplayer Raider is the existing Red Ghost encounter with one change: a re
 ## Current prototype rules
 
 - There are no rooms, room codes, or manual pairing steps. A Defender makes their game available; a Raider joins matchmaking. The server pairs the first waiting clients with opposite roles.
-- The player-controlled Raider is a separate field actor from the local AI Raider. It uses player input instead of pathfinding, and both Raiders may be present at once.
+- The player-controlled Raider is separate from the local AI Raider and uses player input instead of pathfinding. The local AI Raider is absent for Raider-role clients and while a player Raider is matched with a Defender.
 - The Defender's game is authoritative for the map, target position, collisions, safe areas, transitions, and encounter lifecycle. The Raider client uses its local player actor as the Red Ghost, follows authoritative pose updates, and sends directional input. The Defender also relays its avatar pose in `raid.target` frames. The server only matches clients and relays frames.
 - Player Raider contact only triggers the existing AI-controlled Red Ghost encounter. The Defender keeps their current Digimon party; enemies use the AI Raider roster.
 - A player Raider contact battle closes the current WebSocket; both clients automatically re-enter matchmaking after returning to field.
-- If the AI Raider contacts first, the AI battle proceeds independently. The player Raider actor pauses and resumes after battle; AI cleanup must not close the player multiplayer transport.
+- While a player Raider is matched, the AI Raider cannot initiate a competing encounter or interrupt that transport. Offline AI encounters retain their existing battle cleanup.
 - Hide/suspend the player Raider during normal battles, map transitions, Inns, the Velvet Room, and Submarimon. Keep the transport open in safe areas and resume the actor after the Defender returns to a normal field.
 - Either peer or transport may disconnect. Clients retry ordinary matchmaking on a fresh connection; there is no old-session grace period.
 - In the current prototype build, use `ws://38.47.176.12:7443/ws/raid`. This is unencrypted and intended for the trusted test setup.
@@ -85,14 +85,36 @@ The multiplayer Raider is the existing Red Ghost encounter with one change: a re
 - These logs are from the Windows Raider only. They do not contain the Defender's authoritative Raider coordinates, input lease, or collision result, so they cannot tell whether the authoritative Raider is being blocked or the Raider client's prediction is diverging from the server simulation. The next useful evidence is the Android Defender log from this exact run, especially `Defender Raider authority pos=..., input=..., lease=..., ack=...`.
 - A Windows crash report was created about three seconds after the video ends. It reports an execute access violation at address `0x0` on map `0x237` with no useful stack. Its timing is close, but the report does not establish a link to the movement symptom.
 
+### Build 0.0.75 implementation
+
+- The Raider client's local player actor no longer advances its own physical position while the multiplayer match is active. The Defender remains authoritative for movement and collision; the Raider client renders the received Raider pose instead of reconciling a second, different movement simulation.
+- Raider poses now use an eight-sample receive-time history, RTT-based lead capped at 120 ms, movement extrapolation capped at 180 ms, a 300 ms stale hold, and the same 720-pixel/s smoothing rate with a 24-pixel update cap as the Defender avatar proxy. Initial spawn and rejoin snap to the fresh authoritative pose; normal updates ease toward it.
+- Local input changes Raider facing immediately. The local actor animates only when recent authoritative pose samples show position changes; this avoids playing a run cycle while the authoritative Raider is blocked. `raid.pose` carries `moving` and `step`; the local player's original movement speed is restored when multiplayer control ends.
+- The old ACK-gated position correction and per-input predicted-position history were removed. ACKs remain for RTT measurement and diagnostics. The relay forwards the added pose fields unchanged, so no server deployment is required.
+- Windows game and launcher plus Android ARM32 APK `0.0.75` built successfully. The APK uses package `com.al4xdev.dw2003`, versionCode `75`, and the same signing certificate as `0.0.74`; it updates the existing installation without uninstalling. The local artifacts are listed in `workspace.md`.
+- The `.75` manual result is recorded below. Build `.76` adds an effective `moving` diagnostic based on recent authoritative position changes.
+
+### Video and Windows log from build 0.0.75 (2026-12-28 13:29)
+
+- The 47-second video reports that the Raider no longer gets pulled backward, but it still sometimes animates without making progress.
+- The Windows log from the same run reports an input RTT around 66 ms, pose ages of 0–50 ms, and ACK lag mostly 3–13. The rendered and local positions track the received authority coordinates closely. Several samples hold at `788,363` while the authority actor remains in `step=3`; the log records actor state, not confirmed displacement or Android's received input direction.
+- This points away from Raider-client smoothing or position rollback as the cause of the remaining visual symptom. A `step=3` state can persist while collision prevents the authoritative position from changing. The matching Android Defender log is not available, so the exact blocked input/collision cause is not proven.
+
+### Build 0.0.76 implementation
+
+- Raider animation now follows recent changes in authoritative pose coordinates. A held direction keeps its facing responsive, but the sprite returns to idle when the authority position has not changed for 180 ms. This removes the visible run-in-place during a confirmed block; it does not pathfind around obstacles.
+- Windows game and launcher plus Android ARM32 APK `0.0.76` built successfully. The APK uses package `com.al4xdev.dw2003`, versionCode `76`, and the same signing certificate as `.75`, so it updates the existing installation without uninstalling. The local files are listed in `workspace.md`.
+- Manual validation of `.76` is pending. The Defender proxy path and authoritative Raider position behavior remain unchanged.
+
 ### Current analysis
 
-- `.74` shows that suppressing position correction during active movement is not enough by itself. Raider input, prediction, and Defender authority still diverge while movement is held; the Windows samples cannot isolate whether collision or movement tick/speed differences are responsible.
-- Keep the improved Defender proxy interpolation from `.73` intact. No additional code fix has been written for this finding; compare the Windows prediction with the Defender authority log before choosing the next change.
+- Build `.75` fixed the visible pullback: the Raider client's rendered and local positions follow fresh authority samples, and the supplied run shows no meaningful correction drift. Position still cannot advance when the Defender-authoritative Raider is blocked by collision or receives a direction that does not clear the obstacle.
+- Build `.76` addresses the remaining run-in-place appearance by basing animation on observed authority displacement, not only input or actor step. It does not change collision or automatic pursuit; the Raider player still steers around blocked terrain.
+- The Defender avatar proxy interpolation remains unchanged. No server code or deployment change is needed.
 
 ### Next paired check
 
-- Keep Android as Defender and Windows as Raider. Export both clients' logs from the same session, including the Android authority position/input/lease/ACK samples. If practical, include a short held movement on open ground and beside a tree or wall so the authority coordinates can distinguish a collision block from a client prediction/render issue.
+- Keep Android as Defender and Windows as Raider. On open ground, confirm the Raider moves and animates; then hold a direction into a wall/tree and confirm the sprite idles after the short hold while position remains collision-safe. Steer around the obstacle and confirm movement resumes without a pullback. Export both logs from the same run. Android `Defender Raider authority` lines show input, lease, ACK, and position; Windows `Raider authority` lines now include effective movement, rendered/local position, pose age, and ACK gap.
 
 ## Pull and start the Windows VPS server
 
@@ -180,7 +202,7 @@ On each client, set `multiplayer.server` in `settings.json` to `ws://38.47.176.1
 3. Target enters and leaves a normal battle; the Red Ghost hides and rejoins near the target.
 4. Target changes maps, enters/exits an inn or safe area, and uses a vehicle/warp; the existing Red Ghost exclusions and transition behavior remain intact.
 5. Disconnect either peer; the target game drops the remote-controlled actor safely without retaining a stale field-heap pointer.
-6. AI Raider and player-controlled Raider remain independent and can both appear/attack. Offline AI Raider behavior remains unchanged when no multiplayer session is active.
+6. Confirm no AI Raider spawns on the Raider-role client, an existing AI Raider despawns when the Defender matches with a player Raider, and offline/unpaired Defender AI spawning resumes with the usual cooldown after the player session ends.
 
 ## Latest client-log findings (2026-12-27)
 
@@ -220,3 +242,95 @@ Fast-forward differs substantially (`2x` vs `8x`). This is a synchronization ris
 4. Add diagnostic counters/timing for pose age, sequence gaps, input acknowledgements, reconciliation distance, and queue drops. This would distinguish network delay, stale state, and rendering stalls in the next paired logs.
 
 This was an analysis-only proposal at the time. Later code added input sequence acknowledgements, a bounded target-pose history, and periodic movement diagnostics. Replaying unacknowledged input and running network cadence independently of fast-forward are still open follow-ups.
+
+
+## 2026-12-28 local Raider prediction follow-up
+
+The 13:51 video and Windows Raider log show fresh authoritative poses while the local Raider pauses. The current `.76` path sets the local avatar speed to zero and follows `raid.pose`, so input is necessarily delayed by the network round trip. The Defender avatar preview is a remote presentation proxy and does not test local movement responsiveness. Keep actor ID 2 for Red Ghost art, but restore native local FIELDSTG input and collision on the Raider client. Associate local predicted positions with input sequence numbers; use acknowledged Defender poses for gradual correction after neutral input so corrections do not cancel a held direction. Keep the Defender actor authoritative for collisions and encounters.
+
+
+## 2026-12-28 Raider rollback during Defender event
+
+The `.77` Windows Raider log and Android Defender log from the 14:12 test identify the snap-back path. Android's Defender actor stayed at `677,238` while `raid.input` acknowledgements advanced and input leases remained active during the Rush floating-results event. The Raider client kept moving its local prediction; Windows logged local positions as far as `1058,507`, then logged a spawn synchronization back to the Defender's `677,238` pose. The local Raider controller did not honor the relayed non-FIELD phase, so it predicted during a server-side pause. Gate local Raider movement on `multiplayer_remote_phase == FIELD` and log authority phase changes.
+
+
+## 2026-12-28 same-map Raider rollback follow-up
+
+The 14:25 video and paired logs narrow the pullback to a same-map phase resume. The Windows Raider log records Defender phase `FIELD -> BATTLE -> FIELD`, then immediately logs `Raider spawn synchronized to Defender actor at 560,253`; that synchronization directly assigns the remote position to the local player actor. Android's supplied Defender log is build `.77`, while the Windows phase diagnostics are from `.78`, so this test pair is mixed-version. Raider RTT is about 49–66 ms and pose ages are fresh around the phase transition; ordinary network delay does not explain the explicit snap.
+
+The Raider already uses native local FIELDSTG movement, as the local Defender does. The extra behavior is authority reconciliation: a same-map resume had been treated as a fresh spawn. Keep the local avatar position and discard pre-pause prediction samples when leaving FIELD. Resume without a hard snap on the same map; reserve spawn synchronization for initial match setup and actual map rejoin. This keeps immediate local movement and avoids pulling the actor to the position last shown by the Defender during an event pause.
+
+Build `.79` implements this same-map resume behavior. Manual verification should use matching `.79` Windows Raider and Android Defender builds, then check that the Raider does not jump on returning from a Rush result/event and still snaps correctly after an actual map transition.
+
+
+## 2026-12-28 Raider correction on input release
+
+The 14:37 video and Windows `.79` log show the remaining rollback after the same-map phase fix. While input is held, correction is deferred until both the current input and acknowledged input are neutral. The log records deferred deltas around `-44,-49` pixels with RTT around 50–86 ms. On release, the `.79` client can apply correction at 600 pixels/second, so accumulated prediction error appears as a pull toward the Defender's position. No new Android Defender ZIP was attached for this run.
+
+`.80` removes the neutral-only gate. It eases error at 30 pixels/second while either side still reports movement, and 120 pixels/second after neutral input, preserving local facing while moving. This lets correction start before release and limits the remaining slide afterward.
+
+
+## 2026-12-28 Raider return after Defender disconnect
+
+When a match starts, the Raider client saves its local map, position, and direction before following the Defender. If the Defender disconnects, the Raider restores that saved field location, then re-enters ordinary matchmaking. The restore waits for active field transitions/events to finish and does not affect Defender-side disconnect behavior.
+
+
+## 2026-12-28 disconnect and safe-area review
+
+Build `.81` handles both disconnect directions. A Raider client records its pre-match map/position/direction and restores them after a Defender disconnect or local transport loss. When the Raider disconnects, the Defender receives `match.peer_disconnected`, removes the player Raider actor and notice on the current map, and drops stale heap pointers if a map transition already replaced that heap.
+
+The Defender sends `SAFE` and removes its player Raider actor for any Inn field map (`port_inn_save_screen`), the Velvet Room, and the Submarimon riding form (`key1 == 0x147`). The Raider hides its multiplayer field presentation and does not teleport into those safe areas; the transport remains active and normal-field state resumes the session. These paths have been checked in source; the current `.81` paired runtime behavior still needs manual verification.
+
+
+## 2026-12-28 shared Raider collision prediction
+
+The paired 14:49 video and `.81` logs show that the Android Defender acknowledged Raider inputs at a normal cadence, while the authoritative actor remained at `388,227` across two samples (`ack=115` and `236`, direction `6`, lease active). Windows local prediction moved to `748,286` against the same authority pose, with an ACK-aligned correction error of `-359,-71` pixels. After input release, a further error of `-202,0` appeared while RTT was about 50–68 ms. This makes movement simulation divergence the primary cause; the gradual `.80` correction only reduced the visible pullback.
+
+The Defender-authoritative Raider already used `fieldstg_multiplayer_raider_move`, which sweeps collision probes in one-pixel increments. The local Raider avatar had continued through the ordinary FIELDSTG collision branch. `.82` routes both active multiplayer Raider actors through the same sweep, preserving local prediction responsiveness while matching the authority collision path. Offline player movement and the AI Raider remain on their existing paths. Build artifacts and APK update-signature verification are recorded in `workspace.md`; manual gameplay validation is pending.
+
+
+## 2026-12-28 fast-forward during multiplayer
+
+The 15:04:51 video and paired `.82` logs show remaining heavy movement and occasional rough correction. Windows input RTT is about 50–59 ms, ACK lag is usually 3–5 inputs, and authoritative pose ages are mostly 0–34 ms, so this sample does not point to sustained network delay. The Android log includes `pace 480` requests from cutscene/loading logic while Windows remains at the normal pace. Fast-forward during pairing can make the two clients advance different numbers of FIELDSTG ticks and invalidate input leases/prediction.
+
+The runtime locks fast-forward and fast loading when transport matchmaking starts. The lock covers the normal hotkey, Android touch fast-forward, game requests such as cutscene/loading waits, and the CD read-speed multiplier while preserving configured values. Build `.84` kept this lock for the entire transport session, which made later Windows map loads slow. Build `.85` removes both locks as soon as `DW3_MP_CONTROL_MATCH_READY` arrives; `multiplayer_stop()` also unlocks during disconnect cleanup. Thus pairing runs at normal speed and configured speeds resume once the pair is formed.
+
+The 15:21:37 video still shows some Raider pullback, though it is reduced. Android Defender logs show ACK progress while the authoritative Raider remains around `318,398` despite changing inputs and leases. Windows logs show local/render poses separating from authority by up to about 96 px, with RTT around 51–56 ms and ACK-lag spikes. This suggests authority movement can stop while the Raider client continues local collision prediction; ACK backlog makes the resulting correction more visible. The supplied logs do not establish the exact collision or map condition. Keep this movement issue separate from the fixed post-pair loading lock and verify both manually. Build `.85` produced the Windows game/launcher and Android ARM32 APK; versionCode and update-signature details are recorded in `workspace.md`. Manual gameplay verification remains pending.
+
+
+## 2026-12-28 AI Raider suppression
+
+The AI Raider must not spawn on a client configured as the Raider role. On a Defender, an existing AI Raider is despawned as soon as a player Raider match becomes active; it stays suppressed during safe-area pauses and map transitions while that player session remains connected. When the session ends, eligible Defender/offline AI spawning resumes with its existing cooldown state. The AI and player-controlled Raider never coexist on one client under this rule.
+
+Build `.86` implements this rule in `definitive_raider.c` and produced Windows game/launcher plus Android ARM32 artifacts. The APK versionCode is `86` and its update signature matches `.85`; manual multiplayer verification is pending.
+
+
+## 2026-12-28 `.86` matchmaking load and pullback follow-up
+
+The Windows `.86` log starts the speed lock at frame `785` and does not receive `MATCH_READY` until frame `6597` (about 97 seconds at the 60 Hz game rate). A map load occurs during that interval with fast-loading held at normal 1x. Android `.86` locks at frame `827`, receives `MATCH_READY` at `835`, and restores its configured 8x before subsequent map changes. The Windows delay was an expected side effect of the `.86` lock covering its unmatched queue, not a platform-specific loading regression. `.87` leaves configured speeds active until `MATCH_READY`.
+
+The Raider still diverges from authority during movement: Windows shows up to about 140 px of X-position difference, with typical RTT around 55–67 ms, ACK-lag spikes to 19–22, and brief RTT spikes to 163–172 ms. Android authority keeps moving in this run. Both logs show automatic cutscene fast-forward resuming after `MATCH_READY` at different times, so the clients can temporarily advance FIELDSTG at different rates. That is a plausible contributor to the remaining correction, alongside local prediction/collision divergence. Build `.87` now keeps automatic fast-forward out of active matched simulation and allows configured fast-loading during the unpaired queue. The ACK reconciliation path remains unmodified until this equal-speed run is tested.
+
+## 2026-12-28 `.87` speed lock and Raider correction
+
+The `.87` lock begins only on `MATCH_READY`, not when transport matchmaking starts. Therefore a client waiting without a partner keeps its configured CD fast-loading speed. Once paired, both clients run fast-forward and fast-loading at normal rates for the active chase/session. The lock is released by peer disconnect, contact battle/session stop, or local transport cleanup.
+
+In the `.86` log, the initial `Raider spawn synchronized` occurs once when the Raider follows the Defender onto map `0x23E`; later movement logs do not show repeated spawn snaps. They instead show ACK reconciliation errors up to `-134,23` with RTT near 62 ms while the local prediction diverges from the moving authority. `.87` removes asynchronous fast-forward during matched play, which should reduce one source of divergence, but does not change the reconciliation algorithm. Manual testing must confirm whether the perceived pullback remains before applying another correction change.
+
+## 2026-12-28 `.87` movement mismatch diagnosis and `.88` fix
+
+The 15:47:55 video and paired `.87` logs show the remaining pullback while RTT is mostly 50–80 ms and ACK gaps are usually 3–5. The late run also has one RTT spike to 155 ms and then the Defender pose stream goes stale during map-follow transitions. The steady-state errors are already large before that network stall, so it does not explain the whole symptom. The first same-map spawn synchronization is a one-time event, not a repeated snap.
+
+The code reveals a concrete movement mismatch: the Raider client predicts with the local player actor, whose FIELDSTG movement can run Wind Dash at five substeps per game frame when dash is unlocked and held. The Defender's separate type-1 Raider actor previously ran one substep, and `raid.input` only carried direction. That creates a direct way for the local Raider to get ahead while Wind Dash is held and then be pulled back by neutral-input reconciliation after release. The `.87` logs did not record dash state, so they cannot prove whether Wind Dash was active in this particular clip. `.88` sends the effective Wind Dash flag with each directional input and applies those same five substeps to the authoritative player Raider. Legacy packets without the optional flag remain ordinary movement. This removes that simulation mismatch instead of making correction slower.
+
+The `.88` reconciliation logs record local and acknowledged Wind Dash state; Android authority logs record whether Wind Dash is active. Manual validation should compare a straight run, a dash run, and a dash release around an obstacle. The flag should agree on both sides, and ACK correction errors should shrink without the local Raider being dragged backward. Fast-forward/loading policy and the Defender proxy are unchanged.
+
+Build `.88` completed for Windows game/launcher and Android ARM32. APK versionCode `88`; the signing certificate matches `.87`, so it updates in place. The user confirmed Wind Dash was off during the supplied `.87` run, so `.88`'s Dash synchronization is superseded before manual testing.
+
+## 2026-12-28 `.89` matched Raider movement reconciliation
+
+Wind Dash was off in the reported `.87` test, so it was not the cause of that clip. `.89` disables Wind Dash for the matched Raider actor on both the Raider and Defender clients; normal offline movement resumes after the session.
+
+The remaining code path is ACK reconciliation. The old method translated the local position delta since an ACK onto the Defender pose without rechecking that path against map collision from the authoritative position. `.89` stores each local input frame's movement delta. When a fresh pose arrives, it starts at the Defender position for that ACK and replays every later unacknowledged delta through FIELDSTG's swept collision routine. It also applies the gradual residual correction through the same collision sweep. If the ACK history is incomplete, it skips that correction until the history is replayable instead of applying an unanchored position change. New logs report the pending input count and whether replay was used. This is the next accuracy step; manual paired testing is still required.
+
+Build `.89` completed for Windows game/launcher and Android ARM32. The APK is versionCode `89`, signer SHA-256 `f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d` (same as `.88`, in-place update), and APK SHA-256 `8f83852df5e3831d57bb7b6a915555a10631484d9455642dfb9752a480d2b61a`. Manual paired chase validation remains pending.

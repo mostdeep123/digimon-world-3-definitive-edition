@@ -212,11 +212,9 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
                 out->direction < 0 || out->direction > 8) return -1;
             if (strcmp(type, "raid.pose") == 0)
                 out->has_ack = json_u32_value(frame, frame_len, "ack", &out->ack);
-            if (strcmp(type, "raid.target") == 0) {
-                out->has_moving = json_bool_value(frame, frame_len, "moving", &out->moving);
-                out->has_actor_step = json_i32_value(frame, frame_len, "step", &out->actor_step);
-                if (out->has_actor_step && (out->actor_step < 1 || out->actor_step > 3)) return -1;
-            }
+            out->has_moving = json_bool_value(frame, frame_len, "moving", &out->moving);
+            out->has_actor_step = json_i32_value(frame, frame_len, "step", &out->actor_step);
+            if (out->has_actor_step && (out->actor_step < 1 || out->actor_step > 3)) return -1;
             if (strcmp(type, "raid.target") == 0 &&
                 (!json_i32_value(frame, frame_len, "actor", &out->actor_id) ||
                  (out->actor_id != 1 && out->actor_id != 2 && out->actor_id != 0x6A &&
@@ -241,11 +239,15 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
 
 int dw3_mp_pose_frame(const Dw3MpPose *pose, char *out, size_t out_size) {
     int written;
+    int actor_step;
     if (pose == NULL || out == NULL || out_size == 0 || pose->map < 0 || pose->x < 0 || pose->y < 0 ||
         pose->x > 32767 || pose->y > 32767 || pose->direction < 0 || pose->direction > 8) return -1;
+    actor_step = pose->actor_step;
+    if (actor_step < 1 || actor_step > 3) actor_step = pose->moving ? 3 : 1;
     written = snprintf(out, out_size,
-                       "{\"type\":\"raid.pose\",\"frame\":%u,\"map\":%d,\"x\":%d,\"y\":%d,\"direction\":%d,\"ack\":%u}",
-                       pose->frame, pose->map, pose->x, pose->y, pose->direction, pose->ack);
+                       "{\"type\":\"raid.pose\",\"frame\":%u,\"map\":%d,\"x\":%d,\"y\":%d,\"direction\":%d,\"ack\":%u,\"moving\":%s,\"step\":%d}",
+                       pose->frame, pose->map, pose->x, pose->y, pose->direction, pose->ack,
+                       pose->moving ? "true" : "false", actor_step);
     return written > 0 && (size_t)written < out_size ? written : -1;
 }
 
