@@ -740,10 +740,12 @@ static void multiplayer_send_state(s32 map, Dw3MpRaidPhase phase) {
     if (phase == DW3_MP_PHASE_TRANSITION) multiplayer_transition_loading_boost_set(1);
     else multiplayer_transition_loading_boost_set(0);
     if (multiplayer_last_state_map == map && multiplayer_last_state == phase) return;
-    multiplayer_last_state_map = map;
-    multiplayer_last_state = phase;
-    if (dw3_mp_state_frame(multiplayer_frame++, map < 0 ? 0 : map, phase, frame, sizeof(frame)) >= 0)
-        (void)dw3_mp_transport_send(frame);
+    if (dw3_mp_state_frame(multiplayer_frame++, map < 0 ? 0 : map, phase, frame, sizeof(frame)) >= 0 &&
+        dw3_mp_transport_send(frame)) {
+        /* Don't suppress retries when the transport queue is temporarily unavailable. */
+        multiplayer_last_state_map = map;
+        multiplayer_last_state = phase;
+    }
 }
 
 static void multiplayer_send_pose(FieldstgActor *actor, s32 map) {
