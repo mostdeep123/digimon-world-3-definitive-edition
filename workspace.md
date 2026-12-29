@@ -216,7 +216,7 @@ After .99, the Android Defender log shows a stable chase with mostly 50–90 ms 
 
 The active branch is `battle-multiplayer`, based on `3778934` (`Checkpoint Raider authority sync .101`). The client protocol is v2 on Windows and Android, with resume-token auth framing plus builders/validators for offer, roster, and READY. The v2 relay reserves an active battle pairing for 60 seconds and can resume it with the same role token; v1/v2 queues remain separate.
 
-The client now contains disconnect lifecycle hooks: same-pair token reconnect, a 60-second FIGHTSTG/input pause, and role-specific timeout routing. PvP is not playable yet because contact offers, runtime party exchange/READY, battle entry, synchronized turns/commits, and result handling still need to be connected. The live VPS is still on its existing build; deploy the updated server before connecting a v2 game client. No build or runtime validation has been performed for this slice.
+The client now contains disconnect lifecycle hooks: same-pair token reconnect, a 60-second FIGHTSTG/input pause, and role-specific timeout routing. PvP is not playable yet because contact offers, runtime party exchange/READY, battle entry, synchronized turns/commits, and result handling still need to be connected. The VPS has since been updated with the v2/UDP server; full PvP battle build/runtime validation remains pending.
 
 ### Work to do
 
@@ -252,10 +252,65 @@ PvP battle music must match the existing AI Raider BGM (`RAIDER_BATTLE_MUSIC`, `
 Added validated turn-owner and action-command wire fields for battle protocol v2, and separated PvP abort/defeat cleanup from the AI Raider defeat path. Disconnect or setup abort returns the Defender to the contact map and the Raider to its original map; losing as a human Raider does not invoke Game Over. PvP setup selects the existing AI Raider BGM `0x60880000` in the battle frame hook before WFIGHTMN loads its bank; the AI Raider track itself is unchanged. The game runtime still does not start PvP from field contact or replicate turns/commits, so this is not ready for battle acceptance testing. Manual paired Windows/Android checks remain required once the full path is wired.
 
 - 2026-12-29: clarified the manual movement test: launch two Windows clients on this PC, both connected directly to the VPS. Hybrid transport sends only `raid.input`, `raid.pose`, and `raid.target` over UDP; auth, matchmaking, reconnect, battle, and results remain on WebSocket/TCP. UDP uses the paired session resume token, a separate configurable server port (default UDP 7444), ACK/heartbeat registration, and TCP fallback. Open TCP 7443 and UDP 7444 on the VPS before the user test.
-- UDP transport validation: .NET server Release build succeeded with 0 warnings/errors; Windows `dw2003.exe` built successfully at `build/port-win/dw2003.exe` after fixing a Winsock parameter type. No VPS deployment or paired gameplay run has happened yet; the manual test is two Windows clients from this PC connected directly to the VPS.
-- Android UDP Java/JNI bridge was added alongside the Windows path; Android compilation was not run because this environment has no Gradle executable. The requested manual test uses Windows clients.
+- UDP transport validation: .NET server Release build succeeded with 0 warnings/errors; Windows `dw2003.exe` built successfully at `build/port-win/dw2003.exe` after fixing a Winsock parameter type. On 2026-12-29 the user deployed the server to the Windows VPS using `update-vps.ps1`; the script reported a healthy server (PID 4764 for that run) on TCP 7443 and UDP 7444. The user then tested two Windows launcher clients connected to the VPS and reported movement was noticeably better and more synchronized. This was a user-observed result; no client logs were supplied to verify the UDP handshake details.
+- Android UDP Java/JNI bridge is present in source (`DatagramSocket` in `Dw3Activity.java`, exposed through `android_entry.c`) for movement packets. On 2026-12-29, ARMv7 and ARM64 APKs were built as version 0.0.102 test packages with application ID `com.al4xdev.dw2003.udp`, signed with the local debug key (its signer was later confirmed to match `.101`). This separate application ID lets the UDP test app coexist with the installed production app; it is still not an in-place update. APK SHA-256 values: ARMv7 `321bbdb5f304787843045785ec7326792465fead97e0d0c7e666410893b85dd6`, ARM64 `df5480d6b6c2743cc0e235e4c69e6e0d640c2ced366528c7f41f57f3d13db794`. Android gameplay validation remains pending.
 
+- Windows 0.0.102 with the `TARGET FOUND` fix is flattened directly into `import-artifacts/multiplayer-prototype/windows/`: current game/launcher/updater EXEs, PDBs, mods, and package ZIPs are at the folder root. Current ZIP SHA-256 `8e8c8c652d6234f3c0cf3d62175e47abe0367a106314c2adc1a3b2178b41b272`; symbols ZIP SHA-256 `df694d285146bc189abc9d5fa98402171b8b8ea152e97c6837016a5cc4d820ed`. Existing historical archive folders were not changed.
 - Added `multiplayer/server/scripts/update-vps.ps1`: clean-tree guarded branch fetch/pull, self-contained server publish, TCP/UDP Windows Firewall rules, executable backup, controlled restart, health check, and previous-executable rollback if startup fails. Provider firewall still needs UDP 7444 opened separately.
+
+
+## 2026-12-29 Target Found join banner and matching .102 builds
+
+The Raider-side blue `TARGET FOUND` window was opened when the local avatar first became the Red Ghost, before the initial authoritative map/spawn synchronization necessarily completed. The normal 200/240-frame toast timer started immediately, and map transitions correctly discard the old heap-owned `MessageWindow` pointer. This could make the notice disappear during the join while the match itself remained active.
+
+`player_raider_notice_update()` now holds and recreates the join notice on the current map heap while the matched Raider has `multiplayer_remote_spawn_sync_pending`. Once a fresh authoritative pose completes initial spawn alignment and clears that flag, the existing short toast timer starts. No `MessageWindow` pointer is kept across map heaps. The game C path is shared by Windows and Android.
+
+Windows game `dw2003.exe`, launcher `dw2003-launcher.exe`, updater, symbols, mods, and package ZIPs with this fix are placed directly under `import-artifacts/multiplayer-prototype/windows/`; ZIP SHA-256 `8e8c8c652d6234f3c0cf3d62175e47abe0367a106314c2adc1a3b2178b41b272`. Android ARMv7 and ARM64 0.0.102 APKs use application ID `com.al4xdev.dw2003`, versionCode 102, and the same signer SHA-256 as .101 (`f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`), so they can update .101 in place. APK SHA-256: ARMv7 `012a1cee2cf9237dffedfbf93a79a78b6b543ef43a1cac9f85506071d164e9e4`; ARM64 `bb0ec5657125a859a3acdd20b12bdf13a87e236be6cba7e8e787ac275df7774e`. Windows and Android builds succeeded; paired gameplay validation of the banner timing remains pending.
+
+
+## 2026-12-29 Raider rejoin after disconnect
+
+The rejoin failure came from one shared incoming frame watermark for all raid messages. Defender map/phase state travels over reliable TCP, while `raid.pose` and `raid.target` travel over UDP. UDP can arrive first with a higher frame number, causing the later TCP `raid.state` frame to be discarded as stale. Since the Raider only sets its destination map from `raid.state`, it could remain on its origin map after a new match while the interaction lock stayed active for the paired Raider role.
+
+Incoming freshness is now tracked separately for `raid.input`, `raid.state`, `raid.pose`, and `raid.target`. Per-type sequence checks still drop reordered old packets within each stream, while a UDP movement packet can no longer suppress TCP map state. The existing interaction lock remains active during a valid Raider session and is released through the existing origin-return lifecycle.
+
+Windows game/launcher and Android ARMv7/ARM64 build 0.0.103 completed. Windows .102 direct executables and checksums are preserved in `windows/archive-0.0.102/`; the versioned .102 package ZIPs remain in place. APK versionCode 103 signer was verified against the corresponding .102 APK for both ABIs, so both install as in-place updates. Windows game SHA-256: `9934ccc5acf4dc6023494be50042807b684fd94a073c335036720770eae10f9d`. Android ARMv7 SHA-256: `95a6906c4f1a71b46fe530440aa5fc5be314a72b4a24895c3cbb957571b80537`. Android ARM64 SHA-256: `b6468d1d87ada07b57c7d85a32a3d1da75c4e7de6ba24d11949e14c2b3865e8b`. Paired disconnect/rejoin gameplay validation remains pending.
+
+
+## 2026-12-29 Player Raider priority over AI Raider
+
+A Defender paired with a player-controlled Raider despawns and suppresses its AI Raider, but the AI five-minute interval was left unchanged. If that interval had already expired, ending a human contact session allowed the AI to spawn immediately, reducing the chance for the player Raider to requeue and pair again.
+
+While a Defender has an active Player Raider match, AI suppression now also marks the AI cycle as already used and resets its interval to zero. When the human session ends, the AI must wait its normal five-minute cooldown before spawning again, leaving time for matchmaking to pair the next Player Raider. Existing behavior still suspends the player Raider while the Defender is in an Inn, Submarimon, or an AI Raider battle; it resumes on a normal field. An AI battle already in progress completes before the player Raider enters the field.
+
+Windows game/launcher and Android ARMv7/ARM64 build 0.0.104 completed. Windows .103 direct executables and checksums are preserved in `windows/archive-0.0.103/`; earlier versioned packages and APKs remain in place. APK versionCode 104 signer was verified against the matching .103 APK for both ABIs, so both install as in-place updates. Windows game SHA-256: `1105c8b1d94169988183e70298f27c29fde13bb1d658f58a30d24bffd50c669a`. Android ARMv7 SHA-256: `3a0a01a404850271483f05052ef2d127916f82c985f8b6248a68d44eadfada8c`. Android ARM64 SHA-256: `c593aec5d00ffbb2b9a4c86efa02693db22d2f482f64884fccc0621e7ccc6942`. Manual repeated-pairing and AI cooldown validation remains pending.
+
+
+## 2026-12-29 Raider matchmaking and join status
+
+The Defender now restarts the AI Raider's normal five-minute cooldown while a Player Raider match is active. This prevents an already-expired AI timer from firing immediately when a human contact battle closes its socket, and gives the next Player Raider time to pair. The AI remains suppressed while matched; if an AI Raider battle is already underway, the Player Raider field actor waits until that battle ends. Inn and Submarimon safe phases still hide/suspend the Player Raider without teleporting into those areas.
+
+The Raider join banner now says `CONNECTING TO TARGET` while the destination map is unknown or the local map has not reached the Defender's map. It changes to `TARGET FOUND` only after the local map matches the Defender map, and remains visible through the first authoritative spawn synchronization.
+
+Windows game/launcher and Android ARMv7/ARM64 build 0.0.105 completed. Windows .104 direct executables and checksums are preserved in `windows/archive-0.0.104/`; previous APKs remain in place. APK versionCode 105 signer was verified against the matching .104 APK for both ABIs, so both install as in-place updates. Windows game SHA-256: `ec6dcc5af7b0025b23f6d31cd86b46d3f0f627c6b601aa6eff89476ecf242834`. Android ARMv7 SHA-256: `45575f28f1eaccbb58a01bd92ecb6a053ebef907d8c46dc080a11c008adbdda5`. Android ARM64 SHA-256: `28e53c8f2b6029b860528ea43b3f5a97a9b034a25399d090cf038165dff11ba2`. Repeated pairing, safe-area, AI-battle, and banner timing need manual validation.
+
+
+## 2026-12-29 Raider matchmaking and join status
+
+The Defender now restarts the AI Raider's normal five-minute cooldown while a Player Raider match is active. This prevents an already-expired AI timer from firing immediately when a human contact battle closes its socket, and gives the next Player Raider time to pair. The AI remains suppressed while matched; if an AI Raider battle is already underway, the Player Raider field actor waits until that battle ends. Inn and Submarimon safe phases still hide/suspend the Player Raider without teleporting into those areas.
+
+The Raider join banner now says `CONNECTING TO TARGET` while the destination map is unknown or the local map has not reached the Defender's map. It changes to `TARGET FOUND` only after the local map matches the Defender map, and remains visible through the first authoritative spawn synchronization.
+
+Windows game/launcher and Android ARMv7/ARM64 build 0.0.106 completed. Windows .105 direct executables and checksums are preserved in `windows/archive-0.0.105/`; previous APKs remain in place. APK versionCode 106 signer was verified against the matching .105 APK for both ABIs, so both install as in-place updates. Windows game SHA-256: `e94f201be0781185f44226683a25d562697fa343c30d552aaa5f795df3a2d39f`. Android ARMv7 SHA-256: `a96a0c8450d11abc7db0ccef9de7a4552ce7e95e75fd93f99c14a6e255994863`. Android ARM64 SHA-256: `b4b0f681652e3fb6678ef81fd6740f89f4d34507e2cbd119247871a9a0020677`. Repeated pairing, safe-area, AI-battle, and banner timing need manual validation.
+
+
+## 2026-12-29 Player Raider has no spawn cooldown
+
+Player Raider eligibility is controlled by the active matched session and Defender state. The Raider must appear as soon as the Defender is on a normal field, with actor creation retried if FIELDSTG temporarily cannot create it. Entering an Inn, Submarimon, or a battle still hides/suspends the field actor; leaving those states resumes immediately. The AI Raider keeps its own five-minute cooldown, including its Inn behavior. A failed Player Raider actor spawn can no longer inherit that AI timer and silently wait up to five minutes.
+
+The Inn path itself keeps the multiplayer transport and matchmaking session active: the Defender reports `SAFE`, and normal field play reports `FIELD` on return. The relay has no AI-based matchmaking cooldown. If the Player Raider still fails to appear after this change, the next diagnostic should be whether the clients reached `MATCH_READY` and whether the Defender returned to `FIELD` in the log.
+
+Windows game/launcher and Android ARMv7/ARM64 build 0.0.107 completed. Windows .106 direct executables and checksums are preserved in `windows/archive-0.0.106/`; previous APKs remain in place. APK versionCode 107 signer was verified against .106 for both ABIs, so both install as in-place updates. Windows game SHA-256: `af323888540547a43988923e13d75f2a28d8fad03e3f360bfc800104af004343`. Android ARMv7 SHA-256: `d7c43af5a08a5ab48709da0b6ec5395b333a9e6e70623b1546c78f0e3213653a`. Android ARM64 SHA-256: `6df37c9d55327952cf9d59cf69192e6daeb0e12dd40a8420b74902080baa802e`. Manual Inn exit, Defender eligibility, actor spawn retry, and AI cooldown validation remains pending.
 
 ## 2026-12-29 VPS movement relay crash investigation
 
@@ -268,3 +323,15 @@ Keep clients at .107. The server's old field disconnect path reused a Defender W
 ## 2026-12-29 WebSocket heartbeat for existing Windows .107 client
 
 Kestrel showed repeated WebSocket lifetimes of 9.8–9.9 seconds. The existing Windows WinHTTP transport sets a 10-second receive timeout; the server heartbeat was 20 seconds. The server heartbeat is now a ping every 4 seconds with a 5-second pong timeout. This is a server-only compatibility adjustment; keep Windows and Android clients at .107. Build and run the server in foreground on the VPS, then verify the new `RaidWebSocket` disconnect-role log and that connections remain open past 10 seconds.
+
+## 2026-12-29 Inn exit pairing retry and client build 0.0.108
+
+A Defender state send can fail transiently when the transport queue is unavailable. Previously the client cached the new map/phase before checking `dw3_mp_transport_send()`, suppressing retries until a later transition. It now updates the cache only after enqueue succeeds and retries from subsequent field frames. Movement synchronization is unchanged: `raid.input`, `raid.pose`, and `raid.target` still use UDP; `raid.state` uses WebSocket/TCP.
+
+Server commit `64dba8c` adds .107-compatible text heartbeats and disconnect diagnostics; client commit `dbd63d9` retries Defender state until its TCP queue accepts it. Windows WinHTTP now has no idle receive timeout.
+
+Built Windows and Android client version 0.0.108. Windows package SHA-256: `2330b4a0c745fb4d442082bca6d19902d743ec60bf40915713219bc8268abad6`; symbols package SHA-256: `8930b78a6f01768f1c3429117b25b836d17c114379b4d2557d75aebcb95b180a`. Android ARMv7 APK SHA-256: `4c2a7f63473920f8a7bcbd74135cbcbf048c15f814d66b5f5114db14d0bcde05`; ARM64 APK SHA-256: `1a441c1ecd24a5523c8ba0640f9e327da88ac492c78ac551371df8168fceb476`. Both APKs have versionCode 108, package ID `com.al4xdev.dw2003`, and the .107 signing certificate. Existing Windows direct files were preserved under `import-artifacts/windows/archive-before-0.0.108/`; older APKs were retained. Build validation passed; paired gameplay test after leaving an Inn is still pending.
+
+- Raider matches now wait for an explicit confirm: the lower notice changes between `CONNECTING TO TARGET`, `TARGET BUSY - WAIT`, and `PRESS <mapped confirm> TO ENTER WORLD`. A press sends `raid.join` over TCP; the Defender only activates the Player Raider after that message. Movement packets remain on UDP; server source does not need an update. Use matching updated clients on both roles.
+- Windows build 0.0.109 is staged under `import-artifacts/windows/`; the prior direct files are saved in `archive-before-0.0.109/`. Package SHA-256: `dab446baf1d7104872fed2bf525bc83cd74e43cdef3549c9acb2486db48c42f2`; symbols SHA-256: `0d4fd34c7e1e0334d05c43ada97b369701129185e971e1e31389f5db7ac07536`; game SHA-256: `3932c05a260bc4fb5141d4291f89a09f169cf067e9aa19851f6dd4c9c80291df`.
+- Android 0.0.109 ARMv7/ARM64 APKs are pending because no release keystore/signing variables are available. Reuse the same signer as 0.0.108 to preserve in-place update compatibility; a debug-signed APK was not produced. Paired gameplay validation remains pending.

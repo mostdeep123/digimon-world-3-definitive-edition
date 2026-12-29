@@ -138,6 +138,9 @@ int dw3_mp_target_pose_frame(const Dw3MpPose *pose, char *out, size_t out_size);
 /* Build the Raider client's movement input. `direction` uses FIELDSTG's 0..15 pad-direction index. */
 int dw3_mp_input_frame(uint32_t frame, int32_t direction, char *out, size_t out_size);
 
+/* Raider acceptance of a queued Defender match offer. This low-rate control stays on TCP. */
+int dw3_mp_join_frame(char *out, size_t out_size);
+
 /* Build target lifecycle state so the Raider client can hide/rejoin its visual proxy. */
 int dw3_mp_state_frame(uint32_t frame, int32_t map, Dw3MpRaidPhase phase, char *out, size_t out_size);
 

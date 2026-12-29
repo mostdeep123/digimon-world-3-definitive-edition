@@ -401,7 +401,9 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
     if (strncmp(type, "raid.", 5) == 0) {
         if (strlen(type) >= sizeof(out->raid_type)) return -1;
         memcpy(out->raid_type, type, strlen(type) + 1);
-        if (strcmp(type, "raid.input") == 0) {
+        if (strcmp(type, "raid.join") == 0) {
+            /* No payload fields: this is only the Raider's explicit join confirmation. */
+        } else if (strcmp(type, "raid.input") == 0) {
             int32_t direction;
             if (!json_u32_value(frame, frame_len, "frame", &out->frame) ||
                 !json_i32_value(frame, frame_len, "dir", &direction) || direction < 0 || direction > 15) return -1;
@@ -475,6 +477,13 @@ int dw3_mp_input_frame(uint32_t frame, int32_t direction, char *out, size_t out_
     int written;
     if (out == NULL || out_size == 0 || direction < 0 || direction > 15) return -1;
     written = snprintf(out, out_size, "{\"type\":\"raid.input\",\"frame\":%u,\"dir\":%d}", frame, direction);
+    return written > 0 && (size_t)written < out_size ? written : -1;
+}
+
+int dw3_mp_join_frame(char *out, size_t out_size) {
+    int written;
+    if (out == NULL || out_size == 0) return -1;
+    written = snprintf(out, out_size, "{\"type\":\"raid.join\"}");
     return written > 0 && (size_t)written < out_size ? written : -1;
 }
 
