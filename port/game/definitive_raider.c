@@ -2772,6 +2772,18 @@ static void raider_disarm_for_battle(void) {
  * next field frame never tries to run a stale actor pointer. The Raider's own
  * battle already disarms itself before calling fieldstg_start_battle(). */
 void def_raider_battle_prepare(int battle) {
+    if (player_raider_notice != NULL) {
+        /* The battle replaces FIELDSTG's heap even when it returns to the same map ID.
+         * Discard this map-owned MessageWindow pointer without stopping it; a pending
+         * join offer will recreate the notice after the battle on the new heap. */
+        port_log("multiplayer: dropping Raider notice before battle heap transition %d", battle);
+        player_raider_notice = NULL;
+        player_raider_notice_ticks = 0;
+        player_raider_notice_blue = 0;
+        player_raider_notice_connecting = 0;
+        player_raider_notice_join_prompt = 0;
+        player_raider_invite_label[0] = '\0';
+    }
     if (raider_battle_flag || raider_rush_float_in_progress) {
         return;
     }

@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 import android.util.Base64;
@@ -79,35 +80,58 @@ public class Dw3Activity extends SDLActivity {
      * plain WS is available for trusted prototype networks. Frames are bounded to the relay's 8 KiB limit. */
     private static final class MultiplayerSocket {
         private static final SecureRandom websocketMaskRandom = new SecureRandom();
-        private final ArrayBlockingQueue<String> outgoing = new ArrayBlockingQueue<>(32);
-        private final ArrayBlockingQueue<String> incoming = new ArrayBlockingQueue<>(32);
+        private volatile ArrayBlockingQueue<String> outgoing = new ArrayBlockingQueue<>(32);
+        private volatile ArrayBlockingQueue<String> incoming = new ArrayBlockingQueue<>(32);
         private final AtomicBoolean running = new AtomicBoolean(false);
+        private final AtomicInteger generation = new AtomicInteger();
+        private final Object connectionLock = new Object();
         private volatile Socket socket;
 
         boolean start(String address, String role, String resumeToken) {
             if (address == null || role == null || resumeToken == null ||
                 !(role.equals("defender") || role.equals("raider")) ||
-                (!resumeToken.isEmpty() && !resumeToken.matches("[0-9A-Fa-f]{64}")) ||
-                !running.compareAndSet(false, true)) return false;
-            outgoing.clear(); incoming.clear();
-            new Thread(() -> connect(address, role, resumeToken), "dw3-mp-connect").start();
+                (!resumeToken.isEmpty() && !resumeToken.matches("[0-9A-Fa-f]{64}"))) return false;
+            final int connectionGeneration;
+            final ArrayBlockingQueue<String> sessionOutgoing = new ArrayBlockingQueue<>(32);
+            final ArrayBlockingQueue<String> sessionIncoming = new ArrayBlockingQueue<>(32);
+            synchronized (connectionLock) {
+                if (!running.compareAndSet(false, true)) return false;
+                connectionGeneration = generation.incrementAndGet();
+                outgoing = sessionOutgoing;
+                incoming = sessionIncoming;
+            }
+            new Thread(() -> connect(address, role, resumeToken, connectionGeneration,
+                sessionOutgoing, sessionIncoming), "dw3-mp-connect").start();
             return true;
         }
 
         boolean send(String frame) {
-            return running.get() && frame != null && frame.length() <= 8192 && outgoing.offer(frame);
+            ArrayBlockingQueue<String> queue = outgoing;
+            return running.get() && frame != null && frame.length() <= 8192 && queue.offer(frame);
         }
 
         String poll() { return incoming.poll(); }
 
         void stop() {
-            running.set(false);
-            Socket current = socket;
+            Socket current;
+            synchronized (connectionLock) {
+                generation.incrementAndGet();
+                running.set(false);
+                current = socket;
+                socket = null;
+                outgoing.clear();
+            }
             if (current != null) try { current.close(); } catch (IOException ignored) {}
-            outgoing.clear();
         }
 
-        private void connect(String address, String role, String resumeToken) {
+        private boolean isCurrent(int connectionGeneration) {
+            return running.get() && generation.get() == connectionGeneration;
+        }
+
+        private void connect(String address, String role, String resumeToken, int connectionGeneration,
+                             ArrayBlockingQueue<String> sessionOutgoing,
+                             ArrayBlockingQueue<String> sessionIncoming) {
+            Socket current = null;
             try {
                 URI uri = URI.create(address);
                 boolean secure = "wss".equalsIgnoreCase(uri.getScheme());
@@ -117,7 +141,6 @@ public class Dw3Activity extends SDLActivity {
                 int port = uri.getPort() > 0 ? uri.getPort() : (secure ? 443 : 80);
                 String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/ws/raid" : uri.getRawPath();
                 if (uri.getRawQuery() != null) path += "?" + uri.getRawQuery();
-                Socket current;
                 if (secure) {
                     SSLSocket tls = (SSLSocket)SSLSocketFactory.getDefault().createSocket(uri.getHost(), port);
                     javax.net.ssl.SSLParameters tlsParams = tls.getSSLParameters();
@@ -129,10 +152,20 @@ public class Dw3Activity extends SDLActivity {
                     current = new Socket();
                     current.connect(new InetSocketAddress(uri.getHost(), port), 10000);
                 }
+                if (!isCurrent(connectionGeneration)) {
+                    current.close();
+                    return;
+                }
                 /* Pose and input packets are tiny and frequent. Avoid Nagle buffering them behind
                  * delayed ACKs, which makes remote avatars visibly trail on the other client. */
                 current.setTcpNoDelay(true);
-                socket = current;
+                synchronized (connectionLock) {
+                    if (!isCurrent(connectionGeneration)) {
+                        current.close();
+                        return;
+                    }
+                    socket = current;
+                }
                 current.setSoTimeout(30000);
                 byte[] nonce = new byte[16];
                 new SecureRandom().nextBytes(nonce);
@@ -155,25 +188,29 @@ public class Dw3Activity extends SDLActivity {
                 if (!resumeToken.isEmpty()) auth += ",\"resumeToken\":\"" + resumeToken + "\"";
                 auth += "}";
                 writeFrame(out, 1, auth.getBytes(StandardCharsets.UTF_8));
-                Thread writer = new Thread(() -> writeLoop(current), "dw3-mp-send");
+                final Socket connected = current;
+                Thread writer = new Thread(() -> writeLoop(connected, connectionGeneration, sessionOutgoing), "dw3-mp-send");
                 writer.start();
-                while (running.get()) {
+                while (isCurrent(connectionGeneration)) {
                     WsFrame frame = readFrame(in);
                     if (frame.opcode == 8) break;
                     if (frame.opcode == 9) { writeFrame(out, 10, frame.data); continue; }
-                    if (frame.opcode == 1 && frame.data.length <= 8192) {
+                    if (frame.opcode == 1 && frame.data.length <= 8192 && isCurrent(connectionGeneration)) {
                         String text = new String(frame.data, StandardCharsets.UTF_8);
-                        incoming.offer(text);
+                        sessionIncoming.offer(text);
                     }
                 }
             } catch (Throwable ignored) {
                 // A failed connection is surfaced to the game as a normal peer disconnect.
             } finally {
-                running.set(false);
-                Socket current = socket;
-                socket = null;
+                boolean reportDisconnect = false;
+                synchronized (connectionLock) {
+                    if (current != null && socket == current) socket = null;
+                    if (generation.get() == connectionGeneration && running.compareAndSet(true, false))
+                        reportDisconnect = true;
+                }
                 if (current != null) try { current.close(); } catch (IOException ignored) {}
-                incoming.offer("{\"type\":\"transport.disconnected\"}");
+                if (reportDisconnect) sessionIncoming.offer("{\"type\":\"transport.disconnected\"}");
             }
         }
 
@@ -183,16 +220,18 @@ public class Dw3Activity extends SDLActivity {
             WsFrame(int opcode, byte[] data) { this.opcode = opcode; this.data = data; }
         }
 
-        private void writeLoop(Socket current) {
+        private void writeLoop(Socket current, int connectionGeneration,
+                              ArrayBlockingQueue<String> sessionOutgoing) {
             try {
                 OutputStream out = current.getOutputStream();
-                while (running.get() && !current.isClosed()) {
-                    String frame = outgoing.poll(15, TimeUnit.SECONDS);
+                while (isCurrent(connectionGeneration) && !current.isClosed()) {
+                    String frame = sessionOutgoing.poll(15, TimeUnit.SECONDS);
+                    if (!isCurrent(connectionGeneration)) return;
                     if (frame != null) writeFrame(out, 1, frame.getBytes(StandardCharsets.UTF_8));
                     else writeFrame(out, 9, new byte[0]);
                 }
             } catch (Throwable ignored) {
-                stop();
+                try { current.close(); } catch (IOException ignoredClose) {}
             }
         }
 
@@ -261,64 +300,104 @@ public class Dw3Activity extends SDLActivity {
 
     /* Movement datagrams are isolated from the WebSocket worker and bounded to the relay's 1200-byte limit. */
     private static final class MultiplayerUdp {
-        private final ArrayBlockingQueue<String> outgoing = new ArrayBlockingQueue<>(32);
-        private final ArrayBlockingQueue<String> incoming = new ArrayBlockingQueue<>(32);
+        private volatile ArrayBlockingQueue<String> outgoing = new ArrayBlockingQueue<>(32);
+        private volatile ArrayBlockingQueue<String> incoming = new ArrayBlockingQueue<>(32);
         private final AtomicBoolean running = new AtomicBoolean(false);
+        private final AtomicInteger generation = new AtomicInteger();
+        private final Object connectionLock = new Object();
         private volatile boolean ready;
         private volatile DatagramSocket socket;
 
         boolean start(String address, String role, String token, int port) {
             if (address == null || role == null || token == null || port < 1 || port > 65535 ||
-                !(role.equals("defender") || role.equals("raider")) || !token.matches("[0-9A-Fa-f]{64}") ||
-                !running.compareAndSet(false, true)) return false;
-            ready = false;
-            outgoing.clear(); incoming.clear();
-            new Thread(() -> run(address, role, token, port), "dw3-mp-udp").start();
+                !(role.equals("defender") || role.equals("raider")) || !token.matches("[0-9A-Fa-f]{64}")) return false;
+            final int connectionGeneration;
+            final ArrayBlockingQueue<String> sessionOutgoing = new ArrayBlockingQueue<>(32);
+            final ArrayBlockingQueue<String> sessionIncoming = new ArrayBlockingQueue<>(32);
+            synchronized (connectionLock) {
+                if (!running.compareAndSet(false, true)) return false;
+                connectionGeneration = generation.incrementAndGet();
+                ready = false;
+                outgoing = sessionOutgoing;
+                incoming = sessionIncoming;
+            }
+            new Thread(() -> run(address, role, token, port, connectionGeneration,
+                sessionOutgoing, sessionIncoming), "dw3-mp-udp").start();
             return true;
         }
 
         boolean send(String frame) {
-            if (!ready || frame == null) return false;
+            ArrayBlockingQueue<String> queue;
+            synchronized (connectionLock) {
+                if (!running.get() || !ready) return false;
+                queue = outgoing;
+            }
+            if (frame == null) return false;
             byte[] bytes = frame.getBytes(StandardCharsets.UTF_8);
             if (bytes.length == 0 || bytes.length > 1200) return false;
-            if (outgoing.offer(frame)) return true;
-            outgoing.poll();
-            return outgoing.offer(frame);
+            if (queue.offer(frame)) return true;
+            queue.poll();
+            return queue.offer(frame);
         }
 
-        boolean isReady() { return ready; }
+        boolean isReady() {
+            synchronized (connectionLock) { return running.get() && ready; }
+        }
         String poll() { return incoming.poll(); }
 
         void stop() {
-            running.set(false);
-            ready = false;
-            DatagramSocket current = socket;
-            socket = null;
+            DatagramSocket current;
+            synchronized (connectionLock) {
+                generation.incrementAndGet();
+                running.set(false);
+                ready = false;
+                current = socket;
+                socket = null;
+                outgoing.clear(); incoming.clear();
+            }
             if (current != null) current.close();
-            outgoing.clear(); incoming.clear();
         }
 
-        private void run(String address, String role, String token, int port) {
+        private boolean isCurrent(int connectionGeneration) {
+            return running.get() && generation.get() == connectionGeneration;
+        }
+
+        private void setReady(int connectionGeneration, boolean value) {
+            synchronized (connectionLock) {
+                if (running.get() && generation.get() == connectionGeneration) ready = value;
+            }
+        }
+
+        private void run(String address, String role, String token, int port, int connectionGeneration,
+                         ArrayBlockingQueue<String> sessionOutgoing,
+                         ArrayBlockingQueue<String> sessionIncoming) {
+            DatagramSocket current = null;
             try {
                 URI uri = URI.create(address);
                 if (uri.getHost() == null) return;
-                DatagramSocket current = new DatagramSocket();
+                current = new DatagramSocket();
                 current.connect(new InetSocketAddress(InetAddress.getByName(uri.getHost()), port));
                 current.setSoTimeout(15);
-                socket = current;
+                synchronized (connectionLock) {
+                    if (!isCurrent(connectionGeneration)) {
+                        current.close();
+                        return;
+                    }
+                    socket = current;
+                }
                 byte[] bind = ("DW3MPU1 BIND " + role + " " + token).getBytes(StandardCharsets.US_ASCII);
                 byte[] confirm = ("DW3MPU1 CONFIRM " + role + " " + token).getBytes(StandardCharsets.US_ASCII);
                 byte[] fallback = ("DW3MPU1 FALLBACK " + role + " " + token).getBytes(StandardCharsets.US_ASCII);
                 byte[] receiveBuffer = new byte[1201];
                 long lastBind = 0, lastAck = 0, lastConfirm = 0;
                 boolean awaitingReady = false;
-                while (running.get() && !current.isClosed()) {
+                while (isCurrent(connectionGeneration) && !current.isClosed()) {
                     long now = System.currentTimeMillis();
                     if (now - lastBind >= 1000) {
                         current.send(new DatagramPacket(bind, bind.length));
                         lastBind = now;
                     }
-                    String frame = ready ? outgoing.poll() : null;
+                    String frame = ready ? sessionOutgoing.poll() : null;
                     if (frame != null) {
                         byte[] bytes = frame.getBytes(StandardCharsets.UTF_8);
                         current.send(new DatagramPacket(bytes, bytes.length));
@@ -332,35 +411,38 @@ public class Dw3Activity extends SDLActivity {
                             lastConfirm = System.currentTimeMillis();
                             awaitingReady = true;
                         } else if (text.equals("DW3MPU1 READY")) {
-                            ready = true;
+                            setReady(connectionGeneration, true);
                             lastAck = System.currentTimeMillis();
                             awaitingReady = false;
                         } else if (packet.getLength() <= 1200) {
-                            if (!incoming.offer(text)) { incoming.poll(); incoming.offer(text); }
+                            if (isCurrent(connectionGeneration) && !sessionIncoming.offer(text)) {
+                                sessionIncoming.poll(); sessionIncoming.offer(text);
+                            }
                         }
                     } catch (SocketTimeoutException ignored) {}
                     now = System.currentTimeMillis();
                     if (awaitingReady && now - lastConfirm > 1000) {
                         current.send(new DatagramPacket(fallback, fallback.length));
                         awaitingReady = false;
-                        ready = false;
+                        setReady(connectionGeneration, false);
                         lastBind = now;
-                        outgoing.clear();
+                        sessionOutgoing.clear();
                     }
                     if (ready && now - lastAck > 3500) {
                         current.send(new DatagramPacket(fallback, fallback.length));
-                        ready = false;
+                        setReady(connectionGeneration, false);
                         lastBind = now;
-                        outgoing.clear();
+                        sessionOutgoing.clear();
                     }
                 }
             } catch (Throwable ignored) {
                 // UDP failure leaves the WebSocket movement fallback available.
             } finally {
-                ready = false;
-                running.set(false);
-                DatagramSocket current = socket;
-                socket = null;
+                synchronized (connectionLock) {
+                    if (current != null && socket == current) socket = null;
+                    if (generation.get() == connectionGeneration && running.compareAndSet(true, false))
+                        ready = false;
+                }
                 if (current != null) current.close();
             }
         }

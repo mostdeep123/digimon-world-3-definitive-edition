@@ -173,9 +173,10 @@ done:
     InterlockedExchange(&stopping, 1);
     WakeAllConditionVariable(&queue_ready);
     if (active_ws != NULL) {
-        WinHttpWebSocketClose(active_ws, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, NULL, 0);
-        WinHttpCloseHandle(active_ws);
+        HINTERNET closing_ws = active_ws;
         active_ws = NULL;
+        WinHttpWebSocketClose(closing_ws, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, NULL, 0);
+        WinHttpCloseHandle(closing_ws);
     }
     if (receiver != NULL) {
         WaitForSingleObject(receiver, 3000);
@@ -192,7 +193,13 @@ int dw3_mp_transport_start(const char *url, const char *role, const char *resume
     size_t role_len, token_len, url_len;
     char *arg;
     if (url == NULL || role == NULL || (strcmp(role, "defender") && strcmp(role, "raider"))) return 0;
-    if (worker != NULL) return 1;
+    if (worker != NULL) {
+        DWORD previous_state = WaitForSingleObject(worker, 0);
+        if (previous_state == WAIT_TIMEOUT) return 0;
+        if (previous_state != WAIT_OBJECT_0) return 0;
+        CloseHandle(worker);
+        worker = NULL;
+    }
     role_len = strlen(role);
     token_len = resume_token != NULL ? strlen(resume_token) : 0;
     url_len = strlen(url);
@@ -213,14 +220,18 @@ int dw3_mp_transport_start(const char *url, const char *role, const char *resume
 }
 
 void dw3_mp_transport_stop(void) {
+    HINTERNET closing_ws;
     dw3_mp_transport_udp_stop();
     InterlockedExchange(&stopping, 1);
     WakeAllConditionVariable(&queue_ready);
-    if (active_ws != NULL) WinHttpCloseHandle(active_ws);
+    closing_ws = active_ws;
+    active_ws = NULL;
+    if (closing_ws != NULL) WinHttpCloseHandle(closing_ws);
     if (worker != NULL) {
-        WaitForSingleObject(worker, 3000);
-        CloseHandle(worker);
-        worker = NULL;
+        if (WaitForSingleObject(worker, 3000) == WAIT_OBJECT_0) {
+            CloseHandle(worker);
+            worker = NULL;
+        }
     }
 }
 
