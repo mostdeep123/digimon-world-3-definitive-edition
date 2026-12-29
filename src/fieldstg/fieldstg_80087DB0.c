@@ -5321,10 +5321,9 @@ static void fieldstg_tank_move(FieldstgActor *obj) {
     obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
 }
 
-/* The multiplayer Raider is a placed field actor, but it is moved by live input like the player.
- * A single full-speed collision probe can step over a narrow obstacle, so sweep the same game
- * collision probes in <=1-pixel increments and keep the last clear position on contact. */
-static void fieldstg_multiplayer_raider_move(FieldstgActor *obj, s32 delta_x, s32 delta_y) {
+/* Sweep a Raider movement through the normal FIELDSTG collision probes at <=1-pixel increments.
+ * On contact, leave the actor at the last clear point and report that the requested vector was blocked. */
+static int fieldstg_multiplayer_raider_sweep(FieldstgActor *obj, s32 delta_x, s32 delta_y) {
     s32 start_x = obj->pos.x;
     s32 start_y = obj->pos.y;
     s32 last_x = start_x;
@@ -5332,17 +5331,12 @@ static void fieldstg_multiplayer_raider_move(FieldstgActor *obj, s32 delta_x, s3
     s32 distance_x = abs(delta_x);
     s32 distance_y = abs(delta_y);
     s32 steps = (distance_x > distance_y ? distance_x : distance_y) + 0xFF;
-    s32 saved_key2 = obj->base.key2;
-    s32 saved_collision_probe = fieldstg_multiplayer_raider_collision_probe;
+    int blocked = 0;
     s32 i;
 
     steps >>= 8;
     if (steps < 1) steps = 1;
 
-    /* Keep the Raider out of the NPC collision cache while probing its own hitbox. */
-    obj->base.key2 = 0;
-    fieldstg_multiplayer_raider_collision_probe = 1;
-    fieldstg_actor_boxes_frame = -1;
     for (i = 1; i <= steps; i++) {
         s32 candidate_x = start_x + delta_x * i / steps;
         s32 candidate_y = start_y + delta_y * i / steps;
@@ -5354,11 +5348,68 @@ static void fieldstg_multiplayer_raider_move(FieldstgActor *obj, s32 delta_x, s3
         if (fieldstg_actor_collide(obj) || obj->pos.x != candidate_x || obj->pos.y != candidate_y) {
             obj->pos.x = last_x;
             obj->pos.y = last_y;
+            blocked = 1;
             break;
         }
         last_x = candidate_x;
         last_y = candidate_y;
     }
+    obj->pixel_pos.x = obj->pos.x >> 8;
+    obj->pixel_pos.y = (obj->pos.y - obj->climb_height) >> 8;
+    return blocked;
+}
+
+/* The multiplayer Raider is a placed field actor, but it is moved by live input like the player.
+ * A full-speed collision probe can step over a narrow obstacle, so sweep each frame in <=1-pixel
+ * increments. If a diagonal hits a corner, test both axes and slide through the clearer opening
+ * while preserving the same FIELDSTG collision checks. */
+static void fieldstg_multiplayer_raider_move(FieldstgActor *obj, s32 delta_x, s32 delta_y) {
+    static int prefer_x_on_tie = 1;
+    s32 target_x = obj->pos.x + delta_x;
+    s32 target_y = obj->pos.y + delta_y;
+    s32 saved_key2 = obj->base.key2;
+    s32 saved_collision_probe = fieldstg_multiplayer_raider_collision_probe;
+    int blocked;
+
+    /* Keep the Raider out of the NPC collision cache while probing its own hitbox. */
+    obj->base.key2 = 0;
+    fieldstg_multiplayer_raider_collision_probe = 1;
+    fieldstg_actor_boxes_frame = -1;
+
+    blocked = fieldstg_multiplayer_raider_sweep(obj, delta_x, delta_y);
+    if (blocked && delta_x != 0 && delta_y != 0) {
+        s32 origin_x = obj->pos.x;
+        s32 origin_y = obj->pos.y;
+        s32 x_end, y_end;
+        s32 x_progress, y_progress;
+
+        (void)fieldstg_multiplayer_raider_sweep(obj, target_x - origin_x, 0);
+        x_end = obj->pos.x;
+        obj->pos.x = origin_x;
+        obj->pos.y = origin_y;
+        obj->pixel_pos.x = origin_x >> 8;
+        obj->pixel_pos.y = (origin_y - obj->climb_height) >> 8;
+        fieldstg_actor_boxes_frame = -1;
+
+        (void)fieldstg_multiplayer_raider_sweep(obj, 0, target_y - origin_y);
+        y_end = obj->pos.y;
+        x_progress = abs(x_end - origin_x);
+        y_progress = abs(y_end - origin_y);
+
+        if (x_progress > y_progress ||
+            (x_progress == y_progress && x_progress != 0 && prefer_x_on_tie)) {
+            obj->pos.x = x_end;
+            obj->pos.y = origin_y;
+        } else if (y_progress != 0) {
+            obj->pos.x = origin_x;
+            obj->pos.y = y_end;
+        } else {
+            obj->pos.x = origin_x;
+            obj->pos.y = origin_y;
+        }
+        if (x_progress != 0 || y_progress != 0) prefer_x_on_tie = !prefer_x_on_tie;
+    }
+
     obj->base.key2 = saved_key2;
     fieldstg_multiplayer_raider_collision_probe = saved_collision_probe;
     fieldstg_actor_boxes_frame = -1;
