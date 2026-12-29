@@ -264,3 +264,7 @@ A VPS log showed the UDP relay's TCP fallback racing a WebSocket close. Kestrel 
 ## 2026-12-29 Server-only matchmaking reconnect fix
 
 Keep clients at .107. The server's old field disconnect path reused a Defender WebSocket after sending `match.peer_disconnected`, while the shipped client closes that WebSocket and reconnects. The server now closes both ends of a field pairing through the existing transport-disconnect lifecycle; battle-active disconnects still keep the 60-second resume grace. This is a server-only source change. Build/redeploy the server and confirm repeated .107 pairing stays stable; inspect the new `RaidWebSocket` role log alongside client logs if a disconnect recurs.
+
+## 2026-12-29 WebSocket heartbeat for existing Windows .107 client
+
+Kestrel showed repeated WebSocket lifetimes of 9.8–9.9 seconds. The existing Windows WinHTTP transport sets a 10-second receive timeout; the server heartbeat was 20 seconds. The server heartbeat is now a ping every 4 seconds with a 5-second pong timeout. This is a server-only compatibility adjustment; keep Windows and Android clients at .107. Build and run the server in foreground on the VPS, then verify the new `RaidWebSocket` disconnect-role log and that connections remain open past 10 seconds.

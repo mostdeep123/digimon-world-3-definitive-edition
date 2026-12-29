@@ -34,7 +34,14 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 app.UseRouting();
 app.UseRateLimiter();
-app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
+app.UseWebSockets(new WebSocketOptions
+{
+    // The Windows .107 WinHTTP receiver has a 10-second idle receive timeout. Keep
+    // control traffic well inside that window so an otherwise healthy idle WebSocket
+    // is not mistaken for a dead transport while movement is carried over UDP.
+    KeepAliveInterval = TimeSpan.FromSeconds(4),
+    KeepAliveTimeout = TimeSpan.FromSeconds(5)
+});
 
 app.MapGet("/healthz", (RaidRoomRegistry rooms) => Results.Ok(new
 {
