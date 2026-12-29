@@ -36,11 +36,10 @@ app.UseRouting();
 app.UseRateLimiter();
 app.UseWebSockets(new WebSocketOptions
 {
-    // The Windows .107 WinHTTP receiver has a 10-second idle receive timeout. Keep
-    // control traffic well inside that window so an otherwise healthy idle WebSocket
-    // is not mistaken for a dead transport while movement is carried over UDP.
-    KeepAliveInterval = TimeSpan.FromSeconds(4),
-    KeepAliveTimeout = TimeSpan.FromSeconds(5)
+    // The shipped Windows .107 receiver waits for text frames while movement uses UDP.
+    // Send a small application frame below to wake that receiver; control-frame pings
+    // aren't surfaced to the game's text-frame parser. Don't require a pong from it.
+    KeepAliveInterval = TimeSpan.Zero
 });
 
 app.MapGet("/healthz", (RaidRoomRegistry rooms) => Results.Ok(new
@@ -73,6 +72,8 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
 
     using var socket = await context.WebSockets.AcceptWebSocketAsync();
     RaidPeer? peer = null;
+    CancellationTokenSource? heartbeatStop = null;
+    Task? heartbeatTask = null;
 
     try
     {
@@ -117,6 +118,9 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
             await peer.SendJsonAsync(new { type = "match.waiting" }, context.RequestAborted);
         }
 
+        heartbeatStop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        heartbeatTask = SendApplicationHeartbeatsAsync(peer, heartbeatStop.Token);
+
         while (socket.State == WebSocketState.Open && !context.RequestAborted.IsCancellationRequested)
         {
             var payload = await ReceiveTextFrameAsync(socket, RaidRoomRegistry.MaxRelayBytes, context.RequestAborted);
@@ -147,9 +151,11 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
     {
         // The HTTP connection was closed by the client or host.
     }
-    catch (WebSocketException)
+    catch (WebSocketException ex)
     {
-        // A dropped mobile or desktop connection ends this peer session.
+        logger.LogInformation(ex,
+            "Raid WebSocket transport ended: role={Role}, state={SocketState}, connectionId={ConnectionId}",
+            peer?.Role ?? "unauthenticated", socket.State, context.Connection.Id);
     }
     catch (InvalidDataException)
     {
@@ -160,12 +166,22 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
     }
     finally
     {
+        heartbeatStop?.Cancel();
+        if (heartbeatTask is not null) await heartbeatTask;
+        heartbeatStop?.Dispose();
+
         if (peer is not null)
         {
+            logger.LogInformation(
+                "Raid WebSocket ended: role={Role}, protocolVersion={ProtocolVersion}, battleActive={BattleActive}, requestAborted={RequestAborted}, connectionId={ConnectionId}",
+                peer.Role, peer.ProtocolVersion, peer.BattleActive, context.RequestAborted.IsCancellationRequested, context.Connection.Id);
             var disconnect = matches.Disconnect(peer);
             var otherPeer = disconnect.OtherPeer;
             if (disconnect.BattleSuspended)
             {
+                logger.LogInformation(
+                    "Keeping match suspended for reconnect grace: disconnectedRole={DisconnectedRole}, remainingRole={RemainingRole}, graceSeconds=60, connectionId={ConnectionId}",
+                    peer.Role, otherPeer?.Role ?? "none", context.Connection.Id);
                 if (otherPeer is not null && otherPeer.Socket.State == WebSocketState.Open)
                 {
                     try
@@ -198,6 +214,26 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
                 }
             }
         }
+    }
+}
+
+static async Task SendApplicationHeartbeatsAsync(RaidPeer peer, CancellationToken cancellationToken)
+{
+    using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+    try
+    {
+        while (await timer.WaitForNextTickAsync(cancellationToken))
+        {
+            await peer.SendJsonAsync(new { type = "server.heartbeat" }, cancellationToken);
+        }
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        // The peer handler ended; stop sending frames before its WebSocket is disposed.
+    }
+    catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException)
+    {
+        // The receive loop will observe the dropped connection and run disconnect cleanup.
     }
 }
 

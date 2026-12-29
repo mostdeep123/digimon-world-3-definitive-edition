@@ -143,7 +143,9 @@ static DWORD WINAPI worker_main(void *arg) {
     session = WinHttpOpen(L"DW3 Multiplayer Prototype/1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                           WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (session == NULL) goto done;
-    WinHttpSetTimeouts(session, 5000, 5000, 10000, 10000);
+    /* Movement is relayed over UDP, so a healthy field WebSocket may have no text data
+       for more than ten seconds. Keep its blocking receive alive until the peer closes. */
+    if (!WinHttpSetTimeouts(session, 5000, 5000, 10000, 0)) goto done;
     connection = WinHttpConnect(session, host, parts.nPort, 0);
     if (connection == NULL) goto done;
     request = WinHttpOpenRequest(connection, L"GET", path, NULL, WINHTTP_NO_REFERER,
