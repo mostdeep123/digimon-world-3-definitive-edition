@@ -11,6 +11,7 @@
 #include "fightstg.h"
 
 #ifdef PC_PORT
+extern s32 fightstg_events_peek_next(s32 *side, s32 *member, s32 *context);
 extern int def_raider_battle_active(void);
 extern void def_raider_battle_end(void);
 extern int def_multiplayer_battle_frame(void);
@@ -18,12 +19,18 @@ extern int def_multiplayer_battle_abort_event_needed(void);
 extern int def_multiplayer_battle_disconnect_expired(void);
 extern s32 def_multiplayer_battle_timeout_map(void);
 extern int def_multiplayer_battle_is_pvp(void);
+extern int def_multiplayer_battle_remote_equipment(int member, int slot);
 extern int def_multiplayer_battle_waiting_for_turn(void);
 extern int def_multiplayer_battle_waiting_for_authoritative_turn(void);
 extern int def_multiplayer_battle_local_is_raider(void);
 extern int def_multiplayer_battle_contact_map(void);
-extern int def_multiplayer_battle_before_event(void);
+extern int def_multiplayer_battle_before_event(int next_event_type, int next_event_side,
+                                               int next_event_member, int next_event_context);
 extern void def_multiplayer_battle_after_event_take(int *event_type);
+extern void def_multiplayer_battle_after_event_complete(int event_type, int event_side,
+                                                        int event_member, int event_context, int event_amount);
+extern int def_multiplayer_battle_passive_regen_amount(int event_side, int event_member,
+                                                       int event_context, int *amount);
 extern int def_multiplayer_battle_submit_command(int *command, int *arg, int *arg2, int *team_tech);
 extern void def_multiplayer_battle_begin_forced_switch(void);
 extern int def_multiplayer_battle_submit_forced_switch(int slot, int species);
@@ -260,21 +267,36 @@ s32 wfightmn_roll_first_strike(void) {
     return r < chance;
 }
 
-/* Party member `member`: if it has item 0x140 in equipment slot 4 or 5, fightstg_events_start_regen(0, member, 0). */
-void wfightmn_check_regen(s32 member) {
-    s32 id = gamestate_data.funcs.get_party_member(member);
-    s32 i;
-    s16 *equip;
-
-    if (id >= 0) {
-        equip = &gamestate_data.funcs.get_record(id)->equipment[4];
-        for (i = 0; i < 2; i++) {
-            if (equip[i] == 0x140) {
-                fightstg_events_start_regen(0, member, 0);
-                return;
-            }
-        }
+static int wfightmn_has_regen_gear(s32 side, s32 member) {
+    if (side == 0) {
+        s32 id = gamestate_data.funcs.get_party_member(member);
+        GamestateRecord *record;
+        if (id < 0) return 0;
+        record = gamestate_data.funcs.get_record(id);
+        return record != NULL && (record->equipment[4] == 0x140 || record->equipment[5] == 0x140);
     }
+#ifdef PC_PORT
+    if (side == 1 && def_multiplayer_battle_is_pvp())
+        return def_multiplayer_battle_remote_equipment(member, 4) == 0x140 ||
+               def_multiplayer_battle_remote_equipment(member, 5) == 0x140;
+#endif
+    return 0;
+}
+
+static void wfightmn_check_regen_side(s32 side, s32 member) {
+#ifdef PC_PORT
+    /* The Defender owns gear-regeneration scheduling in PvP. Raider-side local
+     * gear events can race the authoritative event and falsely satisfy its serial. */
+    if (def_multiplayer_battle_is_pvp() && def_multiplayer_battle_local_is_raider()) return;
+#endif
+    if (wfightmn_has_regen_gear(side, member))
+        fightstg_events_start_regen((u8)(side << 4), member, 0);
+}
+
+/* Local party member `member`: queue its own regen. During PvP, WFIGHTMN's
+ * entry path also queues the remote roster's regen events for side 1. */
+void wfightmn_check_regen(s32 member) {
+    wfightmn_check_regen_side(0, member);
 }
 
 /* Calls wfightmn_check_regen for each of the three party members. */
@@ -284,6 +306,11 @@ void wfightmn_check_regen_all(void) {
     for (i = 0; i < 3; i++) {
         wfightmn_check_regen(i);
     }
+#ifdef PC_PORT
+    if (def_multiplayer_battle_is_pvp()) {
+        for (i = 0; i < 3; i++) wfightmn_check_regen_side(1, i);
+    }
+#endif
 }
 
 /* The acting party member took part (records_battle_results); if it fights as one of its other forms, also that form's
@@ -1125,7 +1152,7 @@ void wfightmn_regen_end(WfightmnMain *obj, WfightmnMainData *data) {
     FightstgEvent *ev = &fightstg_events.events[fightstg_events.taken];
     s32 i = fightstg_events.find_member(6, ev->args[0], ev->args[1]);
     FightstgEvent *other;
-    GamestateRecord *rec;
+    s32 side;
 
     if (i >= 0) {
         other = &fightstg_events.events[i];
@@ -1134,9 +1161,8 @@ void wfightmn_regen_end(WfightmnMain *obj, WfightmnMainData *data) {
         obj->msg_args[1] = ev->args[0];
         obj->msg_args[2] = ev->args[1];
         data->wait.msg->show(data->wait.msg, 7, obj->msg_args);
-        if (other->args[0] == 0 &&
-            ((rec = gamestate_data.funcs.get_record(gamestate_data.funcs.get_party_member(other->args[1])))->equipment[4] == 0x140 ||
-             rec->equipment[5] == 0x140)) {
+        side = other->args[0] >> 4;
+        if (side >= 0 && side <= 1 && wfightmn_has_regen_gear(side, other->args[1])) {
             other->type = 6;
             other->args[2] = 0;
         } else {
@@ -1150,6 +1176,8 @@ void wfightmn_regen(WfightmnMain *obj, WfightmnMainData *data) {
     FightstgEvent *ev = &fightstg_events.events[fightstg_events.taken];
     s32 side = ev->args[0] >> 4;
     FightstgMember *member = &fightstg_battle.state.members[side][ev->args[1]];
+
+    if (obj->base.substep == 0) ev->args[3] = 0;
 
 #ifdef PC_PORT
     /* A PvP runtime commit may report a KO while its locally queued passive-regen event is
@@ -1166,7 +1194,22 @@ void wfightmn_regen(WfightmnMain *obj, WfightmnMainData *data) {
     case 0:
     default:
         ev->delay = 1000;
-        obj->base.timer = fightstg_rules.get_regen(ev->args[0], ev->args[1], ev->args[2]);
+        {
+            s32 synchronized_amount;
+            if (def_multiplayer_battle_is_pvp() &&
+                def_multiplayer_battle_passive_regen_amount(ev->args[0], ev->args[1], ev->args[2],
+                                                            &synchronized_amount)) {
+                obj->base.timer = synchronized_amount;
+            } else {
+                obj->base.timer = fightstg_rules.get_regen(ev->args[0], ev->args[1], ev->args[2]);
+            }
+            ev->args[3] = obj->base.timer;
+        }
+        if (obj->base.timer <= 0) {
+            ev->type = 0;
+            obj->base.set_step(obj, 0);
+            break;
+        }
         if (member->hp < member->max_hp) {
             if (ev->args[1] == fightstg_battle.state.current[side]) {
                 data->wait.script = wfightmn_tech_script_create(ev->args[0], 0xBD);
@@ -1982,6 +2025,10 @@ void wfightmn_final_phase_end(WfightmnMain *obj, WfightmnMainData *data) {
 
 void wfightmn_run_events(WfightmnMain *obj) {
     WfightmnMainData *data = (WfightmnMainData *)obj->base.children;
+    s32 next_event_type;
+    s32 next_event_side;
+    s32 next_event_member;
+    s32 next_event_context;
 
     switch (obj->base.step) {
     default:
@@ -1990,13 +2037,15 @@ void wfightmn_run_events(WfightmnMain *obj) {
         } else {
             obj->base.set_step(obj, 1);
 #ifdef PC_PORT
-            if (def_multiplayer_battle_is_pvp() && !def_multiplayer_battle_before_event()) {
+            def_events_before_take();
+            next_event_type = fightstg_events_peek_next(&next_event_side, &next_event_member,
+                                                        &next_event_context);
+            if (def_multiplayer_battle_is_pvp() &&
+                !def_multiplayer_battle_before_event(next_event_type, next_event_side, next_event_member,
+                                                     next_event_context)) {
                 obj->base.set_step(obj, 0);
                 return;
             }
-#endif
-#ifdef PC_PORT
-            def_events_before_take();
 #endif
             if ((obj->base.substep = fightstg_events.take_next()) == 0) {
                 fightstg_events_add_party_turn(0);
@@ -2011,13 +2060,15 @@ void wfightmn_run_events(WfightmnMain *obj) {
     case 0:
         obj->base.set_step(obj, 1);
 #ifdef PC_PORT
-        if (def_multiplayer_battle_is_pvp() && !def_multiplayer_battle_before_event()) {
+        def_events_before_take(); /* an owed extra action makes the party's turn the next event */
+        next_event_type = fightstg_events_peek_next(&next_event_side, &next_event_member,
+                                                    &next_event_context);
+        if (def_multiplayer_battle_is_pvp() &&
+            !def_multiplayer_battle_before_event(next_event_type, next_event_side, next_event_member,
+                                                 next_event_context)) {
             obj->base.set_step(obj, 0);
             return;
         }
-#endif
-#ifdef PC_PORT
-        def_events_before_take(); /* an owed extra action makes the party's turn the next event */
 #endif
         obj->base.substep = fightstg_events.take_next();
 #ifdef PC_PORT
@@ -2106,6 +2157,15 @@ void wfightmn_run_events(WfightmnMain *obj) {
         break;
     case 2:
         if (data->wait.obj == NULL) {
+#ifdef PC_PORT
+            if (def_multiplayer_battle_is_pvp() && fightstg_events.taken >= 0 &&
+                fightstg_events.taken < 99) {
+                FightstgEvent *event = &fightstg_events.events[fightstg_events.taken];
+                def_multiplayer_battle_after_event_complete(fightstg_events.taken_type,
+                                                             event->args[0], event->args[1], event->args[2],
+                                                             event->args[3]);
+            }
+#endif
             obj->base.set_step(obj, 0);
         }
         break;

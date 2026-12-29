@@ -976,6 +976,7 @@ void fightstg_enemy_turn_update(FightstgEnemyTurn *obj, FightstgEnemyTurnData *d
     s32 i;
     s32 target;
     s32 event;
+    s32 cost;
 
     switch (obj->base.state) {
     case OBJECT_STATE_INIT:
@@ -1150,9 +1151,10 @@ void fightstg_enemy_turn_update(FightstgEnemyTurn *obj, FightstgEnemyTurnData *d
                 } else {
                     member = &fightstg_battle.state.members[1][fightstg_battle.state.current[1]];
                     rec = &records_techniques[obj->action - 1];
-                    if (member->mp >= rec->mp_cost) {
+                    cost = fightstg_rules.get_tech_cost(0x10, obj->action);
+                    if (member->mp >= cost) {
                         data->child = fightstg_tech_create(0x10, obj->action);
-                        member->mp -= rec->mp_cost;
+                        member->mp -= cost;
                     } else {
                         data->child = fightstg_message_create();
                         obj->args[0] = 0x8D;

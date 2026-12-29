@@ -221,7 +221,9 @@ void stdwtitl_picture_update(StdwtitlPicture *obj) {
             }
             break;
         case 2:
-            if (PAD_PRESSED(3)) {
+            /* The Game Over / "Annihilated" image should also advance on confirm (A),
+             * so a Defender who loses PvP can leave it without pressing Start. */
+            if (PAD_PRESSED(3) || PAD_PRESSED(13)) {
                 obj->ticks = 0x4650;
             }
             if (obj->ticks >= 0x4650) {

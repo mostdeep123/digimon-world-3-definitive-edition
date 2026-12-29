@@ -20,9 +20,12 @@
 #include "port_harness.h"
 #include "port_button.h"
 #include "dw3_mp_protocol.h"
+
+#define MULTIPLAYER_DEBUG_KIMERAMON_SLOT 1 /* zero-based player party slot 2 */
 #include "dw3_mp_transport.h"
 
 extern FieldstgActor *fieldstg_actor_create(s32 id, s32 type, s32 vram, FieldstgPlacedActor *placed);
+extern int fightstg_events_force_regen_now(u8 side, s32 member, s32 context);
 extern void object_set_step(Object *obj, s32 value);
 extern void fieldstg_actor_set_move(FieldstgActor *actor, s32 pad_dir);
 extern void def_multiplayer_raider_replay_input(void *actor, s32 direction);
@@ -112,6 +115,7 @@ static int multiplayer_battle_roster_capture_failed_logged;
 static int multiplayer_battle_send_failure_logged;
 static int multiplayer_battle_field_starting;
 static Uint64 multiplayer_battle_setup_deadline_ms;
+static Uint64 multiplayer_battle_setup_started_ms;
 static Dw3MpBattleRoster multiplayer_battle_local_roster;
 static Dw3MpBattleRoster multiplayer_battle_remote_roster;
 static uint32_t multiplayer_battle_turn_id;
@@ -134,6 +138,14 @@ static int multiplayer_battle_pending_turn_defender;
 static int multiplayer_battle_turn_owner_defender;
 static int multiplayer_battle_local_command_sent;
 static int multiplayer_battle_turn_dirty;
+static int multiplayer_battle_passive_waiting_commit;
+static uint32_t multiplayer_battle_passive_completed[2][DW3_MP_BATTLE_PARTY_MAX][2];
+static int multiplayer_battle_outgoing_passive_type;
+static int multiplayer_battle_outgoing_passive_role;
+static int multiplayer_battle_outgoing_passive_member;
+static int multiplayer_battle_outgoing_passive_context;
+static uint32_t multiplayer_battle_outgoing_passive_serial;
+static int multiplayer_battle_outgoing_passive_amount;
 static int multiplayer_battle_pending_commit;
 static int multiplayer_battle_waiting_commit;
 static int multiplayer_battle_waiting_for_next_turn;
@@ -985,6 +997,7 @@ static void multiplayer_battle_handshake_reset(void) {
     multiplayer_battle_roster_capture_failed_logged = 0;
     multiplayer_battle_send_failure_logged = 0;
     multiplayer_battle_setup_deadline_ms = 0;
+    multiplayer_battle_setup_started_ms = 0;
     multiplayer_battle_id = 0;
     multiplayer_battle_sequence = 0;
     multiplayer_battle_contact_map = RAIDER_MAP_UNUSED;
@@ -1009,6 +1022,14 @@ static void multiplayer_battle_handshake_reset(void) {
     multiplayer_battle_turn_owner_defender = 0;
     multiplayer_battle_local_command_sent = 0;
     multiplayer_battle_turn_dirty = 0;
+    multiplayer_battle_passive_waiting_commit = 0;
+    memset(multiplayer_battle_passive_completed, 0, sizeof(multiplayer_battle_passive_completed));
+    multiplayer_battle_outgoing_passive_type = 0;
+    multiplayer_battle_outgoing_passive_role = 0;
+    multiplayer_battle_outgoing_passive_member = 0;
+    multiplayer_battle_outgoing_passive_context = 0;
+    multiplayer_battle_outgoing_passive_serial = 0;
+    multiplayer_battle_outgoing_passive_amount = 0;
     multiplayer_battle_pending_commit = 0;
     multiplayer_battle_waiting_commit = 0;
     multiplayer_battle_waiting_for_next_turn = 0;
@@ -1104,7 +1125,8 @@ static void multiplayer_battle_begin_setup(uint32_t battle_id, s32 contact_map,
     multiplayer_battle_offer_received = received_offer;
     multiplayer_battle_receive_sequence = received_offer ? offer_sequence : 0;
     multiplayer_battle_sequence = offer_sequence;
-    multiplayer_battle_setup_deadline_ms = SDL_GetTicks() + 10000;
+    multiplayer_battle_setup_started_ms = SDL_GetTicks();
+    multiplayer_battle_setup_deadline_ms = multiplayer_battle_setup_started_ms + 10000;
     if (!received_offer && multiplayer_battle_id == 0) {
         multiplayer_battle_id = (uint32_t)SDL_GetTicks() ^
             (multiplayer_frame * 0x9E3779B9u) ^ raider_rng_state;
@@ -1179,6 +1201,8 @@ static int multiplayer_battle_capture_local_roster(Dw3MpBattleRoster *roster) {
             member->resists[i] = stats.resists[i];
         for (i = 0; i < DW3_MP_BATTLE_PENALTY_COUNT; i++)
             member->penalties[i] = stats.penalties[i];
+        for (i = 0; i < DW3_MP_BATTLE_EQUIPMENT_COUNT; i++)
+            member->equipment[i] = gamestate_data.funcs.get_record(party_id)->equipment[i];
 
         /* FIELDSTG starts every party member in its base form. In that form the
          * existing FIGHTSTG technique menu exposes its signature technique. */
@@ -1189,10 +1213,10 @@ static int multiplayer_battle_capture_local_roster(Dw3MpBattleRoster *roster) {
     if (multiplayer_debug_kimeramon_armed) {
         FightstgEnemyRecord *records = (FightstgEnemyRecord *)cdload_module.files.get_file(0x1CF);
         s32 i;
-        if (roster->count != DW3_MP_BATTLE_PARTY_MAX || records == NULL) {
-            port_log("multiplayer debug: Bk Kimeramon needs a full three-member local roster; O remains armed");
+        if (roster->count <= MULTIPLAYER_DEBUG_KIMERAMON_SLOT || records == NULL) {
+            port_log("multiplayer debug: Bk Kimeramon needs at least two saved party members; O remains armed");
         } else {
-            Dw3MpBattleMember *debug_member = &roster->members[2];
+            Dw3MpBattleMember *debug_member = &roster->members[MULTIPLAYER_DEBUG_KIMERAMON_SLOT];
             s32 name_id = -1;
             memset(debug_member, 0, sizeof(*debug_member));
             debug_member->species = 237;
@@ -1215,7 +1239,7 @@ static int multiplayer_battle_capture_local_roster(Dw3MpBattleRoster *roster) {
             multiplayer_debug_kimeramon_active = 1;
             multiplayer_debug_kimeramon_armed = 0;
             multiplayer_debug_kimeramon_name_id = name_id;
-            port_log("multiplayer debug: Bk Kimeramon replaces only battle party slot 3; saved roster is unchanged");
+            port_log("multiplayer debug: Bk Kimeramon replaces battle party slot 2; saved roster is unchanged");
         }
     }
 #endif
@@ -1289,6 +1313,8 @@ static void multiplayer_battle_send_ready(void) {
 
 static void multiplayer_battle_cancel_setup(const char *reason) {
     uint32_t battle_id = multiplayer_battle_id;
+    Uint64 elapsed_ms = multiplayer_battle_setup_started_ms != 0
+        ? SDL_GetTicks() - multiplayer_battle_setup_started_ms : 0;
 
     if (multiplayer_battle_engine_active ||
         (!multiplayer_battle_setup && !multiplayer_battle_handshake_complete)) return;
@@ -1303,8 +1329,8 @@ static void multiplayer_battle_cancel_setup(const char *reason) {
     multiplayer_battle_handshake_complete = 1;
     player_raider.battle_paused = 0;
     multiplayer_battle_input_lock(0);
-    port_log("multiplayer: PvP setup canceled (%s); field input released battle=%u",
-             reason != NULL ? reason : "unspecified", battle_id);
+    port_log("multiplayer: PvP setup canceled (%s); field input released battle=%u elapsed_ms=%llu",
+             reason != NULL ? reason : "unspecified", battle_id, (unsigned long long)elapsed_ms);
 }
 
 static void multiplayer_battle_setup_update(s32 map) {
@@ -1375,10 +1401,11 @@ static void multiplayer_battle_setup_update(s32 map) {
     records_state.blocked[11] = 1;
     multiplayer_battle_field_starting = 0;
     def_multiplayer_battle_mark_active(multiplayer_battle_id, multiplayer_battle_sequence);
-    port_log("multiplayer: PvP battle started battle=%u local=%s/%u opponent=%s/%u map=0x%X",
+    port_log("multiplayer: PvP battle started battle=%u local=%s/%u opponent=%s/%u map=0x%X handshake_ms=%llu",
              multiplayer_battle_id, multiplayer_battle_local_roster.role,
              multiplayer_battle_local_roster.count, multiplayer_battle_remote_roster.role,
-             multiplayer_battle_remote_roster.count, map);
+             multiplayer_battle_remote_roster.count, map,
+             (unsigned long long)(SDL_GetTicks() - multiplayer_battle_setup_started_ms));
 }
 
 static void multiplayer_battle_rearm_if_separated(FieldstgActor *player, s32 map) {
@@ -2282,15 +2309,36 @@ static void multiplayer_poll(void) {
                     control.battle_roster.count > DW3_MP_BATTLE_PARTY_MAX) continue;
                 for (slot = 0; slot < control.battle_roster.count; slot++) {
                     const Dw3MpBattleMember *member = &control.battle_roster.members[slot];
-                    if (member->species == 0 || records_get_digimon_func(member->species) == NULL ||
+                    int is_debug_kimeramon = member->species == 237 && member->base_species == 237 &&
+                        member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF;
+                    if (member->species == 0 ||
+                        (records_get_digimon_func(member->species) == NULL && !is_debug_kimeramon) ||
                         (member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF &&
-                         member->species != 237)) {
+                         !is_debug_kimeramon)) {
                         valid_roster = 0;
+                        port_log("multiplayer: unsupported PvP roster slot=%u species=%d base=%d debug_marker=%d",
+                                 slot, member->species, member->base_species,
+                                 member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1]);
                         break;
                     }
                 }
                 if (!valid_roster) {
-                    port_log("multiplayer: rejected PvP roster containing unknown Digimon or debug marker");
+                    port_log("multiplayer: rejected PvP roster containing unsupported Digimon data");
+                    {
+                        char abort_frame[160];
+                        uint32_t sequence = multiplayer_battle_next_send_sequence();
+                        const char *role = multiplayer_role_defender ? "defender" : "raider";
+                        if (dw3_mp_battle_abort_frame(control.battle_id, sequence, role, 2,
+                                                      abort_frame, sizeof(abort_frame)) >= 0 &&
+                            dw3_mp_transport_send(abort_frame)) {
+                            multiplayer_battle_note_sent(sequence);
+                            port_log("multiplayer: sent setup abort for unsupported roster battle=%u",
+                                     control.battle_id);
+                        }
+                    }
+                    multiplayer_battle_cancel_setup("unsupported opponent roster");
+                    if (multiplayer_role_defender && gamestate_data.funcs.get_map != NULL)
+                        multiplayer_send_state(gamestate_data.funcs.get_map(), DW3_MP_PHASE_FIELD);
                     continue;
                 }
                 multiplayer_battle_remote_roster = control.battle_roster;
@@ -2421,8 +2469,11 @@ static void multiplayer_poll(void) {
                         multiplayer_battle_pending_commit) continue;
                     multiplayer_battle_commit = control.battle_commit;
                     multiplayer_battle_pending_commit = 1;
-                    port_log("multiplayer: received runtime commit turn=%u sequence=%u",
-                             control.battle_commit.turn_id, control.sequence);
+                    port_log("multiplayer: received runtime commit turn=%u sequence=%u passive=%d role=%d member=%d context=%d serial=%u amount=%d",
+                             control.battle_commit.turn_id, control.sequence,
+                             control.battle_commit.passive_type, control.battle_commit.passive_role,
+                             control.battle_commit.passive_member, control.battle_commit.passive_context,
+                             control.battle_commit.passive_serial, control.battle_commit.passive_amount);
                 } else {
                     if (!multiplayer_role_defender || strcmp(control.role, "raider") != 0 ||
                         !multiplayer_battle_waiting_for_commit_ack ||
@@ -2671,6 +2722,12 @@ static int multiplayer_battle_send_commit(void) {
     commit->sequence = sequence;
     commit->turn_id = multiplayer_battle_turn_id;
     memcpy(commit->role, "defender", sizeof("defender"));
+    commit->passive_type = multiplayer_battle_outgoing_passive_type;
+    commit->passive_role = multiplayer_battle_outgoing_passive_role;
+    commit->passive_member = multiplayer_battle_outgoing_passive_member;
+    commit->passive_context = multiplayer_battle_outgoing_passive_context;
+    commit->passive_serial = multiplayer_battle_outgoing_passive_serial;
+    commit->passive_amount = multiplayer_battle_outgoing_passive_amount;
     for (role = 0; role < 2; role++) {
         int screen_side = multiplayer_role_defender ? role : 1 - role;
         commit->current[role] = fightstg_battle.state.current[screen_side];
@@ -2707,8 +2764,16 @@ static int multiplayer_battle_send_commit(void) {
         return 0;
     }
     multiplayer_battle_note_sent(sequence);
-    port_log("multiplayer: sent runtime commit turn=%u sequence=%u",
-             multiplayer_battle_turn_id, sequence);
+    port_log("multiplayer: sent runtime commit turn=%u sequence=%u passive=%d role=%d member=%d context=%d serial=%u amount=%d",
+             multiplayer_battle_turn_id, sequence, commit->passive_type, commit->passive_role,
+             commit->passive_member, commit->passive_context, commit->passive_serial,
+             commit->passive_amount);
+    multiplayer_battle_outgoing_passive_type = 0;
+    multiplayer_battle_outgoing_passive_role = 0;
+    multiplayer_battle_outgoing_passive_member = 0;
+    multiplayer_battle_outgoing_passive_context = 0;
+    multiplayer_battle_outgoing_passive_serial = 0;
+    multiplayer_battle_outgoing_passive_amount = 0;
     return 1;
 }
 
@@ -2793,6 +2858,7 @@ static void multiplayer_battle_apply_commit(void) {
     multiplayer_battle_pending_commit_ack_turn_id = multiplayer_battle_commit.turn_id;
     multiplayer_battle_pending_commit_ack = 1;
     multiplayer_battle_pending_commit = 0;
+    multiplayer_battle_passive_waiting_commit = 0;
     multiplayer_battle_waiting_commit = 0;
     multiplayer_battle_waiting_for_forced_switch_commit = 0;
     port_log("multiplayer: applied runtime commit turn=%u; queuing ACK",
@@ -2884,7 +2950,17 @@ static void multiplayer_battle_ensure_remote_forced_knockout(void) {
 
 /* WFIGHTMN calls this before taking its next event. The Defender commits the
  * preceding action first; the Raider waits for that commit and the next turn. */
-int def_multiplayer_battle_before_event(void) {
+static int multiplayer_battle_passive_role_screen_side(int role) {
+    int local_role = multiplayer_role_defender ? 0 : 1;
+    return role == local_role ? 0 : 1;
+}
+
+static int multiplayer_battle_passive_context_index(int context) {
+    return context == 0 ? 0 : 1;
+}
+
+int def_multiplayer_battle_before_event(int next_event_type, int next_event_side, int next_event_member,
+                                        int next_event_context) {
     if (!multiplayer_battle_engine_active || !multiplayer_battle_active) return 1;
     multiplayer_battle_ensure_remote_forced_knockout();
     if (multiplayer_role_defender) {
@@ -2925,12 +3001,43 @@ int def_multiplayer_battle_before_event(void) {
     }
     if (multiplayer_battle_waiting_commit) {
         if (!multiplayer_battle_pending_commit) return 0;
-        multiplayer_battle_apply_commit();
+        if (multiplayer_battle_commit.passive_type == 6 &&
+            multiplayer_battle_commit.passive_role >= 0 && multiplayer_battle_commit.passive_role <= 1 &&
+            multiplayer_battle_commit.passive_member >= 0 &&
+            multiplayer_battle_commit.passive_member < DW3_MP_BATTLE_PARTY_MAX &&
+            multiplayer_battle_commit.passive_serial != 0 &&
+            multiplayer_battle_passive_completed[multiplayer_battle_commit.passive_role]
+                [multiplayer_battle_commit.passive_member]
+                [multiplayer_battle_passive_context_index(multiplayer_battle_commit.passive_context)] <
+                    multiplayer_battle_commit.passive_serial) {
+            int event_role = multiplayer_battle_commit.passive_role;
+            int event_member = multiplayer_battle_commit.passive_member;
+            int event_context = multiplayer_battle_commit.passive_context;
+            int event_side = multiplayer_battle_passive_role_screen_side(event_role);
+            if (!fightstg_events_force_regen_now((u8)(event_side << 4), event_member, event_context)) {
+                port_log("multiplayer: no free event slot for peer regen role=%d member=%d context=%d; applying snapshot",
+                         event_role, event_member, event_context);
+                multiplayer_battle_apply_commit();
+            } else {
+                if (next_event_type == 6 && ((next_event_side >> 4) & 1) == event_side &&
+                    next_event_member == event_member && next_event_context == event_context) {
+                    port_log("multiplayer: playing peer regen before applying commit role=%d member=%d context=%d serial=%u amount=%d",
+                             event_role, event_member, event_context, multiplayer_battle_commit.passive_serial,
+                             multiplayer_battle_commit.passive_amount);
+                    return 1;
+                }
+                return 0;
+            }
+        } else {
+            multiplayer_battle_apply_commit();
+        }
     }
     multiplayer_battle_sync_remote_model();
     if (multiplayer_battle_pending_commit_ack) return 0;
+    if (multiplayer_battle_passive_waiting_commit) return 0;
     return multiplayer_battle_pending_turn || multiplayer_battle_result_pending ||
-        multiplayer_battle_disconnect_expired;
+        multiplayer_battle_disconnect_expired ||
+        (!multiplayer_battle_passive_waiting_commit && (next_event_type == 5 || next_event_type == 6));
 }
 
 /* Called after take_next removed an event. TURN frames choose whose action
@@ -2976,6 +3083,70 @@ void def_multiplayer_battle_after_event_take(int *event_type) {
                  multiplayer_role_defender ? "defender" : "raider",
                  multiplayer_battle_pending_turn_member, *event_type);
     }
+}
+
+/* A regen event is a passive gear animation outside the action object that
+ * triggered the turn commit. Make the Defender publish its resulting runtime
+ * state only after that event handler and its animation/message have finished.
+ * before_event then waits for the Raider's commit ACK before either peer can
+ * take the following event or open another turn. */
+void def_multiplayer_battle_after_event_complete(int event_type, int event_side,
+                                                 int event_member, int event_context, int event_amount) {
+    int screen_side;
+    int role;
+    int context_index;
+    uint32_t serial;
+    if (!multiplayer_battle_engine_active || !multiplayer_battle_active || event_type != 6 ||
+        event_member < 0 || event_member >= DW3_MP_BATTLE_PARTY_MAX) return;
+    screen_side = (event_side >> 4) & 1;
+    role = screen_side == 0 ? (multiplayer_role_defender ? 0 : 1) :
+                              (multiplayer_role_defender ? 1 : 0);
+    context_index = multiplayer_battle_passive_context_index(event_context);
+    serial = ++multiplayer_battle_passive_completed[role][event_member][context_index];
+    if (multiplayer_role_defender) {
+        multiplayer_battle_outgoing_passive_type = 6;
+        multiplayer_battle_outgoing_passive_role = role;
+        multiplayer_battle_outgoing_passive_member = event_member;
+        multiplayer_battle_outgoing_passive_context = event_context;
+        multiplayer_battle_outgoing_passive_serial = serial;
+        multiplayer_battle_outgoing_passive_amount = event_amount;
+        multiplayer_battle_turn_dirty = 1;
+        multiplayer_battle_waiting_for_next_turn = 1;
+        port_log("multiplayer: authoritative regen animation complete role=%d member=%d context=%d serial=%u amount=%d turn=%u",
+                 role, event_member, event_context, serial, event_amount, multiplayer_battle_turn_id);
+    } else {
+        /* Local gear regen is never independently scheduled on the Raider, so a
+         * context-0 event here was forced by the matching Defender commit. Remove
+         * its recurring queue entry; each later regen tick is authoritative too. */
+        if (event_context == 0 && fightstg_events.taken >= 0 && fightstg_events.taken < 99) {
+            FightstgEvent *event = &fightstg_events.events[fightstg_events.taken];
+            if (event->type == 6 && event->args[0] == event_side &&
+                event->args[1] == event_member && event->args[2] == event_context)
+                event->type = 0;
+        }
+        multiplayer_battle_passive_waiting_commit = 1;
+        port_log("multiplayer: local regen animation complete role=%d member=%d context=%d serial=%u amount=%d; waiting for Defender commit",
+                 role, event_member, event_context, serial, event_amount);
+    }
+}
+
+int def_multiplayer_battle_passive_regen_amount(int event_side, int event_member, int event_context,
+                                                int *amount) {
+    int screen_side;
+    int role;
+    if (!multiplayer_battle_engine_active || !multiplayer_battle_active || multiplayer_role_defender ||
+        !multiplayer_battle_pending_commit || multiplayer_battle_commit.passive_type != 6 || amount == NULL ||
+        event_member != multiplayer_battle_commit.passive_member ||
+        event_context != multiplayer_battle_commit.passive_context ||
+        multiplayer_battle_commit.passive_serial == 0) return 0;
+    screen_side = (event_side >> 4) & 1;
+    role = screen_side == 0 ? 1 : 0;
+    if (role != multiplayer_battle_commit.passive_role ||
+        multiplayer_battle_passive_completed[role][event_member]
+            [multiplayer_battle_passive_context_index(event_context)] >=
+            multiplayer_battle_commit.passive_serial) return 0;
+    *amount = multiplayer_battle_commit.passive_amount;
+    return 1;
 }
 
 int def_multiplayer_battle_submit_command(int *command, int *arg, int *arg2, int *team_tech) {
@@ -3179,9 +3350,11 @@ void def_multiplayer_battle_apply_local_roster(void) {
     }
 #if defined(_WIN32)
     if (multiplayer_battle_engine_active && multiplayer_debug_kimeramon_active &&
-        multiplayer_battle_local_roster.count == DW3_MP_BATTLE_PARTY_MAX) {
-        const Dw3MpBattleMember *source = &multiplayer_battle_local_roster.members[2];
-        FightstgMember *target = &fightstg_battle.state.members[0][2];
+        multiplayer_battle_local_roster.count > MULTIPLAYER_DEBUG_KIMERAMON_SLOT) {
+        const Dw3MpBattleMember *source =
+            &multiplayer_battle_local_roster.members[MULTIPLAYER_DEBUG_KIMERAMON_SLOT];
+        FightstgMember *target =
+            &fightstg_battle.state.members[0][MULTIPLAYER_DEBUG_KIMERAMON_SLOT];
         target->digimon = (s16)source->species;
         target->base_digimon = (s16)source->base_species;
         target->hp = target->max_hp = (s16)source->max_hp;
@@ -3193,7 +3366,7 @@ void def_multiplayer_battle_apply_local_roster(void) {
         target->boosted = 0;
         target->modifiers[0] = target->modifiers[1] = target->modifiers[2] = target->modifiers[3] = 0;
         target->item = -1;
-        port_log("multiplayer debug: loaded Bk Kimeramon into player battle slot 3; save party remains intact");
+        port_log("multiplayer debug: loaded Bk Kimeramon into player battle slot 2; save party remains intact");
     }
 #endif
 }
@@ -3204,14 +3377,14 @@ int def_multiplayer_battle_debug_player_stats(int side, int member, void *stats_
     const Dw3MpBattleMember *source;
     int i;
     if (!multiplayer_battle_engine_active || !multiplayer_debug_kimeramon_active ||
-        side != 0 || member != 2 || out == NULL) return 0;
-    source = &multiplayer_battle_local_roster.members[2];
+        side != 0 || member != MULTIPLAYER_DEBUG_KIMERAMON_SLOT || out == NULL) return 0;
+    source = &multiplayer_battle_local_roster.members[MULTIPLAYER_DEBUG_KIMERAMON_SLOT];
     out->level = (s16)source->level;
     for (i = 0; i < 5; i++) out->stats[i] = (s16)source->stats[i];
     for (i = 0; i < DW3_MP_BATTLE_RESIST_COUNT; i++) out->resists[i] = (s16)source->resists[i];
     out->type = records_get_digimon_func(237)->type;
-    out->status = fightstg_battle.state.members[0][2].status;
-    out->power_up = (u8)fightstg_battle.state.members[0][2].power_up;
+    out->status = fightstg_battle.state.members[0][MULTIPLAYER_DEBUG_KIMERAMON_SLOT].status;
+    out->power_up = (u8)fightstg_battle.state.members[0][MULTIPLAYER_DEBUG_KIMERAMON_SLOT].power_up;
     return 1;
 #else
     (void)side;
@@ -3303,18 +3476,26 @@ void *def_multiplayer_battle_enemy_record(int id) {
 
 int def_multiplayer_battle_debug_is_party_member(int member) {
 #if defined(_WIN32)
-    return multiplayer_battle_engine_active && multiplayer_debug_kimeramon_active && member == 2;
+    return multiplayer_battle_engine_active && multiplayer_debug_kimeramon_active &&
+        member == MULTIPLAYER_DEBUG_KIMERAMON_SLOT;
 #else
     (void)member;
     return 0;
 #endif
 }
 
+int def_multiplayer_battle_remote_equipment(int member, int slot) {
+    if (!multiplayer_battle_engine_active || !multiplayer_battle_remote_roster_received || member < 0 ||
+        member >= (int)multiplayer_battle_remote_roster.count ||
+        slot < 0 || slot >= DW3_MP_BATTLE_EQUIPMENT_COUNT) return 0;
+    return multiplayer_battle_remote_roster.members[member].equipment[slot];
+}
+
 int def_multiplayer_battle_debug_technique(int member, int *technique) {
 #if defined(_WIN32)
     const Dw3MpBattleMember *source;
     if (!def_multiplayer_battle_debug_is_party_member(member) || technique == NULL ||
-        multiplayer_battle_local_roster.count != DW3_MP_BATTLE_PARTY_MAX) return 0;
+        multiplayer_battle_local_roster.count <= MULTIPLAYER_DEBUG_KIMERAMON_SLOT) return 0;
     source = &multiplayer_battle_local_roster.members[member];
     if (source->techniques[0] <= 0 || source->techniques[0] >= 0x200) return 0;
     *technique = source->techniques[0];
@@ -3405,6 +3586,41 @@ int def_multiplayer_battle_is_pvp(void) {
     return multiplayer_battle_engine_active;
 }
 
+int def_multiplayer_battle_random_range(int kind, int side, int member, int technique,
+                                        int context, int range) {
+    uint32_t value;
+    int side_index = side != 0;
+    int target_index = 1 - side_index;
+    int target_member;
+    int defender_actor;
+    const FightstgMember *actor;
+    const FightstgMember *target;
+
+    if (!multiplayer_battle_engine_active || !multiplayer_battle_active || range <= 0 ||
+        member < 0 || member >= DW3_MP_BATTLE_PARTY_MAX) return -1;
+    target_member = fightstg_battle.state.current[target_index];
+    if (target_member < 0 || target_member >= DW3_MP_BATTLE_PARTY_MAX) return -1;
+    actor = &fightstg_battle.state.members[side_index][member];
+    target = &fightstg_battle.state.members[target_index][target_member];
+    defender_actor = side_index ? !multiplayer_role_defender : multiplayer_role_defender;
+
+    value = multiplayer_battle_id ^ (multiplayer_battle_turn_id * 0x9E3779B9u);
+    value ^= (uint32_t)(kind + 1) * 0x85EBCA6Bu;
+    value ^= (uint32_t)(defender_actor ? 1 : 2) * 0xC2B2AE35u;
+    value ^= (uint32_t)(member + 1) * 0x27D4EB2Fu;
+    value ^= (uint32_t)(target_member + 1) * 0x165667B1u;
+    value ^= (uint32_t)(actor->digimon & 0xFFFF) << 16;
+    value ^= (uint32_t)(target->digimon & 0xFFFF);
+    value ^= (uint32_t)technique * 0x7FEB352Du;
+    value ^= (uint32_t)context * 0x846CA68Bu;
+    value ^= value >> 16;
+    value *= 0x7FEB352Du;
+    value ^= value >> 15;
+    value *= 0x846CA68Bu;
+    value ^= value >> 16;
+    return (int)(value % (uint32_t)range);
+}
+
 int def_multiplayer_battle_local_is_raider(void) {
     return multiplayer_battle_engine_active && !multiplayer_role_defender;
 }
@@ -3447,6 +3663,14 @@ void def_multiplayer_battle_finish(void) {
     multiplayer_battle_abort_event_queued = 0;
     multiplayer_battle_grace_deadline_ms = 0;
     multiplayer_battle_turn_dirty = 0;
+    multiplayer_battle_passive_waiting_commit = 0;
+    memset(multiplayer_battle_passive_completed, 0, sizeof(multiplayer_battle_passive_completed));
+    multiplayer_battle_outgoing_passive_type = 0;
+    multiplayer_battle_outgoing_passive_role = 0;
+    multiplayer_battle_outgoing_passive_member = 0;
+    multiplayer_battle_outgoing_passive_context = 0;
+    multiplayer_battle_outgoing_passive_serial = 0;
+    multiplayer_battle_outgoing_passive_amount = 0;
     multiplayer_battle_pending_turn = 0;
     multiplayer_battle_pending_command = 0;
     multiplayer_battle_local_forced_switch_open = 0;
@@ -5141,7 +5365,7 @@ void def_player_raider_frame(void) {
                 !multiplayer_battle_setup && !multiplayer_battle_engine_active &&
                 !fieldstg_stage.menu_open && !fieldstg_stage.battle_starting) {
                 multiplayer_debug_kimeramon_armed = !multiplayer_debug_kimeramon_armed;
-                port_log("multiplayer debug: Bk Kimeramon player party slot 3 %s; press O to toggle before contact",
+                port_log("multiplayer debug: Bk Kimeramon player party slot 2 %s; press O to toggle before contact",
                          multiplayer_debug_kimeramon_armed ? "armed" : "disarmed");
             }
         }

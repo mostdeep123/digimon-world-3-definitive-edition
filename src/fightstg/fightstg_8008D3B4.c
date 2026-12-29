@@ -25,6 +25,10 @@
 #include "fightstg.h"
 #include "psyq/gtemac.h"
 
+#ifdef PC_PORT
+static s32 fightstg_events_order_key(const FightstgEvent *event);
+#endif
+
 /* The pad the technique and item menus read: the PS1's own, and on the host also the confirm press that battle_menu's
  * buffer_input gives (port_bm_take_confirm; 0 when there is none). A macro because LOOP_BLOCK's arguments cannot hold #ifdef. */
 #ifdef PC_PORT
@@ -1345,6 +1349,24 @@ void fightstg_counter_update(FightstgCounter *obj, FightstgMessage **data) {
                 }
             }
         } else {
+#ifdef PC_PORT
+            if (def_multiplayer_battle_is_pvp()) {
+                RecordsDigimon *form;
+                values = fightstg_rules.get_stats(0x10, 1, fightstg_battle.state.current[1]);
+                if (values->counter == 0 || fightstg_rules.roll_counter(0x10, obj->damage_taken) == 0) {
+                    obj->base.state = OBJECT_STATE_DONE;
+                    break;
+                }
+                form = records_get_digimon_func(member->digimon);
+                obj->tech = form != NULL ? form->techniques[0] : 0;
+                if (obj->tech <= 0 || obj->tech >= 0x200) {
+                    obj->base.state = OBJECT_STATE_DONE;
+                    break;
+                }
+                obj->base.step = 1;
+            } else
+#endif
+            {
             digimon = fightstg_enemy_records.get(member->digimon);
             if (digimon->counter_condition == 0) {
                 obj->base.state = OBJECT_STATE_DONE;
@@ -1359,6 +1381,7 @@ void fightstg_counter_update(FightstgCounter *obj, FightstgMessage **data) {
             if (n == 1) {
                 obj->tech = fightstg_enemy_records.get((fightstg_battle.state.members[1] + fightstg_battle.state.current[1])->digimon)->tech;
                 obj->base.step = n;
+            }
             }
         }
         *data = fightstg_message_create();
@@ -12036,27 +12059,58 @@ void fightstg_events_add_first(FightstgNewEvent *event) {
     fightstg_events_add(event);
 }
 
-s32 fightstg_events_take_next(void) {
-    FightstgEvent *event;
+static s32 fightstg_events_next_index(void) {
     s32 i;
     s32 min = 0x7FFF;
     s32 next = -1;
-    s32 delay;
-    s32 type;
+    s32 replace;
 
     for (i = 0; i < 99; i++) {
         if (fightstg_events.events[i].type != 0) {
-            if (next != -1 && fightstg_events.events[i].delay <= fightstg_events.events[next].delay
-                && (fightstg_events.events[next].type == 2 || fightstg_events.events[next].type == 3)) {
+            if (next == -1 || fightstg_events.events[i].delay < min) {
                 next = i;
                 min = fightstg_events.events[i].delay;
-            }
-            if (fightstg_events.events[i].delay < min) {
-                next = i;
-                min = fightstg_events.events[i].delay;
+            } else if (fightstg_events.events[i].delay == min) {
+                replace = 0;
+#ifdef PC_PORT
+                if (def_multiplayer_battle_is_pvp()) {
+                    s32 candidate_is_turn = fightstg_events.events[i].type == 2 ||
+                                            fightstg_events.events[i].type == 3;
+                    s32 selected_is_turn = fightstg_events.events[next].type == 2 ||
+                                           fightstg_events.events[next].type == 3;
+                    if (candidate_is_turn != selected_is_turn)
+                        replace = !candidate_is_turn; /* Finish passive animations before a tied turn. */
+                    else
+                        replace = fightstg_events_order_key(&fightstg_events.events[i]) <
+                                  fightstg_events_order_key(&fightstg_events.events[next]);
+                } else
+#endif
+                if (fightstg_events.events[next].type == 2 || fightstg_events.events[next].type == 3) {
+                    /* Preserve the original tie behavior outside PvP. */
+                    replace = 1;
+                }
+                if (replace) next = i;
             }
         }
     }
+    return next;
+}
+
+s32 fightstg_events_peek_next(s32 *side, s32 *member, s32 *context) {
+    s32 next = fightstg_events_next_index();
+    if (side != NULL) *side = next < 0 ? -1 : fightstg_events.events[next].args[0];
+    if (member != NULL) *member = next < 0 ? -1 : fightstg_events.events[next].args[1];
+    if (context != NULL) *context = next < 0 ? 0 : fightstg_events.events[next].args[2];
+    return next < 0 ? 0 : fightstg_events.events[next].type;
+}
+
+s32 fightstg_events_take_next(void) {
+    FightstgEvent *event;
+    s32 i;
+    s32 next = fightstg_events_next_index();
+    s32 delay;
+    s32 type;
+
     if (next == -1) {
         return 0;
     }
@@ -12141,23 +12195,69 @@ typedef struct FightstgDelayFormula {
 
 extern FightstgDelayFormula fightstg_events_delay_formulas[];
 
+/* Event timing is part of the PvP simulation: both clients must enqueue and
+ * consume passive/status events in the same order. Keep the disc's RNG outside
+ * multiplayer and derive PvP timing from the shared battle/turn identity. */
+static s32 fightstg_events_random_range(u8 side, s32 member, s32 kind, s32 context, s32 range) {
+#ifdef PC_PORT
+    s32 synchronized;
+    if (def_multiplayer_battle_is_pvp()) {
+        synchronized = def_multiplayer_battle_random_range(60 + kind, side, member, kind, context, range);
+        if (synchronized >= 0) return synchronized;
+    }
+#else
+    (void)side;
+    (void)member;
+    (void)kind;
+    (void)context;
+#endif
+    return pad_random.next() % range;
+}
+
+#ifdef PC_PORT
+static s32 fightstg_events_order_key(const FightstgEvent *event) {
+    s32 side;
+    s32 member;
+    s32 context;
+    s32 key;
+    if (event->type == 6 && event->args[3] == -1) return -1;
+    if (event->type == 2) side = 0;
+    else if (event->type == 3) side = 0x10;
+    else if (event->args[0] == 0x10) side = 0x10;
+    else side = 0;
+    member = (event->type == 2 || event->type == 3)
+                 ? fightstg_battle.state.current[side != 0]
+                 : event->args[1];
+    if (member < 0 || member >= 3) {
+        member = fightstg_battle.state.current[side != 0];
+    }
+    context = event->type == 2 || event->type == 3 ? 0 : event->args[2];
+    key = def_multiplayer_battle_random_range(80, side, member, event->type,
+                                               context, 0x7FFFFFFF);
+    if (key >= 0) return key;
+    return event->type * 100000 + (side != 0 ? 50000 : 0) + member;
+}
+#endif
+
 /* A value by formula kind for side's acting member (and the other side's): mostly random, from the stats
  * blocks of fightstg_rules_get_stats, bounded by fightstg_events_delay_formulas[kind]. */
 s32 fightstg_events_get_delay(u8 side, s32 kind) {
     s32 value;
     s32 attack;
     s32 defense;
+    s32 member = fightstg_battle.state.current[side != 0];
 
     switch (kind) {
     case 2: {
         s32 enemy = side != 0;
         FightstgStats *own = fightstg_rules.get_stats(side, 1, fightstg_battle.state.current[enemy]);
 
-        value = pad_random.next() % fightstg_events_delay_formulas[kind].base + own->stats[2] * 10;
+        value = fightstg_events_random_range(side, member, kind, fightstg_events.status_power,
+                                             fightstg_events_delay_formulas[kind].base) + own->stats[2] * 10;
         break;
     }
     case 8:
-        value = pad_random.next() % 8001;
+        value = fightstg_events_random_range(side, member, kind, fightstg_events.status_power, 8001);
         break;
     case 9: {
         s32 enemy = side != 0;
@@ -12165,7 +12265,8 @@ s32 fightstg_events_get_delay(u8 side, s32 kind) {
         FightstgStats *other =
             fightstg_rules.get_stats((side == 0) << 4, 0, fightstg_battle.state.current[1 - enemy]);
 
-        value = pad_random.next() % fightstg_events_delay_formulas[kind].base;
+        value = fightstg_events_random_range(side, member, kind, fightstg_events.status_power,
+                                             fightstg_events_delay_formulas[kind].base);
         attack = (own->stats[2] + fightstg_events.status_power) * 8 + 3000;
         defense = (other->resists[8] + other->resists[4]) * 8;
         value += attack;
@@ -12178,7 +12279,8 @@ s32 fightstg_events_get_delay(u8 side, s32 kind) {
         FightstgStats *other =
             fightstg_rules.get_stats((side == 0) << 4, 0, fightstg_battle.state.current[1 - enemy]);
 
-        value = pad_random.next() % fightstg_events_delay_formulas[kind].base;
+        value = fightstg_events_random_range(side, member, kind, fightstg_events.status_power,
+                                             fightstg_events_delay_formulas[kind].base);
         attack = (own->stats[2] + fightstg_events.status_power) * 8 + 3000;
         defense = (other->resists[9] + other->resists[3]) * 8;
         value += attack;
@@ -12191,7 +12293,8 @@ s32 fightstg_events_get_delay(u8 side, s32 kind) {
         FightstgStats *other =
             fightstg_rules.get_stats((side == 0) << 4, 0, fightstg_battle.state.current[1 - enemy]);
 
-        value = pad_random.next() % fightstg_events_delay_formulas[kind].base;
+        value = fightstg_events_random_range(side, member, kind, fightstg_events.status_power,
+                                             fightstg_events_delay_formulas[kind].base);
         attack = (own->stats[2] + fightstg_events.status_power) * 8 + 1000;
         defense = (other->resists[10] + other->resists[2]) * 8;
         value += attack;
@@ -12202,7 +12305,8 @@ s32 fightstg_events_get_delay(u8 side, s32 kind) {
         s32 enemy = side != 0;
         FightstgStats *own = fightstg_rules.get_stats(side, 1, fightstg_battle.state.current[enemy]);
 
-        value = pad_random.next() % fightstg_events_delay_formulas[kind].base + 2000 + own->stats[2] * 10;
+        value = fightstg_events_random_range(side, member, kind, fightstg_events.status_power,
+                                             fightstg_events_delay_formulas[kind].base) + 2000 + own->stats[2] * 10;
         break;
     }
     default: {
@@ -12366,8 +12470,38 @@ void fightstg_events_start_regen(u8 side, s32 arg1, s32 arg2) {
         fightstg_new_event.args[0] = side;
         fightstg_new_event.args[1] = arg1;
         fightstg_new_event.args[2] = arg2;
+        fightstg_new_event.args[3] = 0;
         fightstg_events_add(&fightstg_new_event);
     }
+}
+
+int fightstg_events_force_regen_now(u8 side, s32 member, s32 context) {
+    s32 i;
+    for (i = 0; i < 99; i++) {
+        FightstgEvent *event = &fightstg_events.events[i];
+        if (event->type == 6 && event->args[0] == side && event->args[1] == member &&
+            event->args[2] == context) break;
+    }
+    if (i == 99) {
+        fightstg_new_event.type = 6;
+        fightstg_new_event.delay = 0;
+        fightstg_new_event.args[0] = side;
+        fightstg_new_event.args[1] = member;
+        fightstg_new_event.args[2] = context;
+        fightstg_new_event.args[3] = -1; /* PvP: order this forced peer regen first among ties. */
+        fightstg_events_add(&fightstg_new_event);
+        for (i = 0; i < 99; i++) {
+            FightstgEvent *event = &fightstg_events.events[i];
+            if (event->type == 6 && event->args[0] == side && event->args[1] == member &&
+                event->args[2] == context) break;
+        }
+    }
+    if (i >= 0 && i < 99) {
+        fightstg_events.events[i].delay = 0;
+        fightstg_events.events[i].args[3] = -1;
+        return 1;
+    }
+    return 0;
 }
 
 void fightstg_events_set_field_end(s32 delay) {
@@ -12524,7 +12658,7 @@ void fightstg_events_start_seal(s32 id) {
     }
     member = fightstg_battle.state.current[0];
     i = fightstg_events_find_member(fightstg_seal_event_types[kind], 0, member);
-    delay = (pad_random.next() % 101 + 100) * rec->effect_power;
+    delay = (fightstg_events_random_range(0, member, 55, rec->effect_power, 101) + 100) * rec->effect_power;
     if (i >= 0) {
         event = &fightstg_events.events[i];
         event->delay = delay;
@@ -12989,9 +13123,19 @@ void fightstg_action_apply_effect(void) {
     }
 }
 
+static int fightstg_action_side_has_player_gear(u8 side) {
+    if (side == 0) return 1;
+#ifdef PC_PORT
+    return def_multiplayer_battle_is_pvp();
+#else
+    return 0;
+#endif
+}
+
 /* Runs action `id` (record of records_techniques) for `side`: the hit, then its effects (fightstg_action). */
 void fightstg_action_run(u8 side, s32 id) {
     RecordsTechnique *rec;
+    s32 has_player_gear = fightstg_action_side_has_player_gear(side);
 
     heap_funcs.bzero(&fightstg_action, 0x68); /* PC_PORT: a byte count: the state before `run` (pointer-free) */
     rec = &records_techniques[id - 1];
@@ -13013,7 +13157,7 @@ void fightstg_action_run(u8 side, s32 id) {
             fightstg_action.hits[0] = fightstg_rules.roll_hit(side, id);
             fightstg_action.strikes++;
             fightstg_action.damage = fightstg_rules.get_damage(side, id);
-            if (side == 0) {
+            if (has_player_gear) {
                 if (rec->kind < 2) {
                     if (rec->anim_script != 0xB && rec->anim_script != 0xC) {
                         if (fightstg_rules.stats[0].multi_hit != 0) {
@@ -13057,7 +13201,7 @@ void fightstg_action_run(u8 side, s32 id) {
             /* A physical blow the definitive edition casts as magic (def_tech_was_physical) keeps the accessories'
              * on-hit chances the physical branch above gives it. Not the multi-hit: fightstg_action_hit_again rolls
              * the physical formula, so a second hit would land at physical damage. */
-            if (side == 0 && rec->kind < 2 && rec->anim_script != 0xB && rec->anim_script != 0xC &&
+            if (has_player_gear && rec->kind < 2 && rec->anim_script != 0xB && rec->anim_script != 0xC &&
                 fightstg_action.hits[0] != 0 && def_tech_was_physical(id)) {
                 if (fightstg_rules.stats[0].poison_chance != 0) {
                     fightstg_action_try_poison();
@@ -13305,6 +13449,165 @@ typedef struct FightstgItemBonus {
     /* 0x12 */ u8 strong_type;
 } FightstgItemBonus;
 
+static s32 fightstg_rules_random_value(s32 kind, u8 side, s32 member, s32 technique,
+                                       s32 context, s32 range) {
+#ifdef PC_PORT
+    s32 synchronized;
+    if (def_multiplayer_battle_is_pvp()) {
+        synchronized = def_multiplayer_battle_random_range(kind, side, member, technique, context, range);
+        if (synchronized >= 0) return synchronized;
+    }
+#else
+    (void)kind;
+    (void)side;
+    (void)member;
+    (void)technique;
+    (void)context;
+#endif
+    return pad_random.next() % range;
+}
+
+/* Apply the battle-time bonuses that are read directly from equipment. PvP
+ * receives the opponent's six equipment IDs in its roster and uses this same
+ * calculation, so both simulations see the same counters, procs, and defenses. */
+static void fightstg_rules_apply_equipment(FightstgStats *out, const s32 equipment[6], s32 multiplayer_pvp) {
+    FightstgItemBonus *item;
+    RecordsItem *entry;
+    s32 i, n, found;
+
+    for (i = 0; i < 2; i++) {
+        s32 id = equipment[4 + i];
+        if (id <= 0 || id > 402) continue;
+        entry = records_funcs.get_item(id);
+        if (entry == NULL || entry->data == NULL) continue;
+        item = entry->data;
+        if (item->kind == 0x11) out->resists[7] = item->value;
+        else if (item->kind == 0x12) out->resists[8] = item->value;
+        else if (item->kind == 0x13) out->resists[9] = item->value;
+        else if (item->kind == 0x14) out->resists[10] = item->value;
+        else if (item->kind == 0x15) out->resists[11] = item->value;
+    }
+
+    n = 0;
+    for (i = 0; i < 4; i++) {
+        s32 id = equipment[i];
+        if (id <= 0 || id > 402) continue;
+        entry = records_funcs.get_item(id);
+        if (entry == NULL || entry->data == NULL) continue;
+        item = entry->data;
+        if (entry->type >= 2 && entry->type <= 14) {
+            out->accuracy += item->accuracy;
+            if (item->strong_type >= 2 && n < 3) out->strong_types[n++] = item->strong_type;
+        } else if (item->status_chance != 0) {
+            out->evasion += item->status_chance;
+        }
+    }
+
+    found = 0;
+    for (i = 0; i < 4; i++) {
+        s32 id = equipment[i];
+        if (i == 1 || id <= 0 || id > 402) continue;
+        entry = records_funcs.get_item(id);
+        if (entry == NULL || entry->data == NULL) continue;
+        item = entry->data;
+        if (id == 0x97) {
+            out->poison_chance = item->status_chance;
+            out->poison_power = item->status_power;
+            found = 1;
+        } else if (id == 0xD2) {
+            out->paralysis_chance = item->status_chance;
+            out->paralysis_power = item->status_power;
+            found = 1;
+        } else if (id == 0xB4 || id == 0xC2) {
+            out->confusion_chance = item->status_chance;
+            out->confusion_power = item->status_power;
+            found = 1;
+        } else if (id == 0x6D || id == 0xBA) {
+            out->knockout_chance = item->status_chance;
+            out->knockout_power = item->status_power;
+            found = 1;
+        } else if (id == 0x5E || id == 0x93 || id == 0xAD) {
+            out->drain_chance = item->status_chance;
+            out->drain_power = item->status_power;
+            found = 1;
+        } else if (id == 0x96 || id == 0xBF) {
+            out->critical = item->status_power;
+            found = 1;
+        }
+    }
+
+    /* PvP simulates both party rosters on each peer. Keep a weapon's on-hit
+     * proc and independent crest passives available together there; preserve
+     * the original single-player precedence outside PvP. */
+    if (!found || multiplayer_pvp) {
+        for (i = 0; i < 2; i++) {
+            s32 id = equipment[4 + i];
+            if (id == 0x13C) {
+                out->multi_hit = 1;
+            } else if (id == 0x13D || id == 0x13E) {
+                entry = records_funcs.get_item(id);
+                if (entry == NULL || entry->data == NULL) continue;
+                item = entry->data;
+                if (id == 0x13D) out->critical = item->value;
+                else out->counter = item->value;
+            }
+        }
+    }
+
+    for (i = 0; i < 2; i++) {
+        s32 id = equipment[4 + i];
+        if (id >= 0x153 && id <= 0x167
+#ifdef PC_PORT
+            && !def_on()
+#endif
+        ) {
+            entry = records_funcs.get_item(id);
+            if (entry == NULL || entry->data == NULL) continue;
+            item = entry->data;
+            if (id < 0x156) out->attack_element = 2;
+            else if (id < 0x159) out->attack_element = 3;
+            else if (id < 0x15C) out->attack_element = 4;
+            else if (id < 0x15F) out->attack_element = 5;
+            else if (id < 0x162) out->attack_element = 6;
+            else if (id < 0x165) out->attack_element = 7;
+            else out->attack_element = 8;
+            out->attack_element_power = item->value;
+        } else if (id >= 0x145 && id <= 0x146) {
+            entry = records_funcs.get_item(id);
+            if (entry != NULL && entry->data != NULL) {
+                item = entry->data;
+                out->guard = item->value;
+            }
+        } else if (id >= 0x14B && id <= 0x14C) {
+            entry = records_funcs.get_item(id);
+            if (entry != NULL && entry->data != NULL) {
+                item = entry->data;
+                out->accuracy += item->value;
+            }
+        } else if (id >= 0x14D && id <= 0x14E) {
+            entry = records_funcs.get_item(id);
+            if (entry != NULL && entry->data != NULL) {
+                item = entry->data;
+                out->evasion += item->value;
+            }
+        } else if (id >= 0x14F && id <= 0x150) {
+            entry = records_funcs.get_item(id);
+            if (entry != NULL && entry->data != NULL) {
+                item = entry->data;
+                out->escape = item->value;
+            }
+        } else if (id == 0x13F) {
+            out->no_escape = 1;
+        } else if (id >= 0x147 && id <= 0x148) {
+            entry = records_funcs.get_item(id);
+            if (entry != NULL && entry->data != NULL) {
+                item = entry->data;
+                out->steal = item->value;
+            }
+        }
+    }
+}
+
 /* An enemy's stats: its record's, scaled by the fight's strength for it, plus the member's modifiers. */
 static inline void fightstg_rules_get_enemy_stats(FightstgStats *out, FightstgMember *m, s32 member) {
     FightstgEnemyRecord *enemy;
@@ -13360,12 +13663,8 @@ FightstgStats *fightstg_rules_get_stats(u8 side, s32 first, s32 member) {
     RecordsDigimon *rec;
     RecordsDigimon *form;
     GamestateRecord *digimon;
-    RecordsItem *entry;
-    FightstgItemBonus *item;
     s32 id;
     s16 *p;
-    s32 n;
-    s32 found;
     s32 i;
 
     if (first) {
@@ -13431,131 +13730,16 @@ FightstgStats *fightstg_rules_get_stats(u8 side, s32 first, s32 member) {
         }
         out->status = m->status;
         digimon = gamestate_data.funcs.get_record(id);
-        p = &digimon->equipment[4];
-        for (i = 0; i < 2; i++) {
-            if (p[i] != 0) {
-                item = records_funcs.get_item(p[i])->data;
-                if (item->kind == 0x11) {
-                    out->resists[7] = item->value;
-                } else if (item->kind == 0x12) {
-                    out->resists[8] = item->value;
-                } else if (item->kind == 0x13) {
-                    out->resists[9] = item->value;
-                } else if (item->kind == 0x14) {
-                    out->resists[10] = item->value;
-                } else if (item->kind == 0x15) {
-                    out->resists[11] = item->value;
-                }
-            }
-        }
-        p = digimon->equipment;
         out->type = records_get_digimon_func(m->digimon)->type;
         out->power_up = m->power_up;
-        n = 0;
-        for (i = 0; i < 4; i++) {
-            if (p[i] > 0) {
-                entry = records_funcs.get_item(p[i]);
-                if (entry->type >= 2 && entry->type <= 14) {
-                    item = entry->data;
-                    out->accuracy += item->accuracy;
-                    if (item->strong_type >= 2) {
-                        out->strong_types[n++] = item->strong_type;
-                    }
-                } else {
-                    item = entry->data;
-                    if (item->status_chance != 0) {
-                        out->evasion += item->status_chance;
-                    }
-                }
-            }
-        }
-        found = 0;
-        for (i = 0; i < 4; i++) {
-            if (i != 1 && p[i] > 0) {
-                item = records_funcs.get_item(p[i])->data;
-                if (p[i] == 0x97) {
-                    out->poison_chance = item->status_chance;
-                    out->poison_power = item->status_power;
-                    found = 1;
-                } else if (p[i] == 0xD2) {
-                    out->paralysis_chance = item->status_chance;
-                    out->paralysis_power = item->status_power;
-                    found = 1;
-                } else if (p[i] == 0xB4 || p[i] == 0xC2) {
-                    out->confusion_chance = item->status_chance;
-                    out->confusion_power = item->status_power;
-                    found = 1;
-                } else if (p[i] == 0x6D || p[i] == 0xBA) {
-                    out->knockout_chance = item->status_chance;
-                    out->knockout_power = item->status_power;
-                    found = 1;
-                } else if (p[i] == 0x5E || p[i] == 0x93 || p[i] == 0xAD) {
-                    out->drain_chance = item->status_chance;
-                    out->drain_power = item->status_power;
-                    found = 1;
-                } else if (p[i] == 0x96 || p[i] == 0xBF) {
-                    out->critical = item->status_power;
-                    found = 1;
-                }
-            }
-        }
-        if (!found) {
-            p = &digimon->equipment[4];
-            for (i = 0; i < 2; i++) {
-                if (p[i] == 0x13C) {
-                    out->multi_hit = 1;
-                } else if (p[i] == 0x13D) {
-                    item = records_funcs.get_item(0x13D)->data;
-                    out->critical = item->value;
-                } else if (p[i] == 0x13E) {
-                    item = records_funcs.get_item(0x13E)->data;
-                    out->counter = item->value;
-                }
-            }
-        }
-        p = &digimon->equipment[4];
-        for (i = 0; i < 2; i++) {
-            if (p[i] >= 0x153 && p[i] <= 0x167
+        {
+            s32 equipment[6];
+            s32 multiplayer_pvp = 0;
 #ifdef PC_PORT
-                && !def_on()
+            multiplayer_pvp = def_multiplayer_battle_is_pvp();
 #endif
-            ) {
-                item = records_funcs.get_item(p[i])->data;
-                if (p[i] < 0x156) {
-                    out->attack_element = 2;
-                } else if (p[i] < 0x159) {
-                    out->attack_element = 3;
-                } else if (p[i] < 0x15C) {
-                    out->attack_element = 4;
-                } else if (p[i] < 0x15F) {
-                    out->attack_element = 5;
-                } else if (p[i] < 0x162) {
-                    out->attack_element = 6;
-                } else if (p[i] < 0x165) {
-                    out->attack_element = 7;
-                } else if (p[i] < 0x168) {
-                    out->attack_element = 8;
-                }
-                out->attack_element_power = item->value;
-            } else if (p[i] >= 0x145 && p[i] <= 0x146) {
-                item = records_funcs.get_item(p[i])->data;
-                out->guard = item->value;
-            } else if (p[i] >= 0x14B && p[i] <= 0x14C) {
-                item = records_funcs.get_item(p[i])->data;
-                out->accuracy += item->value;
-            } else if (p[i] >= 0x14D && p[i] <= 0x14E) {
-                item = records_funcs.get_item(p[i])->data;
-                out->evasion += item->value;
-            } else if (p[i] >= 0x14F && p[i] <= 0x150) {
-                item = records_funcs.get_item(p[i])->data;
-                out->escape = item->value;
-            } else if (p[i] == 0x13F) {
-                item = records_funcs.get_item(p[i])->data;
-                out->no_escape = 1;
-            } else if (p[i] >= 0x147 && p[i] <= 0x148) {
-                item = records_funcs.get_item(p[i])->data;
-                out->steal = item->value;
-            }
+            for (i = 0; i < 6; i++) equipment[i] = digimon->equipment[i];
+            fightstg_rules_apply_equipment(out, equipment, multiplayer_pvp);
         }
 #ifdef PC_PORT
         def_apply_resist_mod(0, member, out); /* an enemy's Resist Down lowers the party's affinities */
@@ -13565,6 +13749,11 @@ FightstgStats *fightstg_rules_get_stats(u8 side, s32 first, s32 member) {
         m = &fightstg_battle.state.members[1][member];
         fightstg_rules_get_enemy_stats(out, m, member);
 #ifdef PC_PORT
+        if (def_multiplayer_battle_is_pvp()) {
+            s32 equipment[6];
+            for (i = 0; i < 6; i++) equipment[i] = def_multiplayer_battle_remote_equipment(member, i);
+            fightstg_rules_apply_equipment(out, equipment, 1);
+        }
         def_persona_apply(member, out);       /* the enemy personas: its phase's resistances */
         def_apply_resist_mod(1, member, out); /* definitive combat: Resist Down / Mega Break */
 #endif
@@ -13644,7 +13833,8 @@ s32 fightstg_rules_scale_damage(side, id, base)
         value = value * 4 / 10;
     }
     if (fightstg_rules_roll_critical(side, id) != 0) {
-        value += value * ((pad_random.next() & 0x3F) + 0x20) / 64;
+        value += value * (fightstg_rules_random_value(30, side,
+            fightstg_battle.state.current[side != 0], id, base, 64) + 0x20) / 64;
     }
     if (target->guard != 0) {
         value -= target->guard;
@@ -13762,7 +13952,8 @@ s32 fightstg_rules_get_special_damage(u8 side, s32 id) {
         value += value / 2;
     }
     if (fightstg_rules_roll_special_critical(side, id) != 0) {
-        value += value * (pad_random.next() % 65 + 0x20) / 64;
+        value += value * (fightstg_rules_random_value(31, side,
+            fightstg_battle.state.current[side != 0], id, base, 65) + 0x20) / 64;
     }
     if (target->guard != 0) {
         value -= target->guard;
@@ -13888,9 +14079,9 @@ s32 fightstg_rules_get_regen(u8 side, s32 member, s32 arg2) {
         m = &fightstg_battle.state.members[1][member];
     }
     if (arg2 != 0) {
-        value = m->max_hp * (pad_random.next() % 9 + 8) / 128;
+        value = m->max_hp * (fightstg_rules_random_value(32, side, member, arg2, m->hp, 9) + 8) / 128;
     } else {
-        value = m->max_hp * (pad_random.next() % 5 + 4) / 128;
+        value = m->max_hp * (fightstg_rules_random_value(32, side, member, arg2, m->hp, 5) + 4) / 128;
     }
     if (value >= 10000) {
         value = 9999;
@@ -13955,7 +14146,7 @@ s32 fightstg_rules_roll_critical(u8 side, s32 id) {
     if (m->status & 4) {
         chance += m->confusion_power >> 1;
     }
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(33, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_special_critical(u8 side, s32 id) {
@@ -13992,7 +14183,7 @@ s32 fightstg_rules_roll_special_critical(u8 side, s32 id) {
     if (m->status & 4) {
         chance += m->confusion_power >> 1;
     }
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(34, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_hit(u8 side, s32 id) {
@@ -14023,7 +14214,7 @@ s32 fightstg_rules_roll_hit(u8 side, s32 id) {
         }
 #endif
         if (fightstg_battle.state.type == 6) {
-            return (pad_random.next() & 0x7F) >= 0x2B;
+            return fightstg_rules_random_value(35, side, fightstg_battle.state.current[side != 0], id, 0, 128) >= 0x2B;
         }
         diff = stats->stats[4] + stats->accuracy - target->stats[4];
         level = stats->level - target->level;
@@ -14040,7 +14231,7 @@ s32 fightstg_rules_roll_hit(u8 side, s32 id) {
             chance = 0x20;
         }
     }
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(36, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_special_hit(u8 side, s32 id) {
@@ -14070,12 +14261,12 @@ s32 fightstg_rules_roll_special_hit(u8 side, s32 id) {
     }
 #endif
     if (side == 0 && fightstg_battle.state.type == 6) {
-        return (pad_random.next() & 0x7F) >= 0x2B;
+        return fightstg_rules_random_value(37, side, fightstg_battle.state.current[side != 0], id, 0, 128) >= 0x2B;
     }
     diff = stats->stats[3] - target->stats[3];
     level = stats->level - target->level;
     chance = rec->accuracy + rec->accuracy * (diff / 8 + level) / 128;
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(38, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_poison(u8 side, s32 id) {
@@ -14117,7 +14308,7 @@ s32 fightstg_rules_roll_poison(u8 side, s32 id) {
     if (chance >= 0x80) {
         chance = 0x7F;
     }
-    if ((pad_random.next() & 0x7F) < chance) {
+    if (fightstg_rules_random_value(39, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance) {
         return amount;
     }
     return 0;
@@ -14155,7 +14346,7 @@ s32 fightstg_rules_roll_paralysis(u8 side, s32 id) {
     if (chance >= 0x80) {
         chance = 0x7F;
     }
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(40, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_confusion(u8 side, s32 id) {
@@ -14194,7 +14385,7 @@ s32 fightstg_rules_roll_confusion(u8 side, s32 id) {
     if (chance >= 0x80) {
         chance = 0x7F;
     }
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(41, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_sleep(u8 side, s32 id) {
@@ -14229,7 +14420,7 @@ s32 fightstg_rules_roll_sleep(u8 side, s32 id) {
     if (chance >= 0x80) {
         chance = 0x7F;
     }
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(42, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_knockout(u8 side, s32 id) {
@@ -14264,7 +14455,7 @@ s32 fightstg_rules_roll_knockout(u8 side, s32 id) {
     if (chance >= 0x80) {
         chance = 0x7F;
     }
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(43, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_steal(u8 side, s32 id) {
@@ -14299,7 +14490,7 @@ s32 fightstg_rules_roll_steal(u8 side, s32 id) {
         }
         percent = (rec->effect_chance + stats->steal) * 100 / 64;
         chance = fightstg_enemy_records.get(fightstg_battle.state.members[1][fightstg_battle.state.current[1]].digimon)->drop_rate * ratio * percent / 10000;
-        roll = pad_random.next() % 1024;
+        roll = fightstg_rules_random_value(44, side, fightstg_battle.state.current[side != 0], id, chance, 1024);
         if (roll < chance) {
             return 1;
         }
@@ -14322,7 +14513,7 @@ s32 fightstg_rules_roll_drain(u8 side, s32 id) {
     } else {
         chance = rec->effect_chance;
     }
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(45, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_revert(u8 side, s32 id) {
@@ -14337,7 +14528,7 @@ s32 fightstg_rules_roll_revert(u8 side, s32 id) {
     }
     rec = &records_techniques[id - 1];
     chance = rec->effect_chance;
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(46, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_lower_stat(u8 side, s32 id) {
@@ -14350,27 +14541,29 @@ s32 fightstg_rules_roll_lower_stat(u8 side, s32 id) {
     diff = fightstg_rules.stats[0].stats[3] - fightstg_rules.stats[1].stats[3];
     rec = &records_techniques[id - 1];
     chance = rec->effect_chance + diff / 8;
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(47, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_switch_seal(u8 side, s32 id) {
     RecordsTechnique *rec = &records_techniques[id - 1];
     s32 chance = rec->effect_chance;
 
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(48, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_digivolve_seal(u8 side, s32 id) {
     RecordsTechnique *rec = &records_techniques[id - 1];
     s32 chance = rec->effect_chance;
 
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(49, side, fightstg_battle.state.current[side != 0], id, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_counter(u8 side, s32 damage) {
-    s32 chance = (damage << 6) / (fightstg_battle.state.members[0] + fightstg_battle.state.current[0])->max_hp + 0x20;
+    s32 own = side != 0;
+    s32 chance = (damage << 6) /
+        (fightstg_battle.state.members[own] + fightstg_battle.state.current[own])->max_hp + 0x20;
 
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(50, side, fightstg_battle.state.current[side != 0], 0, damage, 128) < chance;
 }
 
 s32 fightstg_rules_roll_escape(u8 side) {
@@ -14431,7 +14624,7 @@ s32 fightstg_rules_roll_escape(u8 side) {
         }
         chance += (stats->stats[4] - target->stats[4]) / 10;
     }
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(51, side, fightstg_battle.state.current[side != 0], 0, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_wake(u8 side, s32 amount) {
@@ -14458,7 +14651,7 @@ s32 fightstg_rules_roll_wake(u8 side, s32 amount) {
     base = 64 - fightstg_battle.state.members[enemy][fightstg_battle.state.current[enemy]].sleep_power / 2;
     wait = fightstg_events.events[i].delay / 100;
     chance = (amount << 7) / target->stats[1] + base - wait;
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(52, side, fightstg_battle.state.current[side != 0], 0, amount, 128) < chance;
 }
 
 s32 fightstg_rules_roll_confused(u8 side) {
@@ -14475,7 +14668,7 @@ s32 fightstg_rules_roll_confused(u8 side) {
     enemy = side != 0;
     chance = fightstg_battle.state.members[enemy][fightstg_battle.state.current[enemy]].confusion_power -
              (stats->resists[9] + stats->resists[3]) / 8;
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(53, side, fightstg_battle.state.current[side != 0], 0, chance, 128) < chance;
 }
 
 s32 fightstg_rules_roll_paralyzed(u8 side) {
@@ -14495,7 +14688,7 @@ s32 fightstg_rules_roll_paralyzed(u8 side) {
     if (chance < 0x20) {
         chance = 0x20;
     }
-    return (pad_random.next() & 0x7F) < chance;
+    return fightstg_rules_random_value(54, side, fightstg_battle.state.current[side != 0], 0, chance, 128) < chance;
 }
 
 /* The stat (index into FightstgStats.stats) each of a member's modifiers changes. */
@@ -14565,23 +14758,30 @@ s32 fightstg_rules_get_gauge_gain(s32 amount) {
 s32 fightstg_rules_get_tech_cost(u8 side, s32 id) {
     GamestateRecord *digimon;
     s32 cost = records_techniques[(id & 0x1FFF) - 1].mp_cost;
-    s16 item;
+    s16 item = 0;
 
     if (side == 0) {
         digimon = gamestate_data.funcs.get_record(gamestate_data.funcs.get_party_member(fightstg_battle.state.current[0]));
-        item = 0;
-        if (digimon->equipment[4] == 0x143 || digimon->equipment[4] == 0x144) {
-            item = digimon->equipment[4];
+        item = digimon->equipment[4] == 0x143 || digimon->equipment[4] == 0x144 ? digimon->equipment[4] : 0;
+        if (digimon->equipment[5] == 0x143 || digimon->equipment[5] == 0x144) item = digimon->equipment[5];
+    }
+#ifdef PC_PORT
+    else if (def_multiplayer_battle_is_pvp()) {
+        s32 member = fightstg_battle.state.current[1];
+        s32 first = def_multiplayer_battle_remote_equipment(member, 4);
+        s32 second = def_multiplayer_battle_remote_equipment(member, 5);
+        item = first == 0x143 || first == 0x144 ? (s16)first : 0;
+        if (second == 0x143 || second == 0x144) item = (s16)second;
+    }
+#endif
+    if (item != 0) {
+        RecordsItem *entry = records_funcs.get_item(item);
+        if (entry != NULL && entry->data != NULL) {
+            cost -= ((RecordsAccessory *)entry->data)->bonus_value;
+            if (cost <= 0) cost = 1;
         }
-        if (digimon->equipment[5] == 0x143 || digimon->equipment[5] == 0x144) {
-            item = digimon->equipment[5];
-        }
-        if (item != 0) {
-            cost -= ((RecordsAccessory *)records_funcs.get_item(item)->data)->bonus_value;
-            if (cost <= 0) {
-                cost = 1;
-            }
-        }
+    }
+    if (side == 0) {
         if (id & 0x4000) {
             if (cost / 5 != 0) {
                 cost += cost / 5;

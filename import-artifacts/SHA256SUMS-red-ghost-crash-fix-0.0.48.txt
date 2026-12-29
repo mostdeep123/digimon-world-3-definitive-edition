@@ -1,0 +1,5 @@
+7ac5242150354067b72e7f39eac723a8206023dedabe9317534e42e507562c6f  import-artifacts/windows/dw2003.exe
+a606bf667bee28ed19b78749b62384bb27ef8f02f79075eaf6b1768b46e0b784  import-artifacts/windows/dw2003-launcher.exe
+da24bb6049ed2f6c649c89319d1493b917d07fb8073a4d016f33dcfb9dca38a2  import-artifacts/windows/dw2003-updater.exe
+647ea34fe6e85cb20c44d2bf5bfcbc13868cd64bfa06945cd04b6e4a9a89d81d  import-artifacts/android/dw2003-0.0.48-android-armeabi-v7a.apk
+48a35fb3ae9e9be0488696db5fa6c6e3a2f5346609812214ee1722e12e674d17  import-artifacts/android/dw2003-0.0.48-android-arm64-v8a.apk

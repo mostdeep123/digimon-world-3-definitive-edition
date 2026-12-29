@@ -1,2 +1,0 @@
-4ab0e8c0eacf87531a6b6d426df667ec1b88d2baddcc87d1085f99805fdb6c3c  dw2003-0.0.114-android-armeabi-v7a.apk
-b61529ac4205233c46fb4cf0f127533379a7baeab9d92159a00a64319aacb08c  dw2003-0.0.114-android-arm64-v8a.apk

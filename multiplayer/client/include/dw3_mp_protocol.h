@@ -48,6 +48,7 @@ typedef enum Dw3MpBattleMessageKind {
 #define DW3_MP_BATTLE_RESIST_COUNT 7
 #define DW3_MP_BATTLE_PENALTY_COUNT 3
 #define DW3_MP_BATTLE_TECHNIQUE_COUNT 6
+#define DW3_MP_BATTLE_EQUIPMENT_COUNT 6
 #define DW3_MP_BATTLE_MEMBER_VALUE_COUNT 29
 #define DW3_MP_BATTLE_RUNTIME_VALUE_COUNT 19
 
@@ -63,6 +64,7 @@ typedef struct Dw3MpBattleMember {
     int32_t resists[DW3_MP_BATTLE_RESIST_COUNT];
     int32_t penalties[DW3_MP_BATTLE_PENALTY_COUNT];
     int32_t techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT];
+    int32_t equipment[DW3_MP_BATTLE_EQUIPMENT_COUNT];
 } Dw3MpBattleMember;
 
 typedef struct Dw3MpBattleRoster {
@@ -101,6 +103,12 @@ typedef struct Dw3MpBattleCommit {
     uint32_t turn_id;
     char role[DW3_MP_ROLE_MAX];
     int32_t current[2];
+    int32_t passive_type;
+    int32_t passive_role; /* 0: Defender, 1: Raider */
+    int32_t passive_member;
+    int32_t passive_context; /* 0: gear regen, 0xBD: technique regen */
+    uint32_t passive_serial;
+    int32_t passive_amount;
     Dw3MpBattleRuntimeMember members[2][DW3_MP_BATTLE_PARTY_MAX];
 } Dw3MpBattleCommit;
 

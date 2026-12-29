@@ -488,7 +488,8 @@ void stdwtitl_menu_update(StdwtitlMenu *obj) {
             }
             break;
         case 2:
-            if (PAD_PRESSED(3)) {
+            /* Confirm (A) should also leave the Game Over/title prompt. */
+            if (PAD_PRESSED(3) || PAD_PRESSED(13)) {
                 obj->base.next_step(obj);
                 obj->ticks = 0;
                 sound_module.play(0x8004503C);

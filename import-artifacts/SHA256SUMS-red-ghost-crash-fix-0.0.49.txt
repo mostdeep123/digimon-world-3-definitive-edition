@@ -1,0 +1,5 @@
+07ecb3e4a62f1aeabfdd89674ba36cf1e19362b124128645aa6f2785d519ab38  windows/dw2003.exe
+20d93dfc0d7bff7e708cae76ca8f93807c5470ffed16593766290aa99e5c5c81  windows/dw2003-launcher.exe
+da24bb6049ed2f6c649c89319d1493b917d07fb8073a4d016f33dcfb9dca38a2  windows/dw2003-updater.exe
+b9fbf874bc6767923443ce33e3a20fcd1d24b70bc05cdd43d57f5041be1c1118  android/dw2003-0.0.49-android-armeabi-v7a.apk
+0ae99d2ea2695cdca8d6371e16df0210b79f3be73b194fed9381e328e455b238  android/dw2003-0.0.49-android-arm64-v8a.apk

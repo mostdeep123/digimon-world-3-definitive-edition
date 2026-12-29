@@ -1049,8 +1049,13 @@ int def_multiplayer_battle_copy_rosters(struct Dw3MpBattleRoster *local,
                                         struct Dw3MpBattleRoster *remote);
 void def_multiplayer_battle_mark_active(uint32_t battle_id, uint32_t sequence);
 int def_multiplayer_battle_frame(void);
-int def_multiplayer_battle_before_event(void);
+int def_multiplayer_battle_before_event(int next_event_type, int next_event_side, int next_event_member,
+                                       int next_event_context);
 void def_multiplayer_battle_after_event_take(int *event_type);
+void def_multiplayer_battle_after_event_complete(int event_type, int event_side, int event_member,
+                                                int event_context, int event_amount);
+int def_multiplayer_battle_passive_regen_amount(int event_side, int event_member, int event_context,
+                                                int *amount);
 int def_multiplayer_battle_submit_command(int *command, int *arg, int *arg2, int *team_tech);
 int def_multiplayer_battle_take_command(int *command, int *arg, int *arg2, int *team_tech);
 int def_multiplayer_battle_result_ready(void);
@@ -1059,12 +1064,15 @@ int def_multiplayer_battle_waiting_for_authoritative_result(void);
 void def_multiplayer_battle_publish_result(int result);
 void def_multiplayer_battle_apply_local_roster(void);
 int def_multiplayer_battle_debug_player_stats(int side, int member, void *stats_out);
+int def_multiplayer_battle_remote_equipment(int member, int slot);
 void *def_multiplayer_battle_enemy_record(int id);
 const unsigned char *def_multiplayer_battle_debug_name(int file, int index);
 int def_multiplayer_battle_abort_event_needed(void);
 int def_multiplayer_battle_disconnect_expired(void);
 int def_multiplayer_battle_timeout_map(void);
 int def_multiplayer_battle_is_pvp(void);
+int def_multiplayer_battle_random_range(int kind, int side, int member, int technique,
+                                        int context, int range);
 int def_multiplayer_battle_waiting_for_turn(void);
 int def_multiplayer_battle_local_is_raider(void);
 int def_multiplayer_battle_contact_map(void);

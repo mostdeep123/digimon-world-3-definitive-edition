@@ -168,6 +168,26 @@ static int json_i32_array_value(const char *json, size_t len, const char *key,
     return 0;
 }
 
+static int json_key_present(const char *json, size_t len, const char *key) {
+    char needle[48];
+    size_t key_len, i;
+    if (json == NULL || key == NULL) return 0;
+    key_len = strlen(key);
+    if (key_len + 3 >= sizeof(needle)) return 0;
+    needle[0] = '"';
+    memcpy(needle + 1, key, key_len);
+    needle[key_len + 1] = '"';
+    needle[key_len + 2] = '\0';
+    for (i = 0; i + key_len + 2 < len; i++) {
+        size_t p;
+        if (memcmp(json + i, needle, key_len + 2) != 0) continue;
+        p = i + key_len + 2;
+        while (p < len && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n')) p++;
+        if (p < len && json[p] == ':') return 1;
+    }
+    return 0;
+}
+
 static void battle_member_values(const Dw3MpBattleMember *member, int32_t values[DW3_MP_BATTLE_MEMBER_VALUE_COUNT]) {
     size_t i, at = 0;
     values[at++] = member->species;
@@ -404,6 +424,7 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
         } else if (strcmp(type, "raid.battle.roster") == 0) {
             Dw3MpBattleRoster *roster = &out->battle_roster;
             static const char *const roster_keys[DW3_MP_BATTLE_PARTY_MAX] = {"p0", "p1", "p2"};
+            static const char *const equipment_keys[DW3_MP_BATTLE_PARTY_MAX] = {"g0", "g1", "g2"};
             if (json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
                 (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) ||
                 !json_u32_value(frame, frame_len, "count", &count) || count == 0 ||
@@ -417,6 +438,19 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
                 int32_t values[DW3_MP_BATTLE_MEMBER_VALUE_COUNT];
                 if (!json_i32_array_value(frame, frame_len, roster_keys[i], values, DW3_MP_BATTLE_MEMBER_VALUE_COUNT) ||
                     !battle_member_from_values(values, &roster->members[i])) return -1;
+                /* Equipment was added as an optional v2 roster extension so existing
+                 * relays need no schema change. Older peers omit gN; new peers still
+                 * accept their roster but have no remote passive gear to mirror. */
+                if (json_key_present(frame, frame_len, equipment_keys[i])) {
+                    int32_t equipment[DW3_MP_BATTLE_EQUIPMENT_COUNT];
+                    size_t slot;
+                    if (!json_i32_array_value(frame, frame_len, equipment_keys[i], equipment,
+                                              DW3_MP_BATTLE_EQUIPMENT_COUNT)) return -1;
+                    for (slot = 0; slot < DW3_MP_BATTLE_EQUIPMENT_COUNT; slot++) {
+                        if (equipment[slot] < 0 || equipment[slot] > 402) return -1;
+                        roster->members[i].equipment[slot] = equipment[slot];
+                    }
+                }
             }
         } else if (strcmp(type, "raid.battle.ready") == 0) {
             out->battle_kind = DW3_MP_BATTLE_MESSAGE_READY;
@@ -449,6 +483,12 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
         } else if (strcmp(type, "raid.battle.commit") == 0) {
             Dw3MpBattleCommit *commit = &out->battle_commit;
             int32_t current[2];
+            int32_t passive_type = 0;
+            int32_t passive_role = 0;
+            int32_t passive_member = 0;
+            int32_t passive_context = 0;
+            int32_t passive_amount = 0;
+            uint32_t passive_serial = 0;
             static const char *const commit_keys[6] = {"p0", "p1", "p2", "p3", "p4", "p5"};
             if (json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
                 strcmp(role, "defender") != 0 ||
@@ -462,6 +502,35 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
             memcpy(commit->role, role, strlen(role) + 1);
             commit->current[0] = current[0];
             commit->current[1] = current[1];
+            if (json_key_present(frame, frame_len, "passiveType") ||
+                json_key_present(frame, frame_len, "passiveRole") ||
+                json_key_present(frame, frame_len, "passiveMember") ||
+                json_key_present(frame, frame_len, "passiveContext") ||
+                json_key_present(frame, frame_len, "passiveSerial") ||
+                json_key_present(frame, frame_len, "passiveAmount")) {
+                if (!json_i32_value(frame, frame_len, "passiveType", &passive_type) ||
+                    !json_i32_value(frame, frame_len, "passiveRole", &passive_role) ||
+                    !json_i32_value(frame, frame_len, "passiveMember", &passive_member) ||
+                    (json_key_present(frame, frame_len, "passiveContext") &&
+                     !json_i32_value(frame, frame_len, "passiveContext", &passive_context)) ||
+                    !json_u32_value(frame, frame_len, "passiveSerial", &passive_serial) ||
+                    !json_i32_value(frame, frame_len, "passiveAmount", &passive_amount) ||
+                    (passive_type != 0 && passive_type != 6) ||
+                    (passive_type == 0 && (passive_role != 0 || passive_member != 0 ||
+                                           passive_context != 0 || passive_serial != 0 ||
+                                           passive_amount != 0)) ||
+                    (passive_type != 0 && (passive_role < 0 || passive_role > 1 ||
+                                           passive_member < 0 || passive_member >= DW3_MP_BATTLE_PARTY_MAX ||
+                                           (passive_context != 0 && passive_context != 0xBD) ||
+                                           passive_serial == 0 || passive_amount < 0 || passive_amount > 9999)))
+                    return -1;
+            }
+            commit->passive_type = passive_type;
+            commit->passive_role = passive_role;
+            commit->passive_member = passive_member;
+            commit->passive_context = passive_context;
+            commit->passive_serial = passive_serial;
+            commit->passive_amount = passive_amount;
             for (i = 0; i < 6; i++) {
                 int32_t values[DW3_MP_BATTLE_RUNTIME_VALUE_COUNT];
                 if (!json_i32_array_value(frame, frame_len, commit_keys[i], values, DW3_MP_BATTLE_RUNTIME_VALUE_COUNT) ||
@@ -611,11 +680,20 @@ int dw3_mp_battle_roster_frame(const Dw3MpBattleRoster *roster, char *out, size_
         int32_t values[DW3_MP_BATTLE_MEMBER_VALUE_COUNT];
         Dw3MpBattleMember checked;
         static const char *const roster_keys[DW3_MP_BATTLE_PARTY_MAX] = {"p0", "p1", "p2"};
+        static const char *const equipment_keys[DW3_MP_BATTLE_PARTY_MAX] = {"g0", "g1", "g2"};
+        size_t slot;
         battle_member_values(&roster->members[i], values);
         if (!battle_member_from_values(values, &checked)) return -1;
         if (!battle_appendf(out, out_size, &used, ",\"%s\":[", roster_keys[i])) return -1;
         for (j = 0; j < DW3_MP_BATTLE_MEMBER_VALUE_COUNT; j++) {
             if (!battle_appendf(out, out_size, &used, "%s%d", j == 0 ? "" : ",", values[j])) return -1;
+        }
+        if (!battle_appendf(out, out_size, &used, "]")) return -1;
+        if (!battle_appendf(out, out_size, &used, ",\"%s\":[", equipment_keys[i])) return -1;
+        for (slot = 0; slot < DW3_MP_BATTLE_EQUIPMENT_COUNT; slot++) {
+            if (roster->members[i].equipment[slot] < 0 || roster->members[i].equipment[slot] > 402 ||
+                !battle_appendf(out, out_size, &used, "%s%d", slot == 0 ? "" : ",",
+                                roster->members[i].equipment[slot])) return -1;
         }
         if (!battle_appendf(out, out_size, &used, "]")) return -1;
     }
@@ -670,11 +748,24 @@ int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_
     if (commit == NULL || out == NULL || out_size == 0 || commit->battle_id == 0 ||
         commit->sequence == 0 || commit->turn_id == 0 || strcmp(commit->role, "defender") != 0 ||
         commit->current[0] < 0 || commit->current[0] >= DW3_MP_BATTLE_PARTY_MAX ||
-        commit->current[1] < 0 || commit->current[1] >= DW3_MP_BATTLE_PARTY_MAX) return -1;
+        commit->current[1] < 0 || commit->current[1] >= DW3_MP_BATTLE_PARTY_MAX ||
+        (commit->passive_type != 0 && commit->passive_type != 6) ||
+        (commit->passive_type == 0 && (commit->passive_role != 0 || commit->passive_member != 0 ||
+                                       commit->passive_context != 0 || commit->passive_serial != 0 ||
+                                       commit->passive_amount != 0)) ||
+        (commit->passive_type != 0 && (commit->passive_role < 0 || commit->passive_role > 1 ||
+                                       commit->passive_member < 0 ||
+                                       commit->passive_member >= DW3_MP_BATTLE_PARTY_MAX ||
+                                       (commit->passive_context != 0 && commit->passive_context != 0xBD) ||
+                                       commit->passive_serial == 0 || commit->passive_amount < 0 ||
+                                       commit->passive_amount > 9999))) return -1;
     written = snprintf(out, out_size,
-                       "{\"type\":\"raid.battle.commit\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"defender\",\"current\":[%d,%d]",
+                       "{\"type\":\"raid.battle.commit\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"defender\",\"current\":[%d,%d],\"passiveType\":%d,\"passiveRole\":%d,\"passiveMember\":%d,\"passiveContext\":%d,\"passiveSerial\":%u,\"passiveAmount\":%d",
                        commit->battle_id, commit->sequence, commit->turn_id,
-                       commit->current[0], commit->current[1]);
+                       commit->current[0], commit->current[1], commit->passive_type,
+                       commit->passive_role, commit->passive_member, commit->passive_context,
+                       commit->passive_serial,
+                       commit->passive_amount);
     if (written <= 0 || (size_t)written >= out_size) return -1;
     used = (size_t)written;
     for (side = 0; side < 2; side++) {
