@@ -2341,6 +2341,7 @@ static inline void fieldstg_manager_open_menu(FieldstgManager *obj, FieldstgMana
 #ifdef PC_PORT
         && !fieldstg_rush_asking()
         && !def_multiplayer_raider_interactions_blocked()
+        && !def_multiplayer_pause_locked()
 #endif
     ) {
         /* Evidence (class B, register priority only; docs/MATCHING.md "LOOP_BLOCK and LOOP_BARRIER"): references

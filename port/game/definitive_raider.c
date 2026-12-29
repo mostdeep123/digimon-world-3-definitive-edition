@@ -85,6 +85,8 @@ static int multiplayer_battle_abort_pending;
 static int multiplayer_battle_disconnect_expired;
 static int multiplayer_battle_abort_event_queued;
 static int multiplayer_battle_close_pending;
+static int multiplayer_pause_hotkey_locked;
+static int multiplayer_saved_pause_action = -1;
 static Uint64 multiplayer_battle_grace_deadline_ms;
 static Uint64 multiplayer_battle_close_deadline_ms;
 static int multiplayer_battle_input_locked;
@@ -109,8 +111,10 @@ static s32 multiplayer_latest_input_direction;
 #define MULTIPLAYER_TARGET_SMOOTHING_RATE 720
 #define MULTIPLAYER_TARGET_MAX_STEP 24
 #define MULTIPLAYER_TRANSITION_LOADING_BOOST_TIMEOUT_MS 15000
-#define MULTIPLAYER_RAIDER_VISUAL_MAX_OFFSET 16
+#define MULTIPLAYER_RAIDER_VISUAL_LOW_LATENCY_MAX_OFFSET 16
+#define MULTIPLAYER_RAIDER_VISUAL_MAX_OFFSET 64
 #define MULTIPLAYER_RAIDER_VISUAL_BASE_LEAD 8
+#define MULTIPLAYER_RAIDER_VISUAL_PIXELS_PER_PENDING_FRAME 2
 #define MULTIPLAYER_RAIDER_VISUAL_LEAD_START_GAP 72
 #define MULTIPLAYER_RAIDER_VISUAL_LEAD_END_GAP 24
 #define MULTIPLAYER_RAIDER_VISUAL_INPUT_TAIL_MAX 4
@@ -161,6 +165,7 @@ static uint32_t multiplayer_remote_target_render_fraction;
 static s32 multiplayer_raider_visual_x;
 static s32 multiplayer_raider_visual_y;
 static s32 multiplayer_raider_visual_map = RAIDER_MAP_UNUSED;
+static s32 multiplayer_raider_visual_render_cap = MULTIPLAYER_RAIDER_VISUAL_BASE_LEAD;
 static int multiplayer_raider_visual_valid;
 static Uint64 multiplayer_raider_visual_last_ms;
 static uint32_t multiplayer_raider_visual_fraction;
@@ -737,9 +742,27 @@ static void multiplayer_battle_input_lock(int enabled) {
     multiplayer_battle_input_locked = 0;
 }
 
+static void multiplayer_pause_hotkey_lock(int locked) {
+    int value = locked != 0;
+    if (value) {
+        if (multiplayer_pause_hotkey_locked) return;
+        multiplayer_saved_pause_action = port_action_pause;
+        port_action_pause = -1;
+        multiplayer_pause_hotkey_locked = 1;
+        port_log("multiplayer: pause hotkey disabled for matched session");
+        return;
+    }
+    if (!multiplayer_pause_hotkey_locked) return;
+    port_action_pause = multiplayer_saved_pause_action;
+    multiplayer_saved_pause_action = -1;
+    multiplayer_pause_hotkey_locked = 0;
+    port_log("multiplayer: pause hotkey restored after matched session");
+}
+
 static void multiplayer_stop(void) {
     int was_started = multiplayer_started;
     multiplayer_battle_input_lock(0);
+    multiplayer_pause_hotkey_lock(0);
     multiplayer_transition_loading_boost_set(0);
     port_multiplayer_speed_lock(0);
     if (multiplayer_started) dw3_mp_transport_stop();
@@ -972,26 +995,53 @@ static void multiplayer_clamp_visual_lead(s32 predicted_x, s32 predicted_y,
     *out_y = authority_y + dy;
 }
 
+static s32 multiplayer_raider_visual_network_lead_cap(uint32_t ack_lag) {
+    uint32_t pending_frames = ack_lag;
+    uint32_t frame_rate = records_60hz != 0 ? 60 : 50;
+    Uint64 rtt_frames = ((Uint64)multiplayer_rtt_ms * frame_rate + 1999) / 2000;
+    s32 cap;
+
+    /* ACK backlog is the direct measure of inputs not yet reflected by the Defender.
+     * Half the measured RTT is a fallback estimate when a pose ACK has just advanced. */
+    if (multiplayer_have_rtt && rtt_frames > pending_frames)
+        pending_frames = (uint32_t)rtt_frames;
+    if (pending_frames > MULTIPLAYER_RAIDER_VISUAL_MAX_OFFSET /
+                         MULTIPLAYER_RAIDER_VISUAL_PIXELS_PER_PENDING_FRAME)
+        pending_frames = MULTIPLAYER_RAIDER_VISUAL_MAX_OFFSET /
+                         MULTIPLAYER_RAIDER_VISUAL_PIXELS_PER_PENDING_FRAME;
+    cap = (s32)pending_frames * MULTIPLAYER_RAIDER_VISUAL_PIXELS_PER_PENDING_FRAME;
+    if (cap < MULTIPLAYER_RAIDER_VISUAL_LOW_LATENCY_MAX_OFFSET)
+        cap = MULTIPLAYER_RAIDER_VISUAL_LOW_LATENCY_MAX_OFFSET;
+    return cap;
+}
+
 static s32 multiplayer_raider_visual_lead_cap(s32 map, Uint64 now_ms,
                                                s32 authority_x, s32 authority_y,
-                                               s32 *defender_gap) {
+                                               s32 network_cap, s32 *defender_gap) {
     s32 defender_x, defender_y;
     s32 gap_x, gap_y, gap;
     if (defender_gap != NULL) *defender_gap = -1;
     if (!multiplayer_remote_target_pose_valid || multiplayer_remote_target_pose.map != map ||
-        now_ms < multiplayer_remote_target_pose.received_ms ||
-        now_ms - multiplayer_remote_target_pose.received_ms > MULTIPLAYER_TARGET_STALE_MS ||
-        !multiplayer_remote_target_sample(map, now_ms, &defender_x, &defender_y))
+        now_ms < multiplayer_remote_target_pose.received_ms)
         return MULTIPLAYER_RAIDER_VISUAL_BASE_LEAD;
+    if (now_ms - multiplayer_remote_target_pose.received_ms > MULTIPLAYER_TARGET_STALE_MS ||
+        !multiplayer_remote_target_sample(map, now_ms, &defender_x, &defender_y)) {
+        s32 uncertain_cap = network_cap / 2;
+        if (uncertain_cap > MULTIPLAYER_RAIDER_VISUAL_MAX_OFFSET / 2)
+            uncertain_cap = MULTIPLAYER_RAIDER_VISUAL_MAX_OFFSET / 2;
+        if (uncertain_cap < MULTIPLAYER_RAIDER_VISUAL_BASE_LEAD)
+            uncertain_cap = MULTIPLAYER_RAIDER_VISUAL_BASE_LEAD;
+        return uncertain_cap;
+    }
     gap_x = abs(defender_x - authority_x);
     gap_y = abs(defender_y - authority_y);
     gap = gap_x > gap_y ? gap_x : gap_y;
     if (defender_gap != NULL) *defender_gap = gap;
     if (gap <= MULTIPLAYER_RAIDER_VISUAL_LEAD_END_GAP) return 0;
     if (gap >= MULTIPLAYER_RAIDER_VISUAL_LEAD_START_GAP)
-        return MULTIPLAYER_RAIDER_VISUAL_MAX_OFFSET;
+        return network_cap;
     return (gap - MULTIPLAYER_RAIDER_VISUAL_LEAD_END_GAP) *
-           MULTIPLAYER_RAIDER_VISUAL_MAX_OFFSET /
+           network_cap /
            (MULTIPLAYER_RAIDER_VISUAL_LEAD_START_GAP - MULTIPLAYER_RAIDER_VISUAL_LEAD_END_GAP);
 }
 
@@ -1000,6 +1050,7 @@ static void multiplayer_raider_visual_reset(s32 map, s32 x, s32 y) {
     multiplayer_raider_visual_y = y;
     multiplayer_raider_visual_map = map;
     multiplayer_raider_visual_valid = 1;
+    multiplayer_raider_visual_render_cap = MULTIPLAYER_RAIDER_VISUAL_BASE_LEAD;
     multiplayer_raider_visual_last_ms = 0;
     multiplayer_raider_visual_fraction = 0;
 }
@@ -1010,10 +1061,12 @@ static void multiplayer_raider_visual_update(s32 map, s32 authority_x, s32 autho
     Uint64 elapsed_ms;
     uint32_t step;
     s32 dx, dy;
+    multiplayer_raider_visual_render_cap = lead_cap;
     multiplayer_clamp_visual_lead(predicted_x, predicted_y, authority_x, authority_y,
                                   lead_cap, &predicted_x, &predicted_y);
     if (snap || !multiplayer_raider_visual_valid || multiplayer_raider_visual_map != map) {
         multiplayer_raider_visual_reset(map, predicted_x, predicted_y);
+        multiplayer_raider_visual_render_cap = lead_cap;
         return;
     }
     elapsed_ms = multiplayer_raider_visual_last_ms == 0
@@ -1036,7 +1089,7 @@ static void multiplayer_raider_visual_update(s32 map, s32 authority_x, s32 autho
     multiplayer_raider_visual_x += dx;
     multiplayer_raider_visual_y += dy;
     multiplayer_clamp_visual_lead(multiplayer_raider_visual_x, multiplayer_raider_visual_y,
-                                  authority_x, authority_y, MULTIPLAYER_RAIDER_VISUAL_MAX_OFFSET,
+                                  authority_x, authority_y, lead_cap,
                                   &multiplayer_raider_visual_x, &multiplayer_raider_visual_y);
     multiplayer_raider_visual_map = map;
     multiplayer_raider_visual_last_ms = now_ms;
@@ -1372,6 +1425,10 @@ int def_multiplayer_raider_active(void) {
            player_raider_session;
 }
 
+int def_multiplayer_pause_locked(void) {
+    return multiplayer_matched;
+}
+
 /* Keep field interactions locked during the join prompt and throughout the visit to the Defender's world. */
 int def_multiplayer_raider_interactions_blocked(void) {
     return !multiplayer_role_defender && (multiplayer_join_offer_pending || multiplayer_raider_origin_valid);
@@ -1436,6 +1493,7 @@ static void multiplayer_poll(void) {
             multiplayer_battle_sequence = 0;
             multiplayer_battle_contact_map = RAIDER_MAP_UNUSED;
             multiplayer_matched = 1;
+            multiplayer_pause_hotkey_lock(1);
             multiplayer_join_offer_pending = !multiplayer_role_defender;
             multiplayer_join_accepted = 0;
             multiplayer_remote_state_map = RAIDER_MAP_UNUSED;
@@ -1451,6 +1509,7 @@ static void multiplayer_poll(void) {
             multiplayer_remote_spawn_sync_pending = 0;
             multiplayer_raider_visual_valid = 0;
             multiplayer_raider_visual_map = RAIDER_MAP_UNUSED;
+            multiplayer_raider_visual_render_cap = MULTIPLAYER_RAIDER_VISUAL_BASE_LEAD;
             multiplayer_raider_visual_last_ms = 0;
             multiplayer_raider_visual_fraction = 0;
             multiplayer_next_input_sequence = 1;
@@ -1474,6 +1533,7 @@ static void multiplayer_poll(void) {
             port_log("multiplayer: offered match with %s; waiting for Raider confirmation", control.role);
         } else if (control.kind == DW3_MP_CONTROL_MATCH_RESUMED) {
             multiplayer_matched = 1;
+            multiplayer_pause_hotkey_lock(1);
             multiplayer_join_offer_pending = 0;
             multiplayer_join_accepted = 1;
             multiplayer_udp_ready_logged = 0;
@@ -1536,6 +1596,7 @@ static void multiplayer_poll(void) {
             multiplayer_remote_spawn_sync_pending = 0;
             multiplayer_raider_visual_valid = 0;
             multiplayer_raider_visual_map = RAIDER_MAP_UNUSED;
+            multiplayer_raider_visual_render_cap = MULTIPLAYER_RAIDER_VISUAL_BASE_LEAD;
             multiplayer_raider_visual_last_ms = 0;
             multiplayer_raider_visual_fraction = 0;
             multiplayer_next_input_sequence = 1;
@@ -2559,7 +2620,7 @@ int def_multiplayer_raider_visual_position(const void *actor, s32 *x, s32 *y) {
      * local prediction more than the configured envelope from that exact position. */
     multiplayer_clamp_visual_lead(multiplayer_raider_visual_x, multiplayer_raider_visual_y,
                                   raider_actor->pixel_pos.x, raider_actor->pixel_pos.y,
-                                  MULTIPLAYER_RAIDER_VISUAL_MAX_OFFSET, x, y);
+                                  multiplayer_raider_visual_render_cap, x, y);
     return 1;
 }
 
@@ -3708,9 +3769,15 @@ void def_player_raider_frame(void) {
             multiplayer_remote_pose_sample(map, now_ms, &sampled_authority_x,
                                            &sampled_authority_y);
 
-        if (pose_fresh && have_authority_sample)
+        if (pose_fresh && have_authority_sample && multiplayer_remote_pose.has_ack) {
+            s32 network_lead_cap = multiplayer_raider_visual_network_lead_cap(ack_lag);
             lead_cap = multiplayer_raider_visual_lead_cap(map, now_ms, authority_x,
-                                                          authority_y, &defender_gap);
+                                                          authority_y, network_lead_cap,
+                                                          &defender_gap);
+        }
+        /* A stale target uses a half-sized prediction envelope. A fresh sample lets the
+         * cap grow with network backlog while still tapering to zero near contact. */
+        multiplayer_raider_visual_render_cap = lead_cap;
 
         if (pose_fresh && multiplayer_remote_pose.has_ack &&
             (ack_recent || (multiplayer_remote_spawn_sync_pending && multiplayer_latest_input_sequence == 0))) {
@@ -3808,7 +3875,7 @@ void def_player_raider_frame(void) {
                 multiplayer_clamp_visual_lead(multiplayer_raider_visual_x,
                                               multiplayer_raider_visual_y,
                                               player->pixel_pos.x, player->pixel_pos.y,
-                                              MULTIPLAYER_RAIDER_VISUAL_MAX_OFFSET,
+                                              multiplayer_raider_visual_render_cap,
                                               &shown_x, &shown_y);
             port_log("multiplayer: Raider split pose authority=%d,%d visual=%d,%d offset=%d,%d lead_cap=%d defender_gap=%d replay=%d input_tail=%d age=%u ack_lag=%u input=%d ack_input=%d stale=%d rtt=%u ms",
                      player->pixel_pos.x, player->pixel_pos.y, shown_x, shown_y,
