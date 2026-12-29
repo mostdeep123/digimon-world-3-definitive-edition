@@ -256,3 +256,7 @@ Added validated turn-owner and action-command wire fields for battle protocol v2
 - Android UDP Java/JNI bridge was added alongside the Windows path; Android compilation was not run because this environment has no Gradle executable. The requested manual test uses Windows clients.
 
 - Added `multiplayer/server/scripts/update-vps.ps1`: clean-tree guarded branch fetch/pull, self-contained server publish, TCP/UDP Windows Firewall rules, executable backup, controlled restart, health check, and previous-executable rollback if startup fails. Provider firewall still needs UDP 7444 opened separately.
+
+## 2026-12-29 VPS movement relay crash investigation
+
+A VPS log showed the UDP relay's TCP fallback racing a WebSocket close. Kestrel raised `OperationCanceledException` with inner `ObjectDisposedException` from `RaidPeer.SendTextAsync`; the unhandled background-service exception triggered `StopHost` and shut down the server, which would prevent all new connections until restart. The relay now drops expected send failures for a disconnected peer while preserving normal host cancellation. Rebuild/redeploy this server change, then verify that a client disconnect no longer stops the VPS process and that a new client can still pair. This explains connect failures after host shutdown but does not prove the initiating matchmaking issue.

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 
@@ -45,7 +46,29 @@ public sealed class UdpMovementRelay : BackgroundService
             if (destination is not null)
                 await udp.SendAsync(datagram.Buffer, destination, stoppingToken);
             else if (tcpFallback is not null)
-                await tcpFallback.SendTextAsync(datagram.Buffer, stoppingToken);
+            {
+                try
+                {
+                    await tcpFallback.SendTextAsync(datagram.Buffer, stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (OperationCanceledException ex)
+                {
+                    // A peer can close its HTTP response between the socket-state check
+                    // in TryRouteUdp and this fallback send. Drop this movement frame;
+                    // it must not terminate the hosted UDP listener.
+                    _logger.LogDebug(ex, "Dropping TCP movement fallback for a disconnected peer");
+                }
+                catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException)
+                {
+                    // Disconnect can race with SendAsync after Kestrel has completed
+                    // the response stream. This is a lost movement frame, not a relay failure.
+                    _logger.LogDebug(ex, "Dropping TCP movement fallback for a disconnected peer");
+                }
+            }
         }
     }
 

@@ -518,3 +518,9 @@ For the manual run, launch one Windows client as Defender and the other as Raide
 ### Remaining battle work
 
 Continue battle implementation and validation separately from transport checks: verify that both clients use the same battle roster, take turns from server-ordered commands, preserve the existing AI Raider BGM selection, and apply the agreed role-specific win/loss and disconnect return rules. Movement transport does not make PvP battle ready by itself.
+
+## 2026-12-29 VPS UDP relay host shutdown on peer disconnect
+
+The VPS log shows `UdpMovementRelay.ExecuteAsync()` failing while sending a TCP movement fallback through `RaidPeer.SendTextAsync()`. A peer can close its WebSocket response after `TryRouteUdp()` checks `Socket.State` but before `SendAsync()` writes. Kestrel then reports a canceled send with an inner `ObjectDisposedException`; because the exception escaped the hosted relay, the configured `BackgroundServiceExceptionBehavior=StopHost` shut down the entire server. Once that happened, new clients could not connect until the VPS process was restarted. This can explain connection failures after the crash, though it does not by itself establish why the earlier matchmaking attempt began disconnecting.
+
+`UdpMovementRelay` now catches cancellation caused by a disconnected WebSocket and expected WebSocket/disposal exceptions around only the TCP movement fallback. It drops that movement frame and keeps the UDP listener alive. Host shutdown cancellation still exits the loop normally. Rebuild and redeploy the server before the next connection test; no VPS deployment or server build has been run for this fix yet.
