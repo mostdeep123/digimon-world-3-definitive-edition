@@ -46,15 +46,16 @@ app.MapGet("/healthz", (RaidRoomRegistry rooms) => Results.Ok(new
     udpPort
 }));
 
-app.MapGet("/ws/raid", (HttpContext context, RaidRoomRegistry matches) =>
-    HandleRaidWebSocketAsync(context, matches, udpPort)).RequireRateLimiting("match-connect");
+app.MapGet("/ws/raid", (HttpContext context, RaidRoomRegistry matches, ILoggerFactory loggerFactory) =>
+    HandleRaidWebSocketAsync(context, matches, udpPort, loggerFactory.CreateLogger("RaidWebSocket")))
+    .RequireRateLimiting("match-connect");
 
 app.Run();
 
 static string GetRateLimitKey(HttpContext context) =>
     context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry matches, int udpPort)
+static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry matches, int udpPort, ILogger logger)
 {
     if (!context.WebSockets.IsWebSocketRequest)
     {
@@ -174,23 +175,17 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
             {
                 try
                 {
-                    await otherPeer.SendJsonAsync(new { type = "match.peer_disconnected" }, CancellationToken.None);
-                    if (peer.Role == "defender" && otherPeer.Socket.State == WebSocketState.Open)
-                    {
-                        await otherPeer.Socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure,
-                            "peer disconnected; rejoin matchmaking to reconnect", CancellationToken.None);
-                    }
-                    else if (peer.Role == "raider" && otherPeer.Socket.State == WebSocketState.Open)
-                    {
-                        var nextRaider = matches.RequeueDefender(otherPeer);
-                        if (nextRaider is not null)
-                        {
-                            await otherPeer.SendJsonAsync(new { type = "match.ready", peerRole = "raider", resumeToken = otherPeer.ResumeToken, udpPort }, CancellationToken.None);
-                            await nextRaider.SendJsonAsync(new { type = "match.ready", peerRole = "defender", resumeToken = nextRaider.ResumeToken, udpPort }, CancellationToken.None);
-                        }
-                    }
+                    logger.LogInformation(
+                        "Closing remaining field peer after disconnect: disconnectedRole={DisconnectedRole}, remainingRole={RemainingRole}, connectionId={ConnectionId}",
+                        peer.Role, otherPeer.Role, context.Connection.Id);
+                    // Shipped clients leave matchmaking when a field peer is lost and reconnect
+                    // on a new WebSocket. Do not requeue this old Defender socket: the client is
+                    // already closing it, and a duplicate peer-disconnected frame causes a second
+                    // stop/retry cycle. Battle disconnects keep their separate 60-second path above.
+                    await otherPeer.Socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure,
+                        "peer disconnected; rejoin matchmaking", CancellationToken.None);
                 }
-                catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
+                catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)
                 {
                     // The other peer may have closed at the same time.
                 }

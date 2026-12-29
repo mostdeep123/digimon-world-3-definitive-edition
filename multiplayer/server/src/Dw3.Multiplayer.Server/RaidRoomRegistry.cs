@@ -250,27 +250,6 @@ public sealed class RaidRoomRegistry
         }
     }
 
-    public RaidPeer? RequeueDefender(RaidPeer defender)
-    {
-        lock (_gate)
-        {
-            if (defender.Role != "defender" || defender.Socket.State != WebSocketState.Open ||
-                _matches.ContainsKey(defender)) return null;
-            if (defender.ProtocolVersion is not (1 or 2)) return null;
-            var raiderQueue = _raiders[defender.ProtocolVersion];
-            while (raiderQueue.TryDequeue(out var raider))
-            {
-                if (raider.Socket.State != WebSocketState.Open) continue;
-                AssignResumeTokens(defender, raider);
-                _matches[defender] = raider;
-                _matches[raider] = defender;
-                return raider;
-            }
-            _defenders[defender.ProtocolVersion].Enqueue(defender);
-            return null;
-        }
-    }
-
     private void AssignResumeTokens(RaidPeer first, RaidPeer second)
     {
         RemoveUdpEndpointLocked(first);

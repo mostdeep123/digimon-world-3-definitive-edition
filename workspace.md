@@ -260,3 +260,7 @@ Added validated turn-owner and action-command wire fields for battle protocol v2
 ## 2026-12-29 VPS movement relay crash investigation
 
 A VPS log showed the UDP relay's TCP fallback racing a WebSocket close. Kestrel raised `OperationCanceledException` with inner `ObjectDisposedException` from `RaidPeer.SendTextAsync`; the unhandled background-service exception triggered `StopHost` and shut down the server, which would prevent all new connections until restart. The relay now drops expected send failures for a disconnected peer while preserving normal host cancellation. Rebuild/redeploy this server change, then verify that a client disconnect no longer stops the VPS process and that a new client can still pair. This explains connect failures after host shutdown but does not prove the initiating matchmaking issue.
+
+## 2026-12-29 Server-only matchmaking reconnect fix
+
+Keep clients at .107. The server's old field disconnect path reused a Defender WebSocket after sending `match.peer_disconnected`, while the shipped client closes that WebSocket and reconnects. The server now closes both ends of a field pairing through the existing transport-disconnect lifecycle; battle-active disconnects still keep the 60-second resume grace. This is a server-only source change. Build/redeploy the server and confirm repeated .107 pairing stays stable; inspect the new `RaidWebSocket` role log alongside client logs if a disconnect recurs.
