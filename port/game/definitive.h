@@ -1041,16 +1041,36 @@ void def_raider_remote_session(int active);
 void def_raider_remote_input(int pad_dir);
 void def_multiplayer_raider_replay_delta(void *actor, int delta_x, int delta_y);
 void def_player_raider_frame(void);
-/* Human-vs-human battle disconnect lifecycle. Call begin at authoritative contact, then mark_active after READY. */
+/* Human-vs-human battle setup and disconnect lifecycle. Read the exchanged party snapshots after READY. */
+struct Dw3MpBattleRoster;
 void def_multiplayer_battle_begin(uint32_t battle_id, int contact_map);
+int def_multiplayer_battle_setup_ready(void);
+int def_multiplayer_battle_copy_rosters(struct Dw3MpBattleRoster *local,
+                                        struct Dw3MpBattleRoster *remote);
 void def_multiplayer_battle_mark_active(uint32_t battle_id, uint32_t sequence);
 int def_multiplayer_battle_frame(void);
+int def_multiplayer_battle_before_event(void);
+void def_multiplayer_battle_after_event_take(int *event_type);
+int def_multiplayer_battle_submit_command(int *command, int *arg, int *arg2, int *team_tech);
+int def_multiplayer_battle_take_command(int *command, int *arg, int *arg2, int *team_tech);
+int def_multiplayer_battle_result_ready(void);
+int def_multiplayer_battle_result_local(void);
+int def_multiplayer_battle_waiting_for_authoritative_result(void);
+void def_multiplayer_battle_publish_result(int result);
+void def_multiplayer_battle_apply_local_roster(void);
+int def_multiplayer_battle_debug_player_stats(int side, int member, void *stats_out);
+void *def_multiplayer_battle_enemy_record(int id);
+const unsigned char *def_multiplayer_battle_debug_name(int file, int index);
 int def_multiplayer_battle_abort_event_needed(void);
 int def_multiplayer_battle_disconnect_expired(void);
 int def_multiplayer_battle_timeout_map(void);
 int def_multiplayer_battle_is_pvp(void);
+int def_multiplayer_battle_waiting_for_turn(void);
 int def_multiplayer_battle_local_is_raider(void);
 int def_multiplayer_battle_contact_map(void);
+int def_multiplayer_battle_debug_is_party_member(int member);
+int def_multiplayer_battle_debug_technique(int member, int *technique);
+int def_multiplayer_battle_debug_kimeramon_model(int model_slot, int species);
 void def_multiplayer_battle_return_raider_to_origin(void);
 void def_multiplayer_battle_finish(void);
 /* The battle's escape asks first (definitive_flee_ask.c): on (not in a replay script), one frame of the question (0

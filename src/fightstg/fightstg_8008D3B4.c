@@ -2839,6 +2839,15 @@ void fightstg_camera_move(FightstgCamera *obj, FightstgCameraSetting *from, Figh
     obj->base.set_state(obj, OBJECT_STATE_DONE);
 }
 
+#ifdef PC_PORT
+static s32 fightstg_pvp_enemy_camera_model(s32 id) {
+    if (id <= 0 || fightstg_models.get(id) == NULL || fightstg_models.is_b == 0) {
+        return 382; /* Armageddemon: valid type B stand-in used by the multiplayer debug roster */
+    }
+    return id;
+}
+#endif
+
 FightstgCameraSetting *fightstg_camera_get_preset(FightstgCamera *obj, s32 slot, s32 preset) {
     FightstgSlots *list;
     s32 id;
@@ -2854,6 +2863,13 @@ FightstgCameraSetting *fightstg_camera_get_preset(FightstgCamera *obj, s32 slot,
 #ifdef PC_PORT
         if ((slot & 0xF0) && id != 0) { /* an enemy's cameras are a type B record's: a player form fighting as one borrows its stand-in's */
             id = def_raider_camera_model(def_enemy_camera_model(id));
+            if (def_multiplayer_battle_is_pvp()) {
+                /* PvP opponents are player models. Some only have a type A camera record, whose target array has a
+                 * different offset from an enemy's type B record. Read as B, those values point the camera away
+                 * from the arena and leave the opponent shot black. Keep the actual opponent model; use a valid
+                 * enemy camera record only for the camera transform. */
+                id = fightstg_pvp_enemy_camera_model(id);
+            }
         }
 #endif
         if (id != 0) {
@@ -2901,6 +2917,7 @@ FightstgCameraSetting *fightstg_camera_get_default(FightstgCamera *obj) {
         id = list->get_model_id(list, 0x10);
 #ifdef PC_PORT
         id = def_raider_camera_model(def_enemy_camera_model(id)); /* as fightstg_camera_get_preset's */
+        if (id != 0 && def_multiplayer_battle_is_pvp()) id = fightstg_pvp_enemy_camera_model(id);
 #endif
         if (id != 0) {
             fightstg_models.get(id);
@@ -2956,6 +2973,10 @@ struct FightstgConfusedMenu *fightstg_confused_menu_create(s32 *result, Object *
 /* fightstg_80086A00.c defines it as void; it leaves its object in v0, which this file keeps (OBJECT_V0). */
 void *fightstg_idle_camera_create(void);
 
+#ifdef PC_PORT
+static void fightstg_sheet_cut(void);
+#endif
+
 void fightstg_command_update(FightstgCommand *obj, FightstgCommandData *data) {
     s32 i;
     Object *child;
@@ -2968,6 +2989,22 @@ void fightstg_command_update(FightstgCommand *obj, FightstgCommandData *data) {
     case OBJECT_STATE_RUN:
 #ifdef PC_PORT
         fightstg_bm_in_menu = obj->base.step == 2;
+        /* PLEASE WAIT owns the whole action UI while the other player acts. Close any open command/submenu object and
+         * reset the menu controller to its opening state; it will build a fresh menu only after the local turn returns.
+         * This prevents a TECH/ITEM panel from surviving under the wait notice with its input already locked. */
+        if (obj->base.step == 2 && def_multiplayer_battle_is_pvp() &&
+            def_multiplayer_battle_waiting_for_turn()) {
+            fightstg_bm_in_menu = 0;
+            for (i = 1; i < 6; i++) {
+                child = data->children[i];
+                if (child != NULL) child->set_state(child, OBJECT_STATE_END);
+            }
+            obj->base.substep = 0;
+            obj->base.timer = 0;
+            obj->choice = -1;
+            fightstg_sheet_cut();
+            return;
+        }
 #endif
         switch (obj->base.step) {
         case 0:
@@ -3108,6 +3145,14 @@ void fightstg_command_update(FightstgCommand *obj, FightstgCommandData *data) {
                 switch (obj->base.timer) {
                 case 0:
                 default:
+#ifdef PC_PORT
+                    if (def_multiplayer_battle_is_pvp()) {
+                        /* Items are PvE only. Keep the classic menu locked too. */
+                        sound_module.play(0x800450BD);
+                        obj->base.set_step(obj, 2);
+                        return;
+                    }
+#endif
                     data->children[3] = fightstg_item_menu_create(&obj->choice);
                     obj->base.next_timer(obj);
                 case 1:
@@ -3475,7 +3520,9 @@ void fightstg_hud_move_bar(FightstgHudBar *bar) {
 
 void fightstg_hud_update_names(FightstgHud *obj, FightstgHudData *data) {
     FightstgEnemyRecord *digimon;
-    s32 i;
+    s32 enemy_slot = fightstg_battle.state.current[1];
+    s32 enemy_species = fightstg_battle.state.members[1][enemy_slot].digimon;
+    s32 enemy_name_key = (enemy_slot << 16) | ((u16)enemy_species);
 #ifdef PC_PORT
     s32 wide_pad = port_video_widescreen_pad();
 #endif
@@ -3491,8 +3538,8 @@ void fightstg_hud_update_names(FightstgHud *obj, FightstgHudData *data) {
         data->party_name->set_text(data->party_name,
             gamestate_data.digimon[gamestate_data.funcs.get_party_member(fightstg_battle.state.current[0])].record.name, -1);
     }
-    if (fightstg_battle.state.current[1] != obj->named[1]) {
-        digimon = fightstg_enemy_records.get(records_state.enemies[fightstg_battle.state.current[1]].digimon);
+    if (enemy_name_key != obj->named[1]) {
+        digimon = fightstg_enemy_records.get(enemy_species);
         if (data->enemy_name == NULL) {
 #ifdef PC_PORT
             data->enemy_name = message_create_window(0x1005, 1, 0x11 - wide_pad, 0x15);
@@ -3511,9 +3558,8 @@ void fightstg_hud_update_names(FightstgHud *obj, FightstgHudData *data) {
             data->enemy_name->set_text(data->enemy_name, cdload_module.files.get_file(records_language + 0x4E), digimon->name);
         }
     }
-    for (i = 0; i < 2; i++) {
-        obj->named[i] = fightstg_battle.state.current[i];
-    }
+    obj->named[0] = fightstg_battle.state.current[0];
+    obj->named[1] = enemy_name_key;
 }
 
 /* The HUD's HP bars (quads drawn by fightstg_battle.draw_quad) and their colours. */
@@ -6620,6 +6666,7 @@ void fightstg_battle_menu_update(FightstgBattleMenu *obj, FightstgBattleMenuData
          * the battle now (a confirm still in the buffer is left for a technique or item menu). */
         if (port_bm_peek(&b_action, &b_confirm) && b_action >= 0 &&
             !((member->status & 8) && b_action < 3) && !((member->status & 0x20) && b_action == 2) &&
+            !(def_multiplayer_battle_is_pvp() && b_action == 4) &&
             !(b_action == FIGHTSTG_BMENU_RUN && (def_super_tutorial_battle() || def_finale_active())) &&
             !(b_action == FIGHTSTG_BMENU_BLAST && !def_blast_ready() && !def_finale_blast_only()) &&
             !(def_finale_blast_only() && b_action != FIGHTSTG_BMENU_BLAST) &&
@@ -6642,6 +6689,7 @@ void fightstg_battle_menu_update(FightstgBattleMenu *obj, FightstgBattleMenuData
                                (i == FIGHTSTG_BMENU_RUN && (def_super_tutorial_battle() || def_finale_active())) ||
                                (i == FIGHTSTG_BMENU_BLAST && !def_blast_ready());
             }
+            if (def_multiplayer_battle_is_pvp() && i == 4) obj->grey[i] = 1; /* Item: PvE only. */
             /* the glyph in the dialogues' 14-pixel font: a letter, a PlayStation symbol or a shoulder's name */
             data->icons[i] = message_create_window(0x1005, 1, 0, 0);
             data->icons[i]->set_text(data->icons[i], icon, -1);
@@ -9509,7 +9557,10 @@ void fightstg_tech_menu_update(FightstgTechMenu *obj, FightstgTechMenuData *data
         form = m->digimon;
         rec = &records_digimon[id];
 #ifdef PC_PORT
-        if (def_finale_golden_mode()) {
+        if (def_multiplayer_battle_debug_technique(fightstg_battle.state.current[0], &obj->techniques[0])) {
+            obj->techniques[0] |= 0x8000;
+            obj->count = 1;
+        } else if (def_finale_golden_mode()) {
             obj->techniques[0] = 0x66 | 0x8000; /* Golden Imperialdramon-P: signature Omega Blade only */
             obj->count = 1;
         } else
@@ -11926,6 +11977,12 @@ FightstgEnemyRecord *fightstg_enemy_get_record(s32 id) {
     FightstgEnemyRecord *recs = (FightstgEnemyRecord *)cdload_module.files.get_file(0x1CF);
     s32 i;
 
+#ifdef PC_PORT
+    {
+        FightstgEnemyRecord *remote = (FightstgEnemyRecord *)def_multiplayer_battle_enemy_record(id);
+        if (remote != NULL) return remote;
+    }
+#endif
     if ((i = fightstg_enemy_find_record(id)) >= 0) {
 #ifdef PC_PORT
         def_enemy_override(&recs[i]); /* the port's table, in memory only: the disc's record is not edited */
@@ -13254,6 +13311,18 @@ static inline void fightstg_rules_get_enemy_stats(FightstgStats *out, FightstgMe
     s32 j;
 
     enemy = fightstg_enemy_records.get(m->digimon);
+    if (enemy == NULL) {
+        /* A remote member can be in a runtime form that has no native enemy
+         * record. Multiplayer normally supplies a roster-backed record; keep
+         * the battle safe if a malformed or not-yet-loaded form slips through. */
+        out->level = (member >= 0 && member < 3) ? records_state.enemies[member].level : 1;
+        for (j = 0; j < 5; j++) out->stats[j] = 1;
+        for (j = 0; j < 12; j++) out->resists[j] = 0;
+        out->status = m->status;
+        out->type = 0;
+        out->power_up = m->power_up;
+        return;
+    }
     out->level = records_state.enemies[member].level;
     for (j = 0; j < 5; j++) {
         out->stats[j] = enemy->stats[j] * records_state.enemies[member].stat_scale / 16;
@@ -13305,6 +13374,9 @@ FightstgStats *fightstg_rules_get_stats(u8 side, s32 first, s32 member) {
         out = &fightstg_rules.stats[1];
     }
     heap_funcs.bzero(out, sizeof(FightstgStats));
+#ifdef PC_PORT
+    if (def_multiplayer_battle_debug_player_stats(side, member, out)) return out;
+#endif
     if (side == 0) {
         m = &fightstg_battle.state.members[0][member];
         id = gamestate_data.funcs.get_party_member(member);

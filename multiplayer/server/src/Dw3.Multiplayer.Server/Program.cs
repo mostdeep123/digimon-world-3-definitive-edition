@@ -119,15 +119,33 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
         }
 
         heartbeatStop = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-        heartbeatTask = SendApplicationHeartbeatsAsync(peer, heartbeatStop.Token);
+        heartbeatTask = SendApplicationHeartbeatsAsync(peer, heartbeatStop.Token, heartbeatStop, logger);
 
-        while (socket.State == WebSocketState.Open && !context.RequestAborted.IsCancellationRequested)
+        while (socket.State == WebSocketState.Open && !heartbeatStop.IsCancellationRequested)
         {
-            var payload = await ReceiveTextFrameAsync(socket, RaidRoomRegistry.MaxRelayBytes, context.RequestAborted);
+            byte[]? payload;
+            using (var receiveTimeout = CancellationTokenSource.CreateLinkedTokenSource(heartbeatStop.Token))
+            {
+                receiveTimeout.CancelAfter(TimeSpan.FromSeconds(12));
+                try
+                {
+                    payload = await ReceiveTextFrameAsync(socket, RaidRoomRegistry.MaxRelayBytes, receiveTimeout.Token);
+                }
+                catch (OperationCanceledException) when (!heartbeatStop.IsCancellationRequested &&
+                                                         receiveTimeout.IsCancellationRequested)
+                {
+                    logger.LogInformation(
+                        "Client heartbeat timed out: role={Role}, timeoutSeconds=12, connectionId={ConnectionId}",
+                        peer.Role, context.Connection.Id);
+                    break;
+                }
+            }
             if (payload is null)
             {
                 break;
             }
+
+            if (IsClientHeartbeat(payload)) continue;
 
             if (!IsRaidMessage(payload))
             {
@@ -136,18 +154,29 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
             }
 
             matches.ObserveBattleMessage(peer, payload);
+            var isBattleSetupMessage = TryReadBattleSetupSummary(payload, out var battleType,
+                out var battleId, out var battleSequence);
             var target = matches.GetOtherPeer(peer);
             if (target is null)
             {
+                if (isBattleSetupMessage)
+                    logger.LogWarning(
+                        "Cannot relay battle setup message: type={Type}, battleId={BattleId}, sequence={Sequence}, fromRole={Role}, battleActive={BattleActive}, connectionId={ConnectionId}",
+                        battleType, battleId, battleSequence, peer.Role, peer.BattleActive, context.Connection.Id);
                 if (!matches.HasBattleSuspendedPeer(peer))
                     await peer.SendJsonAsync(new { type = "match.waiting" }, context.RequestAborted);
                 continue;
             }
 
             await target.SendTextAsync(payload, context.RequestAborted);
+            if (isBattleSetupMessage)
+                logger.LogInformation(
+                    "Relayed battle setup message: type={Type}, battleId={BattleId}, sequence={Sequence}, fromRole={Role}, toRole={TargetRole}, connectionId={ConnectionId}",
+                    battleType, battleId, battleSequence, peer.Role, target.Role, context.Connection.Id);
         }
     }
-    catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+    catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested ||
+                                             heartbeatStop?.IsCancellationRequested == true)
     {
         // The HTTP connection was closed by the client or host.
     }
@@ -217,7 +246,8 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
     }
 }
 
-static async Task SendApplicationHeartbeatsAsync(RaidPeer peer, CancellationToken cancellationToken)
+static async Task SendApplicationHeartbeatsAsync(RaidPeer peer, CancellationToken cancellationToken,
+                                                  CancellationTokenSource connectionStop, ILogger logger)
 {
     using var timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
     try
@@ -231,9 +261,10 @@ static async Task SendApplicationHeartbeatsAsync(RaidPeer peer, CancellationToke
     {
         // The peer handler ended; stop sending frames before its WebSocket is disposed.
     }
-    catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException)
+    catch (Exception ex)
     {
-        // The receive loop will observe the dropped connection and run disconnect cleanup.
+        logger.LogInformation(ex, "Server heartbeat failed for role={Role}; ending peer session", peer.Role);
+        connectionStop.Cancel();
     }
 }
 
@@ -288,6 +319,49 @@ static bool IsRaidMessage(byte[] payload)
                root.TryGetProperty("type", out var type) &&
                type.ValueKind == JsonValueKind.String &&
                type.GetString()!.StartsWith("raid.", StringComparison.Ordinal);
+    }
+    catch (JsonException)
+    {
+        return false;
+    }
+}
+
+static bool IsClientHeartbeat(byte[] payload)
+{
+    try
+    {
+        using var document = JsonDocument.Parse(payload);
+        var root = document.RootElement;
+        return root.ValueKind == JsonValueKind.Object &&
+               root.TryGetProperty("type", out var type) &&
+               type.ValueKind == JsonValueKind.String &&
+               type.GetString() is "client.heartbeat" or "raid.heartbeat";
+    }
+    catch (JsonException)
+    {
+        return false;
+    }
+}
+
+static bool TryReadBattleSetupSummary(byte[] payload, out string type, out uint battleId, out uint sequence)
+{
+    type = string.Empty;
+    battleId = 0;
+    sequence = 0;
+    try
+    {
+        using var document = JsonDocument.Parse(payload);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("type", out var typeValue) || typeValue.ValueKind != JsonValueKind.String)
+            return false;
+        var messageType = typeValue.GetString();
+        if (messageType is not ("raid.battle.offer" or "raid.battle.roster" or "raid.battle.ready")) return false;
+        if (!root.TryGetProperty("battleId", out var battleIdValue) || !battleIdValue.TryGetUInt32(out battleId) ||
+            !root.TryGetProperty("sequence", out var sequenceValue) || !sequenceValue.TryGetUInt32(out sequence))
+            return false;
+        type = messageType;
+        return true;
     }
     catch (JsonException)
     {

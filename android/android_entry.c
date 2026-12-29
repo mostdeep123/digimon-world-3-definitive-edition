@@ -137,7 +137,16 @@ int dw3_mp_transport_udp_poll(char *out, size_t out_size) {
 
 int dw3_mp_transport_send_movement(const char *frame) {
     if (dw3_mp_transport_udp_send(frame)) return 1;
-    return dw3_mp_transport_send(frame);
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (!env || !activity || !frame || (*env)->PushLocalFrame(env, 6) != 0) return 0;
+    jclass cls = (*env)->GetObjectClass(env, activity);
+    jmethodID method = cls ? (*env)->GetStaticMethodID(env, cls, "multiplayerSendMovement", "(Ljava/lang/String;)Z") : NULL;
+    jstring jframe = (*env)->NewStringUTF(env, frame);
+    jboolean ok = method && jframe ? (*env)->CallStaticBooleanMethod(env, cls, method, jframe) : JNI_FALSE;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ok = JNI_FALSE; }
+    (*env)->PopLocalFrame(env, NULL);
+    return ok == JNI_TRUE;
 }
 
 int dw3_mp_transport_send(const char *frame) {
@@ -401,5 +410,11 @@ int main(int argc, char **argv) {
         "--watchdog", "0",
         NULL
     };
-    return dw3_game_main(7, game_argv);
+    {
+        int result = dw3_game_main(7, game_argv);
+        /* Normal game exit also closes the Java WebSocket/UDP workers. If Android
+         * force-stops the process, the relay's heartbeat timeout performs cleanup. */
+        dw3_mp_transport_stop();
+        return result;
+    }
 }

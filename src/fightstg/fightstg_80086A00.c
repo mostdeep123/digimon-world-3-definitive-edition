@@ -13,6 +13,13 @@
 #include "fightstg.h"
 
 extern FightstgPos fightstg_slots_vram[4];
+#ifdef PC_PORT
+extern Object *fightstg_digivolve_create_enemy(s32 digimon, s32 blast);
+extern int def_multiplayer_battle_is_pvp(void);
+extern int def_multiplayer_battle_take_command(int *command, int *arg, int *arg2, int *team_tech);
+extern int def_multiplayer_battle_debug_kimeramon_model(int model_slot, int species);
+extern void def_recolor_model_added(const void *model, int slot, int species);
+#endif
 
 /* fightstg_entrance_create's object: a Digimon's entrance (record base.key1 of file 0x1CC on side
  * base.key2): loads its model, shows it with the camera, a fade and, for 0x1D2/0x1D3, a stage or a
@@ -164,7 +171,8 @@ typedef struct FightstgPlayerReaction {
 typedef struct FightstgEnemyTurn {
     /* 0x00 */ Object base;
     /* 0x50 */ s32 args[3]; /* the message's arguments (fightstg_message_show's args) */
-    /* 0x5C */ u8 unk_5C[0x1C];
+    /* 0x5C */ s32 switch_species; /* PvP switch command's chosen battle form; the remaining bytes are unused */
+    /* 0x60 */ u8 unk_60[0x18];
     /* 0x78 */ s32 action; /* chosen action (fightstg_enemy_get_action) */
     /* 0x7C */ s32 called; /* member called in */
 } FightstgEnemyTurn; /* size 0x80 */
@@ -739,7 +747,7 @@ void fightstg_slots_add(FightstgSlots *obj, s32 id, s32 model_id, s32 shown) {
         params = &obj->slots[i];
         data->models[i] = fightstg_model_create_idle(model->model_file, model->anim_file, fightstg_slots_vram[i], params);
 #ifdef PC_PORT
-        def_recolor_model_added(data->models[i], id); /* the enemy's model in a rare battle: its palette swapped */
+        def_recolor_model_added(data->models[i], id, model_id); /* side and species identify a local debug reskin */
 #endif
         heap_funcs.bzero(params, sizeof(FightstgModelParams));
         obj->slots[i].in_use = 1;
@@ -915,17 +923,17 @@ s32 fightstg_enemy_turn_find_target(FightstgEnemyTurn *obj) {
 
     switch (obj->action) {
     case -2:
-        if (team[0].digimon == team[fightstg_battle.state.current[1]].digimon || team[0].hp == 0) {
+        if (fightstg_battle.state.current[1] == 0 || team[0].digimon == 0 || team[0].hp == 0) {
             return -1;
         }
         return 0;
     case -3:
-        if (team[1].digimon == team[fightstg_battle.state.current[1]].digimon || team[1].hp == 0) {
+        if (fightstg_battle.state.current[1] == 1 || team[1].digimon == 0 || team[1].hp == 0) {
             return -1;
         }
         return 1;
     case -4:
-        if (team[2].digimon == team[fightstg_battle.state.current[1]].digimon || team[2].hp == 0) {
+        if (fightstg_battle.state.current[1] == 2 || team[2].digimon == 0 || team[2].hp == 0) {
             return -1;
         }
         return 2;
@@ -972,6 +980,7 @@ void fightstg_enemy_turn_update(FightstgEnemyTurn *obj, FightstgEnemyTurnData *d
     switch (obj->base.state) {
     case OBJECT_STATE_INIT:
     default:
+        obj->switch_species = 0;
         switch (obj->base.step) {
         case 0:
         default:
@@ -1040,6 +1049,34 @@ void fightstg_enemy_turn_update(FightstgEnemyTurn *obj, FightstgEnemyTurnData *d
             break;
         case 1:
 #ifdef PC_PORT
+            if (def_multiplayer_battle_is_pvp() && obj->base.substep != 0) {
+                s32 command, arg, arg2, team_tech;
+                if (!def_multiplayer_battle_take_command(&command, &arg, &arg2, &team_tech)) break;
+                (void)team_tech;
+                if (command == 0) obj->action = 1;
+                else if (command == 4 && arg > 0 && arg < 0x200) obj->action = arg;
+                else if (command == 5 && arg >= 0 && arg < 3 && arg2 > 0 &&
+                         records_get_digimon_func(arg2) != NULL) {
+                    obj->action = -2 - arg;
+                    obj->switch_species = arg2;
+                }
+                else if (command == 6 && team_tech > 0 && team_tech < 0x200) {
+                    data->child = (FightstgMessage *)fightstg_tech_create(0x10, team_tech);
+                    obj->base.step = 3;
+                    break;
+                }
+                else if (command == 2 && arg2 > 0 && arg2 <= 65535) {
+                    member = &fightstg_battle.state.members[1][fightstg_battle.state.current[1]];
+                    member->digimon = (s16)arg2;
+                    data->child = (FightstgMessage *)fightstg_digivolve_create_enemy(arg2, 0);
+                    obj->base.step = 3;
+                    break;
+                }
+                else obj->action = 1;
+                def_log_action(1, obj->action, command == 5 ? arg2 : 0);
+                obj->base.next_step(obj);
+                break;
+            }
             def_log_turn(1);
             def_enemy_status_turn();
 #endif
@@ -1063,6 +1100,36 @@ void fightstg_enemy_turn_update(FightstgEnemyTurn *obj, FightstgEnemyTurnData *d
                 data->child->show(data->child, 2, obj->args);
                 obj->base.set_step(obj, 3);
             } else {
+#ifdef PC_PORT
+                if (def_multiplayer_battle_is_pvp()) {
+                    s32 command, arg, arg2, team_tech;
+                    obj->base.substep = 1; /* status checks and their RNG run once while awaiting the owner's move */
+                    if (!def_multiplayer_battle_take_command(&command, &arg, &arg2, &team_tech)) break;
+                    (void)team_tech;
+                    if (command == 0) obj->action = 1;
+                    else if (command == 4 && arg > 0 && arg < 0x200) obj->action = arg;
+                    else if (command == 5 && arg >= 0 && arg < 3 && arg2 > 0 &&
+                             records_get_digimon_func(arg2) != NULL) {
+                        obj->action = -2 - arg;
+                        obj->switch_species = arg2;
+                    }
+                    else if (command == 6 && team_tech > 0 && team_tech < 0x200) {
+                        data->child = (FightstgMessage *)fightstg_tech_create(0x10, team_tech);
+                        obj->base.step = 3;
+                        break;
+                    }
+                    else if (command == 2 && arg2 > 0 && arg2 <= 65535) {
+                        member->digimon = (s16)arg2;
+                        data->child = (FightstgMessage *)fightstg_digivolve_create_enemy(arg2, 0);
+                        obj->base.step = 3;
+                        break;
+                    }
+                    else obj->action = 1;
+                    def_log_action(1, obj->action, command == 5 ? arg2 : 0);
+                    obj->base.step++;
+                    break;
+                }
+#endif
                 digimon = fightstg_enemy_records.get(member->digimon);
                 for (i = 0; i < 3; i++) {
                     if (fightstg_enemy_check_condition(digimon->actions[i].condition, digimon->actions[i].value) != 0) {
@@ -1094,6 +1161,10 @@ void fightstg_enemy_turn_update(FightstgEnemyTurn *obj, FightstgEnemyTurnData *d
                     }
                 }
                 obj->base.step = 3;
+#ifdef PC_PORT
+            } else if (obj->action == 0 && def_multiplayer_battle_is_pvp()) {
+                obj->base.step = 3;
+#endif
             } else if (obj->action < 0) {
                 switch (obj->action) {
                 case -1:
@@ -1149,7 +1220,11 @@ void fightstg_enemy_turn_update(FightstgEnemyTurn *obj, FightstgEnemyTurnData *d
             if (data->child != NULL) {
                 break;
             }
-            data->child = (FightstgMessage *)fightstg_entrance_create((fightstg_battle.state.members[1] + obj->called)->digimon, 1, 0);
+            member = &fightstg_battle.state.members[1][obj->called];
+            if (obj->switch_species > 0 && records_get_digimon_func(obj->switch_species) != NULL) {
+                member->digimon = (s16)obj->switch_species;
+            }
+            data->child = (FightstgMessage *)fightstg_entrance_create(member->digimon, 1, 0);
             wfightmn_update_idle_anim(0x10, 0);
             obj->base.step = 6;
             break;

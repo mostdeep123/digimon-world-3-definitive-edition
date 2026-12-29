@@ -61,9 +61,15 @@ static struct {
 static unsigned short rc_pool[RC_POOL];
 static int rc_pool_used;
 
-void def_recolor_model_added(const void *model, int id) {
+void def_recolor_model_added(const void *model, int id, int model_id) {
     int kind;
 
+    if (def_multiplayer_battle_debug_kimeramon_model(id, model_id)) {
+        rc_party_model = model;
+        rc_party_kind = DEF_RECOLOR_BLACK;
+        port_log("recolor: player-side Bk Kimeramon, black");
+        return;
+    }
     if (id == RC_PARTY_SLOT_ID || (id == 0 && def_finale_party_gold())) {
         if (def_finale_party_gold()) {
             rc_party_model = model;

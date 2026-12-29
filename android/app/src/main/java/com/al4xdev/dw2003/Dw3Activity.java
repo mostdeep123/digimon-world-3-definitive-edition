@@ -58,6 +58,10 @@ public class Dw3Activity extends SDLActivity {
         return multiplayerSocket.send(frame);
     }
 
+    public static boolean multiplayerSendMovement(String frame) {
+        return multiplayerSocket.sendMovement(frame);
+    }
+
     public static String multiplayerPoll() {
         return multiplayerSocket.poll();
     }
@@ -81,6 +85,7 @@ public class Dw3Activity extends SDLActivity {
     private static final class MultiplayerSocket {
         private static final SecureRandom websocketMaskRandom = new SecureRandom();
         private volatile ArrayBlockingQueue<String> outgoing = new ArrayBlockingQueue<>(32);
+        private volatile ArrayBlockingQueue<String> movementOutgoing = new ArrayBlockingQueue<>(8);
         private volatile ArrayBlockingQueue<String> incoming = new ArrayBlockingQueue<>(32);
         private final AtomicBoolean running = new AtomicBoolean(false);
         private final AtomicInteger generation = new AtomicInteger();
@@ -93,21 +98,31 @@ public class Dw3Activity extends SDLActivity {
                 (!resumeToken.isEmpty() && !resumeToken.matches("[0-9A-Fa-f]{64}"))) return false;
             final int connectionGeneration;
             final ArrayBlockingQueue<String> sessionOutgoing = new ArrayBlockingQueue<>(32);
+            final ArrayBlockingQueue<String> sessionMovementOutgoing = new ArrayBlockingQueue<>(8);
             final ArrayBlockingQueue<String> sessionIncoming = new ArrayBlockingQueue<>(32);
             synchronized (connectionLock) {
                 if (!running.compareAndSet(false, true)) return false;
                 connectionGeneration = generation.incrementAndGet();
                 outgoing = sessionOutgoing;
+                movementOutgoing = sessionMovementOutgoing;
                 incoming = sessionIncoming;
             }
             new Thread(() -> connect(address, role, resumeToken, connectionGeneration,
-                sessionOutgoing, sessionIncoming), "dw3-mp-connect").start();
+                sessionOutgoing, sessionMovementOutgoing, sessionIncoming), "dw3-mp-connect").start();
             return true;
         }
 
         boolean send(String frame) {
             ArrayBlockingQueue<String> queue = outgoing;
             return running.get() && frame != null && frame.length() <= 8192 && queue.offer(frame);
+        }
+
+        boolean sendMovement(String frame) {
+            ArrayBlockingQueue<String> queue = movementOutgoing;
+            if (!running.get() || frame == null || frame.length() > 8192) return false;
+            if (queue.offer(frame)) return true;
+            queue.poll();
+            return queue.offer(frame);
         }
 
         String poll() { return incoming.poll(); }
@@ -120,6 +135,7 @@ public class Dw3Activity extends SDLActivity {
                 current = socket;
                 socket = null;
                 outgoing.clear();
+                movementOutgoing.clear();
             }
             if (current != null) try { current.close(); } catch (IOException ignored) {}
         }
@@ -130,6 +146,7 @@ public class Dw3Activity extends SDLActivity {
 
         private void connect(String address, String role, String resumeToken, int connectionGeneration,
                              ArrayBlockingQueue<String> sessionOutgoing,
+                             ArrayBlockingQueue<String> sessionMovementOutgoing,
                              ArrayBlockingQueue<String> sessionIncoming) {
             Socket current = null;
             try {
@@ -189,7 +206,8 @@ public class Dw3Activity extends SDLActivity {
                 auth += "}";
                 writeFrame(out, 1, auth.getBytes(StandardCharsets.UTF_8));
                 final Socket connected = current;
-                Thread writer = new Thread(() -> writeLoop(connected, connectionGeneration, sessionOutgoing), "dw3-mp-send");
+                Thread writer = new Thread(() -> writeLoop(connected, connectionGeneration,
+                    sessionOutgoing, sessionMovementOutgoing), "dw3-mp-send");
                 writer.start();
                 while (isCurrent(connectionGeneration)) {
                     WsFrame frame = readFrame(in);
@@ -197,6 +215,8 @@ public class Dw3Activity extends SDLActivity {
                     if (frame.opcode == 9) { writeFrame(out, 10, frame.data); continue; }
                     if (frame.opcode == 1 && frame.data.length <= 8192 && isCurrent(connectionGeneration)) {
                         String text = new String(frame.data, StandardCharsets.UTF_8);
+                        if ("{\"type\":\"server.heartbeat\"}".equals(text) ||
+                            "{\"type\":\"raid.heartbeat\"}".equals(text)) continue;
                         sessionIncoming.offer(text);
                     }
                 }
@@ -221,14 +241,21 @@ public class Dw3Activity extends SDLActivity {
         }
 
         private void writeLoop(Socket current, int connectionGeneration,
-                              ArrayBlockingQueue<String> sessionOutgoing) {
+                              ArrayBlockingQueue<String> sessionOutgoing,
+                              ArrayBlockingQueue<String> sessionMovementOutgoing) {
             try {
                 OutputStream out = current.getOutputStream();
+                long lastHeartbeatMs = System.currentTimeMillis();
                 while (isCurrent(connectionGeneration) && !current.isClosed()) {
-                    String frame = sessionOutgoing.poll(15, TimeUnit.SECONDS);
+                    String frame = sessionOutgoing.poll();
+                    if (frame == null) frame = sessionMovementOutgoing.poll(50, TimeUnit.MILLISECONDS);
                     if (!isCurrent(connectionGeneration)) return;
-                    if (frame != null) writeFrame(out, 1, frame.getBytes(StandardCharsets.UTF_8));
-                    else writeFrame(out, 9, new byte[0]);
+                    if (frame != null) {
+                        writeFrame(out, 1, frame.getBytes(StandardCharsets.UTF_8));
+                    } else if (System.currentTimeMillis() - lastHeartbeatMs >= 3000) {
+                        writeFrame(out, 1, "{\"type\":\"raid.heartbeat\"}".getBytes(StandardCharsets.UTF_8));
+                        lastHeartbeatMs = System.currentTimeMillis();
+                    }
                 }
             } catch (Throwable ignored) {
                 try { current.close(); } catch (IOException ignoredClose) {}
@@ -472,6 +499,14 @@ public class Dw3Activity extends SDLActivity {
             } catch (Throwable ignored) {}
         }
         enableImmersiveMode();
+    }
+
+    @Override
+    protected void onDestroy() {
+        /* Close relay sockets when Android tears down the activity. Process kills
+         * may skip this callback; server-side heartbeat detection handles those. */
+        multiplayerStop();
+        super.onDestroy();
     }
 
     @Override

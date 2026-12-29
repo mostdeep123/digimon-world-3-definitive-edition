@@ -171,6 +171,7 @@ static int json_i32_array_value(const char *json, size_t len, const char *key,
 static void battle_member_values(const Dw3MpBattleMember *member, int32_t values[DW3_MP_BATTLE_MEMBER_VALUE_COUNT]) {
     size_t i, at = 0;
     values[at++] = member->species;
+    values[at++] = member->base_species;
     values[at++] = member->level;
     values[at++] = member->hp;
     values[at++] = member->max_hp;
@@ -185,12 +186,14 @@ static void battle_member_values(const Dw3MpBattleMember *member, int32_t values
 static int battle_member_from_values(const int32_t values[DW3_MP_BATTLE_MEMBER_VALUE_COUNT], Dw3MpBattleMember *member) {
     size_t i, at = 0;
     if (member == NULL || values == NULL || values[0] <= 0 || values[0] > 65535 ||
-        values[1] < 1 || values[1] > 99 || values[2] < 0 || values[2] > 9999 ||
-        values[3] < 1 || values[3] > 9999 || values[2] > values[3] ||
-        values[4] < 0 || values[4] > 9999 || values[5] < 1 || values[5] > 9999 ||
-        values[4] > values[5]) return 0;
+        values[1] < 0 || values[1] > 65535 || values[2] < 1 || values[2] > 99 ||
+        values[3] < 0 || values[3] > 9999 || values[4] < 1 || values[4] > 9999 ||
+        values[3] > values[4] || values[5] < 0 || values[5] > 9999 ||
+        values[6] < 1 || values[6] > 9999 || values[5] > values[6]) return 0;
     memset(member, 0, sizeof(*member));
     member->species = values[at++];
+    member->base_species = values[at] != 0 ? values[at] : values[0];
+    at++;
     member->level = values[at++];
     member->hp = values[at++];
     member->max_hp = values[at++];
@@ -213,6 +216,64 @@ static int battle_member_from_values(const int32_t values[DW3_MP_BATTLE_MEMBER_V
         member->techniques[i] = values[at++];
     }
     return at == DW3_MP_BATTLE_MEMBER_VALUE_COUNT;
+}
+
+static void battle_runtime_member_values(const Dw3MpBattleRuntimeMember *member,
+                                         int32_t values[DW3_MP_BATTLE_RUNTIME_VALUE_COUNT]) {
+    size_t i, at = 0;
+    values[at++] = member->species;
+    values[at++] = member->base_species;
+    values[at++] = member->hp;
+    values[at++] = member->max_hp;
+    values[at++] = member->mp;
+    values[at++] = member->max_mp;
+    values[at++] = member->status;
+    for (i = 0; i < 4; i++) values[at++] = member->modifiers[i];
+    values[at++] = member->power_up;
+    values[at++] = member->blasted;
+    values[at++] = member->boosted;
+    values[at++] = member->turns;
+    values[at++] = member->item;
+    values[at++] = member->paralysis_power;
+    values[at++] = member->sleep_power;
+    values[at++] = member->confusion_power;
+}
+
+static int battle_runtime_member_from_values(const int32_t values[DW3_MP_BATTLE_RUNTIME_VALUE_COUNT],
+                                            Dw3MpBattleRuntimeMember *member) {
+    size_t i, at = 0;
+    if (member == NULL || values == NULL || values[0] < 0 || values[0] > 65535 ||
+        values[1] < 0 || values[1] > 65535 ||
+        values[2] < 0 || values[2] > 9999 || values[3] < 0 || values[3] > 9999 ||
+        values[2] > values[3] || values[4] < 0 || values[4] > 9999 ||
+        values[5] < 0 || values[5] > 9999 || values[4] > values[5] ||
+        values[6] < 0 || values[6] > 255 || values[11] < 0 || values[11] > 32767 ||
+        values[12] < 0 || values[12] > 1 || values[13] < 0 || values[13] > 1 ||
+        values[14] < 0 || values[14] > 32767 || values[15] < -1 || values[15] > 32767 ||
+        values[16] < 0 || values[16] > 255 || values[17] < 0 || values[17] > 255 ||
+        values[18] < 0 || values[18] > 255) return 0;
+    memset(member, 0, sizeof(*member));
+    member->species = values[at++];
+    member->base_species = values[at++];
+    member->hp = values[at++];
+    member->max_hp = values[at++];
+    member->mp = values[at++];
+    member->max_mp = values[at++];
+    member->status = values[at++];
+    for (i = 0; i < 4; i++) {
+        if (values[at] < -9999 || values[at] > 9999) return 0;
+        member->modifiers[i] = values[at++];
+    }
+    if (values[at] < 0 || values[at] > 32767) return 0;
+    member->power_up = values[at++];
+    member->blasted = values[at++];
+    member->boosted = values[at++];
+    member->turns = values[at++];
+    member->item = values[at++];
+    member->paralysis_power = values[at++];
+    member->sleep_power = values[at++];
+    member->confusion_power = values[at++];
+    return 1;
 }
 
 static int battle_appendf(char *out, size_t out_size, size_t *used, const char *format, ...) {
@@ -342,7 +403,7 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
             if (!json_i32_value(frame, frame_len, "map", &out->map) || out->map < 0) return -1;
         } else if (strcmp(type, "raid.battle.roster") == 0) {
             Dw3MpBattleRoster *roster = &out->battle_roster;
-            char key[4];
+            static const char *const roster_keys[DW3_MP_BATTLE_PARTY_MAX] = {"p0", "p1", "p2"};
             if (json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
                 (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) ||
                 !json_u32_value(frame, frame_len, "count", &count) || count == 0 ||
@@ -354,8 +415,7 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
             memcpy(roster->role, role, strlen(role) + 1);
             for (i = 0; i < count; i++) {
                 int32_t values[DW3_MP_BATTLE_MEMBER_VALUE_COUNT];
-                snprintf(key, sizeof(key), "p%u", (unsigned)i);
-                if (!json_i32_array_value(frame, frame_len, key, values, DW3_MP_BATTLE_MEMBER_VALUE_COUNT) ||
+                if (!json_i32_array_value(frame, frame_len, roster_keys[i], values, DW3_MP_BATTLE_MEMBER_VALUE_COUNT) ||
                     !battle_member_from_values(values, &roster->members[i])) return -1;
             }
         } else if (strcmp(type, "raid.battle.ready") == 0) {
@@ -386,8 +446,39 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
                 out->arg2 < 0 || out->arg2 > 65535 || out->team_tech < 0 || out->team_tech > 65535)
                 return -1;
             memcpy(out->role, role, strlen(role) + 1);
-        } else if (strcmp(type, "raid.battle.commit") == 0) out->battle_kind = DW3_MP_BATTLE_MESSAGE_COMMIT;
-        else if (strcmp(type, "raid.battle.result") == 0) out->battle_kind = DW3_MP_BATTLE_MESSAGE_RESULT;
+        } else if (strcmp(type, "raid.battle.commit") == 0) {
+            Dw3MpBattleCommit *commit = &out->battle_commit;
+            int32_t current[2];
+            static const char *const commit_keys[6] = {"p0", "p1", "p2", "p3", "p4", "p5"};
+            if (json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
+                strcmp(role, "defender") != 0 ||
+                !json_u32_value(frame, frame_len, "turnId", &commit->turn_id) || commit->turn_id == 0 ||
+                !json_i32_array_value(frame, frame_len, "current", current, 2) ||
+                current[0] < 0 || current[0] >= DW3_MP_BATTLE_PARTY_MAX ||
+                current[1] < 0 || current[1] >= DW3_MP_BATTLE_PARTY_MAX) return -1;
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_COMMIT;
+            commit->battle_id = out->battle_id;
+            commit->sequence = out->sequence;
+            memcpy(commit->role, role, strlen(role) + 1);
+            commit->current[0] = current[0];
+            commit->current[1] = current[1];
+            for (i = 0; i < 6; i++) {
+                int32_t values[DW3_MP_BATTLE_RUNTIME_VALUE_COUNT];
+                if (!json_i32_array_value(frame, frame_len, commit_keys[i], values, DW3_MP_BATTLE_RUNTIME_VALUE_COUNT) ||
+                    !battle_runtime_member_from_values(values, &commit->members[i / 3][i % 3])) return -1;
+            }
+        } else if (strcmp(type, "raid.battle.commit.ack") == 0) {
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_COMMIT_ACK;
+            if (!json_u32_value(frame, frame_len, "turnId", &out->turn_id) || out->turn_id == 0 ||
+                json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
+                strcmp(role, "raider") != 0) return -1;
+            memcpy(out->role, role, strlen(role) + 1);
+        } else if (strcmp(type, "raid.battle.result") == 0) {
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_RESULT;
+            if (json_string_value(frame, frame_len, "winnerRole", out->winner_role,
+                                  sizeof(out->winner_role)) == NULL ||
+                (strcmp(out->winner_role, "defender") != 0 && strcmp(out->winner_role, "raider") != 0)) return -1;
+        }
         else if (strcmp(type, "raid.battle.abort") == 0) {
             out->battle_kind = DW3_MP_BATTLE_MESSAGE_ABORT;
             if (!json_i32_value(frame, frame_len, "reason", &out->reason) || out->reason < 1 || out->reason > 5)
@@ -519,11 +610,10 @@ int dw3_mp_battle_roster_frame(const Dw3MpBattleRoster *roster, char *out, size_
     for (i = 0; i < roster->count; i++) {
         int32_t values[DW3_MP_BATTLE_MEMBER_VALUE_COUNT];
         Dw3MpBattleMember checked;
-        char key[4];
+        static const char *const roster_keys[DW3_MP_BATTLE_PARTY_MAX] = {"p0", "p1", "p2"};
         battle_member_values(&roster->members[i], values);
         if (!battle_member_from_values(values, &checked)) return -1;
-        snprintf(key, sizeof(key), "p%u", (unsigned)i);
-        if (!battle_appendf(out, out_size, &used, ",\"%s\":[", key)) return -1;
+        if (!battle_appendf(out, out_size, &used, ",\"%s\":[", roster_keys[i])) return -1;
         for (j = 0; j < DW3_MP_BATTLE_MEMBER_VALUE_COUNT; j++) {
             if (!battle_appendf(out, out_size, &used, "%s%d", j == 0 ? "" : ",", values[j])) return -1;
         }
@@ -569,6 +659,68 @@ int dw3_mp_battle_command_frame(uint32_t battle_id, uint32_t sequence, uint32_t 
     written = snprintf(out, out_size,
                        "{\"type\":\"raid.battle.command\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"%s\",\"member\":%d,\"command\":%d,\"arg\":%d,\"arg2\":%d,\"teamTech\":%d}",
                        battle_id, sequence, turn_id, role, member, command, arg, arg2, team_tech);
+    return written > 0 && (size_t)written < out_size && (size_t)written <= DW3_MP_FRAME_MAX ? written : -1;
+}
+
+int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_t out_size) {
+    static const char *const commit_keys[6] = {"p0", "p1", "p2", "p3", "p4", "p5"};
+    size_t used = 0;
+    int written;
+    int side, member;
+    if (commit == NULL || out == NULL || out_size == 0 || commit->battle_id == 0 ||
+        commit->sequence == 0 || commit->turn_id == 0 || strcmp(commit->role, "defender") != 0 ||
+        commit->current[0] < 0 || commit->current[0] >= DW3_MP_BATTLE_PARTY_MAX ||
+        commit->current[1] < 0 || commit->current[1] >= DW3_MP_BATTLE_PARTY_MAX) return -1;
+    written = snprintf(out, out_size,
+                       "{\"type\":\"raid.battle.commit\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"defender\",\"current\":[%d,%d]",
+                       commit->battle_id, commit->sequence, commit->turn_id,
+                       commit->current[0], commit->current[1]);
+    if (written <= 0 || (size_t)written >= out_size) return -1;
+    used = (size_t)written;
+    for (side = 0; side < 2; side++) {
+        for (member = 0; member < DW3_MP_BATTLE_PARTY_MAX; member++) {
+            int32_t values[DW3_MP_BATTLE_RUNTIME_VALUE_COUNT];
+            size_t i;
+            battle_runtime_member_values(&commit->members[side][member], values);
+            written = snprintf(out + used, out_size - used, ",\"%s\":[",
+                               commit_keys[side * DW3_MP_BATTLE_PARTY_MAX + member]);
+            if (written <= 0 || (size_t)written >= out_size - used) return -1;
+            used += (size_t)written;
+            for (i = 0; i < DW3_MP_BATTLE_RUNTIME_VALUE_COUNT; i++) {
+                written = snprintf(out + used, out_size - used, "%s%d", i == 0 ? "" : ",", values[i]);
+                if (written <= 0 || (size_t)written >= out_size - used) return -1;
+                used += (size_t)written;
+            }
+            written = snprintf(out + used, out_size - used, "]");
+            if (written <= 0 || (size_t)written >= out_size - used) return -1;
+            used += (size_t)written;
+        }
+    }
+    written = snprintf(out + used, out_size - used, "}");
+    if (written <= 0 || (size_t)written >= out_size - used) return -1;
+    used += (size_t)written;
+    return used <= DW3_MP_FRAME_MAX ? (int)used : -1;
+}
+
+int dw3_mp_battle_result_frame(uint32_t battle_id, uint32_t sequence, const char *winner_role,
+                               char *out, size_t out_size) {
+    int written;
+    if (out == NULL || out_size == 0 || battle_id == 0 || sequence == 0 || winner_role == NULL ||
+        (strcmp(winner_role, "defender") != 0 && strcmp(winner_role, "raider") != 0)) return -1;
+    written = snprintf(out, out_size,
+                       "{\"type\":\"raid.battle.result\",\"battleId\":%u,\"sequence\":%u,\"winnerRole\":\"%s\"}",
+                       battle_id, sequence, winner_role);
+    return written > 0 && (size_t)written < out_size && (size_t)written <= DW3_MP_FRAME_MAX ? written : -1;
+}
+
+int dw3_mp_battle_commit_ack_frame(uint32_t battle_id, uint32_t sequence, uint32_t turn_id,
+                                  const char *role, char *out, size_t out_size) {
+    int written;
+    if (out == NULL || out_size == 0 || battle_id == 0 || sequence == 0 || turn_id == 0 ||
+        role == NULL || strcmp(role, "raider") != 0) return -1;
+    written = snprintf(out, out_size,
+                       "{\"type\":\"raid.battle.commit.ack\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"%s\"}",
+                       battle_id, sequence, turn_id, role);
     return written > 0 && (size_t)written < out_size && (size_t)written <= DW3_MP_FRAME_MAX ? written : -1;
 }
 

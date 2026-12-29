@@ -721,7 +721,7 @@ void port_girls_tim(u8 *tim); /* tim_load_all, before each TIM's upload: Junior'
 /* The rare foes' palette swap (port/game/definitive_recolor.c): fightstg_slots_add tells which model it added with
  * which id; fightstg_model_update tells where a model's texture went (its VRAM page); the mesh's texture command
  * tells each CLUT it uses, and a recoloured model's CLUT is turned in VRAM the first time. */
-void def_recolor_model_added(const void *model, int id);
+void def_recolor_model_added(const void *model, int id, int species);
 int def_recolor_of(const void *model);
 void def_recolor_texture_loaded(const void *model, int x, int y);
 void def_recolor_mesh_clut(int x, int y, int cx, int cy, int tp);

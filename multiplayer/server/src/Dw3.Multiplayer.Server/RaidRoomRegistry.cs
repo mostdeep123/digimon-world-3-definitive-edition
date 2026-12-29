@@ -104,8 +104,10 @@ public sealed class RaidRoomRegistry
     {
         lock (_gate)
         {
-            return _resumeTokens.TryGetValue(token, out var peer) && peer.Role == role && peer.ProtocolVersion == 2 &&
-                peer.ResumeUntilUtc is null && _matches.ContainsKey(peer) && peer.Socket.State == WebSocketState.Open;
+            if (!_resumeTokens.TryGetValue(token, out var peer) || peer.Role != role || peer.ProtocolVersion != 2 ||
+                peer.ResumeUntilUtc is not null || !_matches.TryGetValue(peer, out var other) ||
+                peer.Socket.State != WebSocketState.Open) return false;
+            return other.ResumeUntilUtc is null;
         }
     }
 
@@ -114,7 +116,8 @@ public sealed class RaidRoomRegistry
         lock (_gate)
         {
             if (!_resumeTokens.TryGetValue(token, out var peer) || peer.Role != role || peer.ProtocolVersion != 2 ||
-                peer.ResumeUntilUtc is not null || !_matches.ContainsKey(peer) || peer.Socket.State != WebSocketState.Open)
+                peer.ResumeUntilUtc is not null || !_matches.TryGetValue(peer, out var other) ||
+                other.ResumeUntilUtc is not null || peer.Socket.State != WebSocketState.Open)
                 return false;
             RemoveUdpEndpointLocked(peer);
             var bound = new IPEndPoint(endpoint.Address, endpoint.Port);
@@ -241,6 +244,9 @@ public sealed class RaidRoomRegistry
             if (!_matches.TryGetValue(peer, out var other)) return (null, false);
             if (peer.ProtocolVersion == 2 && peer.BattleActive && !string.IsNullOrEmpty(peer.ResumeToken))
             {
+                /* The disconnected UDP endpoint and its live peer endpoint must both
+                 * be removed. A resumed pair binds fresh endpoints after reconnect. */
+                RemoveUdpEndpointLocked(other);
                 peer.ResumeUntilUtc = DateTime.UtcNow.AddSeconds(60);
                 _resumeTokens[peer.ResumeToken] = peer;
                 return (other.Socket.State == WebSocketState.Open ? other : null, true);

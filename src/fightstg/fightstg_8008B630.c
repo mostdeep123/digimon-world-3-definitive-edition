@@ -8,6 +8,10 @@
 #include "sound.h"
 #include "fightstg.h"
 
+#ifdef PC_PORT
+extern int def_multiplayer_battle_is_pvp(void);
+#endif
+
 extern s32 fightstg_script_saved_idle_anim;
 
 /* Data block of fightstg_script_create's object. */
@@ -591,7 +595,10 @@ void fightstg_script_update(FightstgScript *obj, FightstgScriptData *data) {
             obj->file = fightstg_models.record->script_file;
             obj->next = cdload_module.get_subfile(obj->script, cdload_module.get_subfile_by_id(obj->file));
 #ifdef PC_PORT
-            if (port_mod_battle_animations != 0 && obj->script >= 5) {
+            /* PvP peers must see the same full action before the commit barrier advances.
+             * Keep the user's animation-skip setting for offline battles, but never cut a
+             * multiplayer attack/technique into only its target reaction. */
+            if (port_mod_battle_animations != 0 && obj->script >= 5 && !def_multiplayer_battle_is_pvp()) {
                 s32 sound_id;
                 s32 sound_arg;
                 s32 cut = port_battle_cut(obj->next, obj->stage, obj->results, obj->hit_sound, &sound_id, &sound_arg);

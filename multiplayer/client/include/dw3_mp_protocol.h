@@ -38,6 +38,7 @@ typedef enum Dw3MpBattleMessageKind {
     DW3_MP_BATTLE_MESSAGE_TURN,
     DW3_MP_BATTLE_MESSAGE_COMMAND,
     DW3_MP_BATTLE_MESSAGE_COMMIT,
+    DW3_MP_BATTLE_MESSAGE_COMMIT_ACK,
     DW3_MP_BATTLE_MESSAGE_RESULT,
     DW3_MP_BATTLE_MESSAGE_ABORT
 } Dw3MpBattleMessageKind;
@@ -47,10 +48,12 @@ typedef enum Dw3MpBattleMessageKind {
 #define DW3_MP_BATTLE_RESIST_COUNT 7
 #define DW3_MP_BATTLE_PENALTY_COUNT 3
 #define DW3_MP_BATTLE_TECHNIQUE_COUNT 6
-#define DW3_MP_BATTLE_MEMBER_VALUE_COUNT 28
+#define DW3_MP_BATTLE_MEMBER_VALUE_COUNT 29
+#define DW3_MP_BATTLE_RUNTIME_VALUE_COUNT 19
 
 typedef struct Dw3MpBattleMember {
     int32_t species;
+    int32_t base_species;
     int32_t level;
     int32_t hp;
     int32_t max_hp;
@@ -69,6 +72,37 @@ typedef struct Dw3MpBattleRoster {
     uint32_t count;
     Dw3MpBattleMember members[DW3_MP_BATTLE_PARTY_MAX];
 } Dw3MpBattleRoster;
+
+/* FIGHTSTG state that the Defender commits after an action has resolved. The two
+ * teams are serialized in role order (Defender first, Raider second), not in
+ * local screen-side order. */
+typedef struct Dw3MpBattleRuntimeMember {
+    int32_t species;
+    int32_t base_species;
+    int32_t hp;
+    int32_t max_hp;
+    int32_t mp;
+    int32_t max_mp;
+    int32_t status;
+    int32_t modifiers[4];
+    int32_t power_up;
+    int32_t blasted;
+    int32_t boosted;
+    int32_t turns;
+    int32_t item;
+    int32_t paralysis_power;
+    int32_t sleep_power;
+    int32_t confusion_power;
+} Dw3MpBattleRuntimeMember;
+
+typedef struct Dw3MpBattleCommit {
+    uint32_t battle_id;
+    uint32_t sequence;
+    uint32_t turn_id;
+    char role[DW3_MP_ROLE_MAX];
+    int32_t current[2];
+    Dw3MpBattleRuntimeMember members[2][DW3_MP_BATTLE_PARTY_MAX];
+} Dw3MpBattleCommit;
 
 typedef struct Dw3MpControl {
     Dw3MpControlKind kind;
@@ -89,6 +123,8 @@ typedef struct Dw3MpControl {
     int32_t arg2;
     int32_t team_tech;
     Dw3MpBattleRoster battle_roster;
+    Dw3MpBattleCommit battle_commit;
+    char winner_role[DW3_MP_ROLE_MAX];
     char code[64];
     uint32_t frame;
     int32_t map;
@@ -156,6 +192,11 @@ int dw3_mp_battle_command_frame(uint32_t battle_id, uint32_t sequence, uint32_t 
                                 const char *role, int32_t member, int32_t command,
                                 int32_t arg, int32_t arg2, int32_t team_tech,
                                 char *out, size_t out_size);
+int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_t out_size);
+int dw3_mp_battle_commit_ack_frame(uint32_t battle_id, uint32_t sequence, uint32_t turn_id,
+                                  const char *role, char *out, size_t out_size);
+int dw3_mp_battle_result_frame(uint32_t battle_id, uint32_t sequence, const char *winner_role,
+                               char *out, size_t out_size);
 int dw3_mp_battle_abort_frame(uint32_t battle_id, uint32_t sequence, const char *role, int32_t reason,
                               char *out, size_t out_size);
 

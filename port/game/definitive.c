@@ -88,6 +88,7 @@ static unsigned char boost_logged; /* slots whose boost the log named this battl
 static unsigned char blessed_now;  /* this battle's Blast was the blessed one (the flag is already set by then) */
 static unsigned char plug_last_stand_used; /* global auto-revive on last Digimon KO (at most once per battle) */
 static unsigned char plug_last_stand_notice; /* 1 until the next battle menu shows the Last Stand notice */
+static unsigned char plug_last_stand_pvp_skip_logged;
 static signed char plug_last_stand_slot = -1; /* the slot it revived, until its Blast (-1: none); wfightmn sets the form
                                                 * before def_blast_form, so the Rookie is the member's base_digimon then */
 
@@ -115,6 +116,7 @@ void def_log_begin(void) {
     blessed_now = 0;
     plug_last_stand_used = 0;
     plug_last_stand_notice = 0;
+    plug_last_stand_pvp_skip_logged = 0;
     plug_last_stand_slot = -1;
     def_blast_heat_begin();
     def_callout_show(DEF_CALLOUT_NONE, 0);
@@ -765,6 +767,10 @@ void *def_text_override(void *data, s32 i) {
         }
         if (match_file < 0) {
             continue;
+        }
+        {
+            const unsigned char *debug_name = def_multiplayer_battle_debug_name(match_file, i);
+            if (debug_name != NULL) return (void *)debug_name;
         }
         if (def_story_text(match_file, i) != NULL) {
             return (void *)def_story_text(match_file, i); /* a line a story hook changes while it holds the story */
@@ -1709,6 +1715,19 @@ int def_blast_plug_revive(int slot) {
 int def_blast_plug_last_stand(int slot) {
     FightstgMember *m;
     s32 id;
+
+#ifdef PC_PORT
+    /* Last Stand changes only the local inventory, form, HP, and Blast gauge. PvP
+     * currently has no event for mirroring that passive, so do not let one peer
+     * revive locally while the other resolves the same roster as defeated. */
+    if (def_multiplayer_battle_is_pvp()) {
+        if (!plug_last_stand_pvp_skip_logged) {
+            port_log("blast: skipped local-only DV Plug Last Stand during PvP");
+            plug_last_stand_pvp_skip_logged = 1;
+        }
+        return 0;
+    }
+#endif
 
     /* Not in the finale's Phase 2 either: that defeat is the script's (def_finale_damage makes sure of it), so a
      * revive there only spends the Plug for one more turn. A DRI duel keeps it: 1 HP can still turn a duel. */

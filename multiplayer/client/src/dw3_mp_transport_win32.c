@@ -9,12 +9,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MP_QUEUE_CAP = 32, MP_TEXT_CAP = DW3_MP_FRAME_MAX + 1 };
+enum { MP_QUEUE_CAP = 32, MP_MOVEMENT_QUEUE_CAP = 8, MP_TEXT_CAP = DW3_MP_FRAME_MAX + 1 };
 static SRWLOCK queue_lock = SRWLOCK_INIT;
 static CONDITION_VARIABLE queue_ready = CONDITION_VARIABLE_INIT;
 static char incoming[MP_QUEUE_CAP][MP_TEXT_CAP];
 static char outgoing[MP_QUEUE_CAP][MP_TEXT_CAP];
-static unsigned in_head, in_count, out_head, out_count;
+static char movement_outgoing[MP_MOVEMENT_QUEUE_CAP][MP_TEXT_CAP];
+static unsigned in_head, in_count, out_head, out_count, movement_head, movement_count;
 static HANDLE worker;
 static HINTERNET active_ws;
 static volatile LONG stopping;
@@ -60,6 +61,59 @@ static int queue_take(char queue[MP_QUEUE_CAP][MP_TEXT_CAP], unsigned *head, uns
     return (int)n;
 }
 
+static int movement_queue_put_latest(const char *text) {
+    unsigned tail;
+    size_t n = strlen(text);
+    if (n == 0 || n >= MP_TEXT_CAP) return 0;
+    AcquireSRWLockExclusive(&queue_lock);
+    if (movement_count == MP_MOVEMENT_QUEUE_CAP) {
+        movement_head = (movement_head + 1) % MP_MOVEMENT_QUEUE_CAP;
+        movement_count--;
+    }
+    tail = (movement_head + movement_count) % MP_MOVEMENT_QUEUE_CAP;
+    memcpy(movement_outgoing[tail], text, n + 1);
+    movement_count++;
+    WakeAllConditionVariable(&queue_ready);
+    ReleaseSRWLockExclusive(&queue_lock);
+    return 1;
+}
+
+static int queue_take_outgoing(char *out, size_t out_size, DWORD wait_ms) {
+    unsigned *head, *count;
+    char (*queue)[MP_TEXT_CAP];
+    size_t n;
+
+    AcquireSRWLockExclusive(&queue_lock);
+    while (out_count == 0 && movement_count == 0 &&
+           InterlockedCompareExchange(&stopping, 0, 0) == 0) {
+        if (!SleepConditionVariableSRW(&queue_ready, &queue_lock, wait_ms, 0)) break;
+    }
+    if (out_count > 0) {
+        queue = outgoing;
+        head = &out_head;
+        count = &out_count;
+    } else if (movement_count > 0) {
+        queue = movement_outgoing;
+        head = &movement_head;
+        count = &movement_count;
+    } else {
+        ReleaseSRWLockExclusive(&queue_lock);
+        return 0;
+    }
+    n = strlen(queue[*head]);
+    if (n + 1 > out_size) {
+        *head = (*head + 1) % (queue == outgoing ? MP_QUEUE_CAP : MP_MOVEMENT_QUEUE_CAP);
+        (*count)--;
+        ReleaseSRWLockExclusive(&queue_lock);
+        return -1;
+    }
+    memcpy(out, queue[*head], n + 1);
+    *head = (*head + 1) % (queue == outgoing ? MP_QUEUE_CAP : MP_MOVEMENT_QUEUE_CAP);
+    (*count)--;
+    ReleaseSRWLockExclusive(&queue_lock);
+    return (int)n;
+}
+
 static int utf8_to_wide(const char *src, wchar_t *dst, size_t dst_count) {
     int n;
     if (src == NULL || dst == NULL || dst_count == 0) return 0;
@@ -85,7 +139,9 @@ static DWORD WINAPI receiver_main(void *unused) {
         used += got;
         if (type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
             frame[used] = '\0';
-            queue_put(incoming, &in_head, &in_count, frame);
+            if (strcmp(frame, "{\"type\":\"server.heartbeat\"}") != 0 &&
+                strcmp(frame, "{\"type\":\"raid.heartbeat\"}") != 0)
+                queue_put(incoming, &in_head, &in_count, frame);
             used = 0;
         }
     }
@@ -103,6 +159,7 @@ static DWORD WINAPI worker_main(void *arg) {
     DWORD flags = 0;
     char auth[256], message[MP_TEXT_CAP], request_url[1808];
     int secure;
+    ULONGLONG last_heartbeat_ms;
     const char *combined = (const char *)arg;
     const char *role_end = strchr(combined, '\n');
     const char *token_end;
@@ -163,10 +220,17 @@ static DWORD WINAPI worker_main(void *arg) {
                              auth, (DWORD)strlen(auth)) != NO_ERROR) goto done;
     receiver = CreateThread(NULL, 0, receiver_main, NULL, 0, NULL);
     if (receiver == NULL) goto done;
+    last_heartbeat_ms = GetTickCount64();
     while (InterlockedCompareExchange(&stopping, 0, 0) == 0) {
-        int n = queue_take(outgoing, &out_head, &out_count, message, sizeof(message), 250);
+        int n = queue_take_outgoing(message, sizeof(message), 250);
         if (n > 0 && WinHttpWebSocketSend(active_ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
                                           message, (DWORD)n) != NO_ERROR) break;
+        if (n <= 0 && GetTickCount64() - last_heartbeat_ms >= 3000) {
+            static const char heartbeat[] = "{\"type\":\"raid.heartbeat\"}";
+            if (WinHttpWebSocketSend(active_ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
+                                     (PVOID)heartbeat, (DWORD)(sizeof(heartbeat) - 1)) != NO_ERROR) break;
+            last_heartbeat_ms = GetTickCount64();
+        }
     }
 
 done:
@@ -213,7 +277,7 @@ int dw3_mp_transport_start(const char *url, const char *role, const char *resume
     arg[role_len + token_len + 1] = '\n';
     memcpy(arg + role_len + token_len + 2, url, url_len + 1);
     InterlockedExchange(&stopping, 0);
-    in_head = in_count = out_head = out_count = 0;
+    in_head = in_count = out_head = out_count = movement_head = movement_count = 0;
     worker = CreateThread(NULL, 0, worker_main, arg, 0, NULL);
     if (worker == NULL) { free(arg); return 0; }
     return 1;
@@ -250,5 +314,6 @@ int dw3_mp_transport_poll(char *out, size_t out_size) {
 
 int dw3_mp_transport_send_movement(const char *frame) {
     if (dw3_mp_transport_udp_send(frame)) return 1;
-    return dw3_mp_transport_send(frame);
+    if (frame == NULL || InterlockedCompareExchange(&stopping, 0, 0) != 0) return 0;
+    return movement_queue_put_latest(frame);
 }
