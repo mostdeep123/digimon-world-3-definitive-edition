@@ -20,6 +20,7 @@ extern int def_multiplayer_battle_is_pvp(void);
 extern int def_multiplayer_battle_take_command(int *command, int *arg, int *arg2, int *team_tech);
 extern int def_multiplayer_battle_debug_kimeramon_model(int model_slot, int species);
 extern void def_recolor_model_added(const void *model, int slot, int species);
+extern void def_recolor_model_removed(const void *model);
 #endif
 
 /* fightstg_entrance_create's object: a Digimon's entrance (record base.key1 of file 0x1CC on side
@@ -728,6 +729,9 @@ void fightstg_slots_remove(FightstgSlots *obj, s32 id) {
     if (i != -1) {
         data->ending[i] = data->models[i];
         data->models[i] = NULL;
+#ifdef PC_PORT
+        def_recolor_model_removed(data->ending[i]);
+#endif
         data->ending[i]->base.set_state(data->ending[i], OBJECT_STATE_END);
         obj->slots[i].in_use = 0;
     }
@@ -751,13 +755,13 @@ void fightstg_slots_add(FightstgSlots *obj, s32 id, s32 model_id, s32 shown) {
         def_recolor_model_added(data->models[i], id, model_id); /* side and species identify a local debug reskin */
         if (id < 0x10 && def_multiplayer_battle_debug_kimeramon_model(id, model_id) &&
             data->models[i] != NULL && data->models[i]->parts != NULL) {
-            /* Bk Kimeramon's native battle model is several times larger than
-             * roster models. Scale only the local player's marked model; the
-             * opponent keeps the normal model size. */
-            data->models[i]->parts[0].scale.vx = 0x0400;
-            data->models[i]->parts[0].scale.vy = 0x0400;
-            data->models[i]->parts[0].scale.vz = 0x0400;
-            port_log("multiplayer debug: scaled local Bk Kimeramon slot=%d model=%d root_scale=0x0400",
+            /* Bk Kimeramon's native battle model is much larger than roster
+             * models. Scale only the local player's marked model to 12.5%;
+             * the opponent keeps the normal model size. */
+            data->models[i]->parts[0].scale.vx = 0x0200;
+            data->models[i]->parts[0].scale.vy = 0x0200;
+            data->models[i]->parts[0].scale.vz = 0x0200;
+            port_log("multiplayer debug: scaled local Bk Kimeramon slot=%d model=%d root_scale=0x0200",
                      id, model_id);
         }
 #endif
@@ -809,8 +813,8 @@ void fightstg_slots_reset_pos(FightstgSlots *obj, s32 id) {
         depth = model->depth;
 #ifdef PC_PORT
         if (id < 0x10 && def_multiplayer_battle_debug_kimeramon_model(id, params->model_id)) {
-            height = (height * 0x0400) >> 12;
-            depth = (depth * 0x0400) >> 12;
+            height = (height * 0x0200) >> 12;
+            depth = (depth * 0x0200) >> 12;
         }
 #endif
         if (id < 0x10) {

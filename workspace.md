@@ -788,3 +788,12 @@ The .167 helper still required a model ID alias, which may differ from the roste
 ## Bk Kimeramon local-only size correction — Windows 0.0.169
 
 Quarter-size scaling now applies only to the locally owned marked roster slot. The opponent-side model stays at default scale, while black recolor remains enabled on both clients. Windows .169 Docker package checks passed; hashes and artifact path are in `multiplayer.md`. Manual two-client retest pending; not pushed.
+
+## Bk Kimeramon persistent recolor and local scale — Windows 0.0.170
+
+The .169 log showed marked local and opponent slots were detected; however, the black model pointer shared normal party recolor state and could be cleared by later model additions. .170 gives the PvP debug model a dedicated recolor pointer, clears it on model removal, and scales only the local copy to 12.5%; opponent size stays default. Docker build/package checks passed. Artifacts and hashes are in `multiplayer.md`. Manual two-client retest pending; not pushed.
+
+
+## Bk Kimeramon dual-side recolor correction — Windows 0.0.171
+
+The .170 log showed both sides adding a marked model, while the recolor state held only one pointer. .171 keeps separate pointers for local and opponent models and removes the intentional crimson tint from the black palette transform. It logs once per model texture page if direct-color texels bypass CLUT recoloring. Built with Docker and staged at `import-artifacts/windows/client-0.0.171/`; package hash and notes are in `multiplayer.md`. Manual two-client retest pending; no Android, movement, or server change; not pushed.
