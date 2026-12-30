@@ -1074,6 +1074,7 @@ int def_multiplayer_battle_is_pvp(void);
 int def_multiplayer_battle_random_range(int kind, int side, int member, int technique,
                                         int context, int range);
 int def_multiplayer_battle_waiting_for_turn(void);
+int def_multiplayer_battle_consume_local_turn_timeout(void);
 int def_multiplayer_battle_local_is_raider(void);
 int def_multiplayer_battle_contact_map(void);
 int def_multiplayer_battle_debug_is_party_member(int member);

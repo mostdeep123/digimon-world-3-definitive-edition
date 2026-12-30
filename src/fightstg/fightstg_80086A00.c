@@ -1071,6 +1071,11 @@ void fightstg_enemy_turn_update(FightstgEnemyTurn *obj, FightstgEnemyTurnData *d
                 s32 command, arg, arg2, team_tech;
                 if (!def_multiplayer_battle_take_command(&command, &arg, &arg2, &team_tech)) break;
                 (void)team_tech;
+                if (command == -2) {
+                    obj->action = 0;
+                    obj->base.set_step(obj, 3);
+                    break;
+                }
                 if (command == 0) obj->action = 1;
                 else if (command == 4 && arg > 0 && arg < 0x200) obj->action = arg;
                 else if (command == 5 && arg >= 0 && arg < 3 && arg2 > 0 &&
@@ -1124,6 +1129,11 @@ void fightstg_enemy_turn_update(FightstgEnemyTurn *obj, FightstgEnemyTurnData *d
                     obj->base.substep = 1; /* status checks and their RNG run once while awaiting the owner's move */
                     if (!def_multiplayer_battle_take_command(&command, &arg, &arg2, &team_tech)) break;
                     (void)team_tech;
+                    if (command == -2) {
+                        obj->action = 0;
+                        obj->base.set_step(obj, 3);
+                        break;
+                    }
                     if (command == 0) obj->action = 1;
                     else if (command == 4 && arg > 0 && arg < 0x200) obj->action = arg;
                     else if (command == 5 && arg >= 0 && arg < 3 && arg2 > 0 &&

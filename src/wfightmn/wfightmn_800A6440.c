@@ -21,6 +21,7 @@ extern s32 def_multiplayer_battle_timeout_map(void);
 extern int def_multiplayer_battle_is_pvp(void);
 extern int def_multiplayer_battle_remote_equipment(int member, int slot);
 extern int def_multiplayer_battle_waiting_for_turn(void);
+extern int def_multiplayer_battle_consume_local_turn_timeout(void);
 extern int def_multiplayer_battle_waiting_for_authoritative_turn(void);
 extern int def_multiplayer_battle_local_is_raider(void);
 extern int def_multiplayer_battle_contact_map(void);
@@ -673,6 +674,12 @@ void wfightmn_party_turn(WfightmnMain *obj, WfightmnMainData *data) {
     FightstgMember *member;
 
 #ifdef PC_PORT
+    if (def_multiplayer_battle_is_pvp() && def_multiplayer_battle_consume_local_turn_timeout()) {
+        fightstg_command_set_phase(0);
+        port_log("multiplayer: timed-out local action skipped; yielding to opponent event");
+        obj->base.set_step(obj, 0);
+        return;
+    }
     /* PvP can receive the first authoritative TURN after the local FIGHTSTG queue has
      * already opened a provisional party turn. Do not leave that menu/handler alive:
      * it would wait for a local command forever and prevent run_events from consuming

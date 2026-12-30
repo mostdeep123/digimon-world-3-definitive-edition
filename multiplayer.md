@@ -1182,7 +1182,7 @@ Kimera Beam's no-evade behavior is retained. Built with Docker: Windows .179 and
 
 PvP now selects the P4 renderer for Digivolution, roster replacement after KO, and form selection on both Windows and Android, even if the optional battle-menu launcher toggle is off. The selector entry path starts/re-enters the P4 scene after multiplayer UI cuts, rather than falling back to the legacy message-window menu. Non-PvP battles still honor the existing launcher toggle. No battle protocol, server, movement, or UDP behavior changed.
 
-Built with Docker: Windows x86_64 and Android ARMv7 32-bit .180. Windows client ZIP SHA-256: `0ee463914cb4202139f969e62b1a9953778e48578c441dcf9dca280694606743`; symbols ZIP: `1e2b31fde8fd6b434f90172e3dfdf314b35ea368b0f28b047eab7c63240cac4b`; APK SHA-256: `9583756a4d581ebff99334ad27c498ee9f07eee3998a7848d094586874dc98d2`. APK package is `com.al4xdev.dw2003`, versionCode 180, ABI `armeabi-v7a`, and signing certificate matches .179 (`f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`) for in-place update. ZIP/APK integrity and package metadata checks passed. Artifacts are under `import-artifacts/`; manual two-client visual verification of Digivolution and KO forced-switch P4 menus on Windows and Android remains pending. No server change.
+Built with Docker: Windows x86_64 and Android ARMv7 32-bit .180. Windows client ZIP SHA-256: `0ee463914cb4202139f969e62b1a9953778e48578c441dcf9dca280694606743`; symbols ZIP: `1e2b31fde8fd6b434f90172e3dfdf314b35ea368b0f28b047eab7c63240cac4b`; APK SHA-256: `9583756a4d581ebff99334ad27c498ee9f07eee3998a7848d094586874dc98d2`. APK package is `com.al4xdev.dw2003`, versionCode 180, ABI `armeabi-v7a`, and signing certificate matches .179 (`f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`) for in-place update. ZIP/APK integrity and package metadata checks passed. Artifacts are under `import-artifacts/`. The user confirmed .180 is okay. No server change.
 
 ## Remaining multiplayer work
 
@@ -1197,6 +1197,14 @@ Observed: when one player is attacking and the other client force-closes or disc
 
 Do not implement these two gameplay rules until Alex approves them. After approval, agree how disconnect-aborted battles count toward the cooldown before coding it.
 
-### Manual validation: client 0.0.180
+### Client 0.0.180 result
 
-Use two clients to verify that P4 Digivolution and the KO forced roster/form selectors are visible and usable on Windows and Android, including with the battle-menu launcher toggle off. The .180 builds passed packaging checks, but no live PvP visual test has been performed yet.
+The user confirmed .180 is okay; no further visual-menu fix is pending for this build.
+
+### Completed: synchronized per-turn PvP timeout — Windows 0.0.181
+
+Each authoritative `raid.battle.turn` now starts a 30-second deadline in the server's match state. The server sends the remaining seconds to both clients and sends one timeout event to both when the deadline expires. Each client shows the shared countdown (`D:30s` or `R:30s` down to `1s`) centered above the battle HUD, between the two health-bar areas. A submitted command stops the choice timer while its animation and normal commit/ACK handoff complete; the next authoritative turn starts a fresh 30 seconds. This keeps multi-action speed turns intact and avoids timing out an action that was already submitted.
+
+On timeout, both clients suppress any late command for that turn, consume it without an attack, and move the opposing event to the front of the shared battle queue. The Defender still commits the resulting runtime snapshot and waits for the Raider ACK before either side advances. A network disconnect pauses the remaining turn time and retains the existing separate 60-second reconnect grace.
+
+Docker built Windows client/launcher 0.0.181 and the Windows self-contained server. Client ZIP SHA-256 `cd106b70f8bb9927411de2620f1cb74d79ca81bbab8d30f2bf3d07019072397b`; symbols ZIP `33184c7453c38dfc1284778a2d89af508129822773c648be81d305c6f2130d7c`; server EXE `d3d1143b7ea2e9cfaaa4c8f0f229de84ddd2a66c41d92bd14770579d37ff785e`. The client is under `import-artifacts/windows/client-0.0.181/`; the server is under `multiplayer/server/artifacts/win-x64/`. C# publish and Windows compilation/package checks passed. No Android APK was built, no live two-client gameplay run was performed, and the server has not yet been deployed to the VPS. Older Android clients do not yet parse the timeout event, so timeout testing should use two .181 Windows clients until an Android APK is built.

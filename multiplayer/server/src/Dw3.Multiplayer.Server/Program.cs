@@ -18,6 +18,7 @@ if (udpPort < 1 || udpPort > 65535) throw new InvalidOperationException("DW3_MP_
 builder.Services.AddSingleton<RaidRoomRegistry>();
 builder.Services.AddSingleton(new UdpMovementRelayOptions(udpPort));
 builder.Services.AddHostedService<UdpMovementRelay>();
+builder.Services.AddHostedService<BattleTurnTimerService>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -49,6 +50,7 @@ app.MapGet("/healthz", (RaidRoomRegistry rooms) => Results.Ok(new
     activeMatches = rooms.ActiveMatchCount,
     waitingDefenders = rooms.WaitingDefenderCount,
     waitingRaiders = rooms.WaitingRaiderCount,
+    battleTurnTimeoutSeconds = RaidRoomRegistry.BattleTurnTimeoutSeconds,
     udpPort
 }));
 
@@ -153,7 +155,7 @@ static async Task HandleRaidWebSocketAsync(HttpContext context, RaidRoomRegistry
                 break;
             }
 
-            matches.ObserveBattleMessage(peer, payload);
+            if (!matches.ObserveBattleMessage(peer, payload)) continue;
             var isBattleSetupMessage = TryReadBattleSetupSummary(payload, out var battleType,
                 out var battleId, out var battleSequence);
             var target = matches.GetOtherPeer(peer);

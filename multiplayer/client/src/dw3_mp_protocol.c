@@ -492,6 +492,21 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
                 !json_i32_value(frame, frame_len, "member", &out->member) ||
                 out->member < 0 || out->member >= DW3_MP_BATTLE_PARTY_MAX) return -1;
             memcpy(out->role, role, strlen(role) + 1);
+        } else if (strcmp(type, "raid.battle.timer") == 0) {
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_TIMER;
+            if (!json_u32_value(frame, frame_len, "turnId", &out->turn_id) || out->turn_id == 0 ||
+                json_string_value(frame, frame_len, "ownerRole", role, sizeof(role)) == NULL ||
+                (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) ||
+                !json_i32_value(frame, frame_len, "remainingSeconds", &out->turn_seconds_remaining) ||
+                out->turn_seconds_remaining < 0 || out->turn_seconds_remaining > 30 ||
+                !json_bool_value(frame, frame_len, "active", &out->has_turn_timer)) return -1;
+            memcpy(out->role, role, strlen(role) + 1);
+        } else if (strcmp(type, "raid.battle.timeout") == 0) {
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_TIMEOUT;
+            if (!json_u32_value(frame, frame_len, "turnId", &out->turn_id) || out->turn_id == 0 ||
+                json_string_value(frame, frame_len, "ownerRole", role, sizeof(role)) == NULL ||
+                (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0)) return -1;
+            memcpy(out->role, role, strlen(role) + 1);
         } else if (strcmp(type, "raid.battle.command") == 0) {
             out->battle_kind = DW3_MP_BATTLE_MESSAGE_COMMAND;
             if (!json_u32_value(frame, frame_len, "turnId", &out->turn_id) || out->turn_id == 0 ||

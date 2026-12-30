@@ -1,6 +1,7 @@
 /* Host-port AI Raider. The raider is a separate field actor: Local Ghost tracks stay visual-only. */
 #include <stdlib.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include <SDL3/SDL.h>
 
@@ -26,6 +27,9 @@
 
 extern FieldstgActor *fieldstg_actor_create(s32 id, s32 type, s32 vram, FieldstgPlacedActor *placed);
 extern int fightstg_events_force_regen_now(u8 side, s32 member, s32 context);
+extern void fightstg_events_add_party_turn(s32 delay);
+extern void fightstg_events_add_enemy_turn(s32 delay);
+extern s32 def_party_turn_delay(s32 delay);
 extern void object_set_step(Object *obj, s32 value);
 #ifdef PC_PORT
 extern void message_window_update(MessageWindow *obj);
@@ -105,7 +109,16 @@ static Uint64 multiplayer_battle_grace_deadline_ms;
 static Uint64 multiplayer_battle_close_deadline_ms;
 static int multiplayer_battle_input_locked;
 static MessageWindow *multiplayer_battle_wait_notice;
+static MessageWindow *multiplayer_battle_turn_timer_notice;
 static int multiplayer_battle_wait_notice_state = -1;
+static int multiplayer_battle_turn_timer_active;
+static int multiplayer_battle_turn_timer_owner_defender;
+static int multiplayer_battle_turn_timer_last_displayed = -1;
+static Uint64 multiplayer_battle_turn_timer_deadline_ms;
+static int multiplayer_battle_turn_timeout_pending;
+static int multiplayer_battle_turn_timeout_owner_defender;
+static uint32_t multiplayer_battle_turn_timeout_id;
+static int multiplayer_battle_timeout_waiting_next_turn;
 static void multiplayer_battle_input_lock(int enabled);
 static void multiplayer_battle_clear_commit_transfer(void);
 static s32 (*multiplayer_saved_get_pressed)(s32 port);
@@ -836,6 +849,62 @@ static void multiplayer_battle_wait_notice_draw(void) {
     raider_indicator_draw_box(multiplayer_battle_wait_notice, 1, x, y, panel_width, panel_height);
 }
 
+static void multiplayer_battle_turn_timer_notice_update(void) {
+    GfxLayer *layer;
+    GfxRect view;
+    char text[32];
+    int seconds;
+    int panel_width;
+    int panel_height = 25;
+    int x;
+    int y;
+    Uint64 now_ms;
+
+    if (!multiplayer_battle_engine_active || !multiplayer_battle_active ||
+        multiplayer_battle_suspended || !multiplayer_battle_turn_timer_active) {
+        if (multiplayer_battle_turn_timer_notice != NULL)
+            raider_notice_stop(&multiplayer_battle_turn_timer_notice);
+        multiplayer_battle_turn_timer_last_displayed = -1;
+        return;
+    }
+    now_ms = SDL_GetTicks();
+    seconds = multiplayer_battle_turn_timer_deadline_ms > now_ms
+        ? (int)((multiplayer_battle_turn_timer_deadline_ms - now_ms + 999) / 1000) : 0;
+    if (seconds > 30) seconds = 30;
+    if (seconds != multiplayer_battle_turn_timer_last_displayed || multiplayer_battle_turn_timer_notice == NULL) {
+        snprintf(text, sizeof(text), "%c:%02ds",
+                 multiplayer_battle_turn_timer_owner_defender ? 'D' : 'R', seconds);
+        if (multiplayer_battle_turn_timer_notice == NULL) {
+            multiplayer_battle_turn_timer_notice = message_create_window(0x1004, 1, 0xA0, 0x22);
+            if (multiplayer_battle_turn_timer_notice == NULL) return;
+            multiplayer_battle_turn_timer_notice->set_ot_depth(multiplayer_battle_turn_timer_notice, 0);
+            multiplayer_battle_turn_timer_notice->set_palette(multiplayer_battle_turn_timer_notice, 1);
+            multiplayer_battle_turn_timer_notice->set_center(multiplayer_battle_turn_timer_notice, 0, 0);
+            multiplayer_battle_turn_timer_notice->set_semi_trans(multiplayer_battle_turn_timer_notice, 1);
+        }
+        multiplayer_battle_turn_timer_notice->set_text(multiplayer_battle_turn_timer_notice, (u8 *)text, -1);
+        multiplayer_battle_turn_timer_notice->measure(multiplayer_battle_turn_timer_notice, 1);
+        multiplayer_battle_turn_timer_last_displayed = seconds;
+    }
+    if (!raider_message_window_is_live(multiplayer_battle_turn_timer_notice)) return;
+    layer = gfx_module.funcs.get_layer(0x1004);
+    if (layer == NULL) return;
+    view.x = layer->env.clip.x - layer->draw_x + (layer->scroll_x >> 8);
+    view.y = layer->env.clip.y - layer->draw_y + (layer->scroll_y >> 8);
+    view.w = layer->env.clip.w;
+    view.h = layer->env.clip.h;
+    if (view.w <= 0 || view.h < panel_height) return;
+    panel_width = multiplayer_battle_turn_timer_notice->measured_width + 16;
+    if (panel_width > view.w - 8) panel_width = view.w - 8;
+    if (panel_width <= 0) return;
+    x = view.x + (view.w - panel_width) / 2;
+    y = view.y + 4;
+    multiplayer_battle_turn_timer_notice->set_pos(multiplayer_battle_turn_timer_notice,
+        (s16)(x + panel_width / 2), (s16)(y + panel_height / 2));
+    raider_indicator_draw_box(multiplayer_battle_turn_timer_notice, 1, x, y, panel_width, panel_height);
+    raider_notice_run(&multiplayer_battle_turn_timer_notice);
+}
+
 static int multiplayer_battle_waiting_for_authoritative_turn(void) {
     if (!multiplayer_battle_engine_active || !multiplayer_battle_active) return 0;
     if (multiplayer_battle_suspended || multiplayer_battle_waiting_commit ||
@@ -1107,6 +1176,16 @@ static void multiplayer_battle_handshake_reset(void) {
     multiplayer_battle_contact_map = RAIDER_MAP_UNUSED;
     multiplayer_battle_turn_id = 0;
     multiplayer_battle_wait_notice_state = -1;
+    if (multiplayer_battle_turn_timer_notice != NULL)
+        raider_notice_stop(&multiplayer_battle_turn_timer_notice);
+    multiplayer_battle_turn_timer_active = 0;
+    multiplayer_battle_turn_timer_owner_defender = 0;
+    multiplayer_battle_turn_timer_last_displayed = -1;
+    multiplayer_battle_turn_timer_deadline_ms = 0;
+    multiplayer_battle_turn_timeout_pending = 0;
+    multiplayer_battle_turn_timeout_owner_defender = 0;
+    multiplayer_battle_turn_timeout_id = 0;
+    multiplayer_battle_timeout_waiting_next_turn = 0;
     multiplayer_battle_last_turn_sequence = 0;
     multiplayer_battle_pending_turn_member = 0;
     multiplayer_battle_pending_turn = 0;
@@ -2523,6 +2602,33 @@ static void multiplayer_poll(void) {
             multiplayer_raider_request_origin_return("local transport disconnect");
             multiplayer_stop();
         } else if (control.kind == DW3_MP_CONTROL_RAID_BATTLE_MESSAGE) {
+            if (control.battle_kind == DW3_MP_BATTLE_MESSAGE_TIMER ||
+                control.battle_kind == DW3_MP_BATTLE_MESSAGE_TIMEOUT) {
+                int owner_defender = strcmp(control.role, "defender") == 0;
+                if (!multiplayer_battle_engine_active || !multiplayer_battle_handshake_complete ||
+                    multiplayer_battle_id != control.battle_id ||
+                    multiplayer_battle_turn_id != control.turn_id ||
+                    multiplayer_battle_turn_owner_defender != owner_defender) continue;
+                if (control.battle_kind == DW3_MP_BATTLE_MESSAGE_TIMER) {
+                    multiplayer_battle_turn_timer_owner_defender = owner_defender;
+                    multiplayer_battle_turn_timer_active = control.has_turn_timer;
+                    multiplayer_battle_turn_timer_deadline_ms = control.has_turn_timer
+                        ? SDL_GetTicks() + (Uint64)control.turn_seconds_remaining * 1000 : 0;
+                    multiplayer_battle_turn_timer_last_displayed = -1;
+                    port_log("multiplayer: shared turn timer turn=%u owner=%s seconds=%d active=%d",
+                             control.turn_id, control.role, control.turn_seconds_remaining,
+                             control.has_turn_timer);
+                } else {
+                    multiplayer_battle_turn_timer_active = 0;
+                    multiplayer_battle_turn_timer_deadline_ms = 0;
+                    multiplayer_battle_turn_timeout_pending = 1;
+                    multiplayer_battle_turn_timeout_owner_defender = owner_defender;
+                    multiplayer_battle_turn_timeout_id = control.turn_id;
+                    port_log("multiplayer: server timed out turn=%u owner=%s; both clients will skip this turn",
+                             control.turn_id, control.role);
+                }
+                continue;
+            }
             if (control.battle_kind == DW3_MP_BATTLE_MESSAGE_OFFER) {
                 s32 current_map = gamestate_data.funcs.get_map != NULL
                     ? gamestate_data.funcs.get_map() : RAIDER_MAP_UNUSED;
@@ -2622,6 +2728,13 @@ static void multiplayer_poll(void) {
                      * the same turn. Keep input locked until after_event_take consumes it. */
                     multiplayer_battle_turn_owner_defender = multiplayer_battle_pending_turn_defender;
                     multiplayer_battle_turn_id = control.turn_id;
+                    multiplayer_battle_turn_timer_active = 0;
+                    multiplayer_battle_turn_timer_deadline_ms = 0;
+                    multiplayer_battle_turn_timer_last_displayed = -1;
+                    if (multiplayer_battle_turn_timeout_pending &&
+                        multiplayer_battle_turn_timeout_id != control.turn_id)
+                        multiplayer_battle_turn_timeout_pending = 0;
+                    multiplayer_battle_timeout_waiting_next_turn = 0;
                     multiplayer_battle_local_command_sent = 0;
                     multiplayer_battle_last_turn_sequence = control.turn_id;
                     port_log("multiplayer: received PvP turn=%u owner=%s member=%d sequence=%u",
@@ -2640,6 +2753,8 @@ static void multiplayer_poll(void) {
                         }
                         continue;
                     }
+                    if (multiplayer_battle_turn_timeout_pending &&
+                        multiplayer_battle_turn_timeout_id == control.turn_id) continue;
                     if (control.command == 7) {
                         const FightstgMember *remote_members = fightstg_battle.state.members[1];
                         /* A forced replacement is mandatory recovery from a knockout, not a
@@ -3509,6 +3624,7 @@ int def_multiplayer_battle_before_event(int next_event_type, int next_event_side
         }
         return 0;
     }
+    if (multiplayer_battle_timeout_waiting_next_turn && !multiplayer_battle_pending_turn) return 0;
     if (multiplayer_battle_passive_waiting_commit) return 0;
     return multiplayer_battle_pending_turn || multiplayer_battle_result_pending ||
         multiplayer_battle_disconnect_expired ||
@@ -3759,10 +3875,65 @@ void def_multiplayer_battle_end_forced_switch(void) {
     }
 }
 
+static void multiplayer_battle_timeout_force_opponent_event(void) {
+    int timed_out_screen_side;
+    int opponent_event_type;
+    int event_index;
+    if (!multiplayer_battle_turn_timeout_pending ||
+        multiplayer_battle_turn_timeout_id != multiplayer_battle_turn_id) return;
+    timed_out_screen_side = multiplayer_battle_turn_timeout_owner_defender == multiplayer_role_defender ? 0 : 1;
+    opponent_event_type = timed_out_screen_side == 0 ? 3 : 2;
+    event_index = fightstg_events.find(opponent_event_type);
+    if (event_index >= 0) {
+        fightstg_events.events[event_index].delay = 0;
+    } else if (opponent_event_type == 2) {
+        fightstg_events_add_party_turn(0);
+    } else {
+        fightstg_events_add_enemy_turn(0);
+    }
+    multiplayer_battle_turn_timeout_pending = 0;
+    multiplayer_battle_turn_timer_active = 0;
+    multiplayer_battle_turn_timer_deadline_ms = 0;
+    multiplayer_battle_pending_command = 0;
+    multiplayer_battle_local_command_sent = 0;
+    multiplayer_battle_waiting_for_next_turn = 1;
+    multiplayer_battle_timeout_waiting_next_turn = 1;
+    if (multiplayer_role_defender) {
+        /* Commit the skipped turn's unchanged runtime state before either queue
+         * consumes the next speed event. This preserves the normal commit/ACK gate. */
+        multiplayer_battle_turn_dirty = 1;
+    }
+    port_log("multiplayer: timeout advanced event queue turn=%u timedOutRole=%s nextEvent=%d",
+             multiplayer_battle_turn_id,
+             multiplayer_battle_turn_timeout_owner_defender ? "defender" : "raider",
+             opponent_event_type);
+}
+
+int def_multiplayer_battle_consume_local_turn_timeout(void) {
+    if (!multiplayer_battle_engine_active || !multiplayer_battle_active ||
+        !multiplayer_battle_turn_timeout_pending ||
+        multiplayer_battle_turn_timeout_id != multiplayer_battle_turn_id ||
+        multiplayer_battle_turn_timeout_owner_defender != multiplayer_role_defender ||
+        multiplayer_battle_local_forced_switch_open) return 0;
+    multiplayer_battle_timeout_force_opponent_event();
+    /* This handler has already consumed the local party event, so put its next
+     * speed-queue action back behind the opponent's now-ready event. */
+    fightstg_events_add_party_turn(def_party_turn_delay(fightstg_events.get_delay(0, 0)));
+    return 1;
+}
+
 int def_multiplayer_battle_take_command(int *command, int *arg, int *arg2, int *team_tech) {
     if (!multiplayer_battle_engine_active || !multiplayer_battle_active) return 0;
-    if (multiplayer_battle_pending_command == 0 || command == NULL || arg == NULL ||
-        arg2 == NULL || team_tech == NULL ||
+    if (command == NULL || arg == NULL || arg2 == NULL || team_tech == NULL) return 0;
+    if (multiplayer_battle_turn_timeout_pending &&
+        multiplayer_battle_turn_timeout_id == multiplayer_battle_turn_id &&
+        multiplayer_battle_turn_owner_defender != multiplayer_role_defender) {
+        multiplayer_battle_timeout_force_opponent_event();
+        *command = -2; /* server timeout: advance without a simulated attack */
+        *arg = *arg2 = *team_tech = 0;
+        return 1;
+    }
+    if (multiplayer_battle_pending_command == 0 ||
         multiplayer_battle_turn_owner_defender == multiplayer_role_defender) return 0;
     *command = multiplayer_battle_pending_command - 1;
     *arg = multiplayer_battle_pending_command_arg;
@@ -4177,6 +4348,7 @@ int def_multiplayer_battle_frame(void) {
         port_log("multiplayer: continuing authoritative final result after peer disconnect");
     }
     multiplayer_battle_wait_notice_update();
+    multiplayer_battle_turn_timer_notice_update();
 
     now_ms = SDL_GetTicks();
     if (multiplayer_role_defender && multiplayer_battle_commit_transfer_deadline_ms != 0 &&
@@ -4368,7 +4540,12 @@ void def_multiplayer_battle_finish(void) {
     if (multiplayer_battle_wait_notice != NULL) {
         raider_notice_stop(&multiplayer_battle_wait_notice);
     }
+    if (multiplayer_battle_turn_timer_notice != NULL) {
+        raider_notice_stop(&multiplayer_battle_turn_timer_notice);
+    }
     multiplayer_battle_wait_notice_state = -1;
+    multiplayer_battle_turn_timer_active = 0;
+    multiplayer_battle_turn_timer_last_displayed = -1;
     if (send_abort) {
         uint32_t sequence = multiplayer_battle_sequence + 1;
         if (sequence == 0) sequence = 1;

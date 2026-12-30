@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 public sealed class RaidRoomRegistry
 {
     public const int MaxRelayBytes = 8 * 1024;
+    public const int BattleTurnTimeoutSeconds = 30;
     private const int MaxQueuedPeersPerRole = 512;
     private readonly object _gate = new();
     private readonly Dictionary<int, Queue<RaidPeer>> _defenders = new()
@@ -22,6 +23,7 @@ public sealed class RaidRoomRegistry
     private readonly Dictionary<RaidPeer, IPEndPoint> _udpEndpoints = new();
     private readonly Dictionary<RaidPeer, DateTime> _udpLastSeenUtc = new();
     private readonly Dictionary<IPEndPoint, RaidPeer> _udpPeers = new();
+    private readonly Dictionary<RaidPeer, BattleTurnTimer> _battleTurnTimers = new();
 
     public int ActiveMatchCount
     {
@@ -94,7 +96,19 @@ public sealed class RaidRoomRegistry
             peer.ResumeUntilUtc = null;
             _resumeTokens[token] = peer;
             _matches[peer] = oldOther!;
-            if (oldOther is not null) _matches[oldOther] = peer;
+            if (oldOther is not null)
+            {
+                _matches[oldOther] = peer;
+                if (_battleTurnTimers.Remove(disconnected, out var timer))
+                {
+                    timer.ReplacePeer(disconnected, peer);
+                    _battleTurnTimers[peer] = timer;
+                    _battleTurnTimers[oldOther!] = timer;
+                }
+                else if (_battleTurnTimers.TryGetValue(oldOther, out timer))
+                    _battleTurnTimers[peer] = timer;
+                if (_battleTurnTimers.TryGetValue(peer, out timer)) ResumeTurnTimer(timer, DateTime.UtcNow);
+            }
             otherPeer = oldOther is not null && oldOther.Socket.State == WebSocketState.Open ? oldOther : null;
             return true;
         }
@@ -198,40 +212,172 @@ public sealed class RaidRoomRegistry
         }
     }
 
-    public void ObserveBattleMessage(RaidPeer peer, byte[] payload)
+    public bool ObserveBattleMessage(RaidPeer peer, byte[] payload)
     {
         string? type;
+        uint battleId = 0;
+        uint turnId = 0;
+        int messageCommand = -1;
+        string? ownerRole = null;
+        string? messageRole = null;
         try
         {
             using var document = System.Text.Json.JsonDocument.Parse(payload);
             var root = document.RootElement;
             if (root.ValueKind != System.Text.Json.JsonValueKind.Object ||
                 !root.TryGetProperty("type", out var typeValue) || typeValue.ValueKind != System.Text.Json.JsonValueKind.String)
-                return;
+                return true;
             type = typeValue.GetString();
+            if (root.TryGetProperty("battleId", out var battleIdValue)) battleIdValue.TryGetUInt32(out battleId);
+            if (root.TryGetProperty("turnId", out var turnIdValue)) turnIdValue.TryGetUInt32(out turnId);
+            if (root.TryGetProperty("command", out var commandValue)) commandValue.TryGetInt32(out messageCommand);
+            if (root.TryGetProperty("ownerRole", out var ownerValue) && ownerValue.ValueKind == System.Text.Json.JsonValueKind.String)
+                ownerRole = ownerValue.GetString();
+            if (root.TryGetProperty("role", out var roleValue) && roleValue.ValueKind == System.Text.Json.JsonValueKind.String)
+                messageRole = roleValue.GetString();
         }
         catch (System.Text.Json.JsonException)
         {
-            return;
+            return true;
         }
 
-        if (peer.ProtocolVersion != 2 || type is null) return;
+        if (peer.ProtocolVersion != 2 || type is null) return true;
         lock (_gate)
         {
-            if (!_matches.TryGetValue(peer, out var other)) return;
+            if (!_matches.TryGetValue(peer, out var other)) return true;
             if (type is "raid.battle.turn" or "raid.battle.command" or "raid.battle.commit")
             {
                 peer.BattleActive = true;
                 other.BattleActive = true;
+                if (_battleTurnTimers.TryGetValue(peer, out var timer))
+                {
+                    if (type == "raid.battle.turn" && peer.Role == "defender" && battleId != 0 && turnId != 0 &&
+                        (ownerRole is "defender" or "raider") &&
+                        (timer.BattleId != battleId || timer.TurnId != turnId))
+                    {
+                        timer.BattleId = battleId;
+                        timer.TurnId = turnId;
+                        timer.OwnerRole = ownerRole;
+                        timer.Running = true;
+                        timer.SkipIssued = false;
+                        timer.TimeoutPending = false;
+                        timer.DeadlineUtc = DateTime.UtcNow.AddSeconds(BattleTurnTimeoutSeconds);
+                        timer.PausedSeconds = BattleTurnTimeoutSeconds;
+                        timer.LastAnnouncedSeconds = -1;
+                        timer.NotifyPending = true;
+                    }
+                    else if (type == "raid.battle.command" && battleId == timer.BattleId && turnId == timer.TurnId &&
+                             messageRole == peer.Role && timer.Running &&
+                             (messageRole == timer.OwnerRole || messageCommand == 7))
+                    {
+                        if (timer.DeadlineUtc is DateTime deadline && DateTime.UtcNow >= deadline)
+                        {
+                            timer.Running = false;
+                            timer.DeadlineUtc = null;
+                            timer.SkipIssued = true;
+                            timer.TimeoutPending = true;
+                            timer.NotifyPending = false;
+                            return false;
+                        }
+                        timer.Running = false;
+                        timer.DeadlineUtc = null;
+                        timer.NotifyPending = true;
+                    }
+                }
             }
             else if (type is "raid.battle.result" or "raid.battle.abort")
             {
                 peer.BattleActive = false;
                 other.BattleActive = false;
+                if (_battleTurnTimers.TryGetValue(peer, out var timer))
+                {
+                    timer.Running = false;
+                    timer.DeadlineUtc = null;
+                    timer.NotifyPending = false;
+                    timer.SkipIssued = true;
+                    timer.TimeoutPending = false;
+                }
                 RemoveResumeToken(peer);
                 RemoveResumeToken(other);
             }
         }
+        return true;
+    }
+
+    public IReadOnlyList<BattleTurnUpdate> CollectBattleTurnUpdates(DateTime nowUtc)
+    {
+        var updates = new List<BattleTurnUpdate>();
+        lock (_gate)
+        {
+            foreach (var timer in _battleTurnTimers.Values.Distinct())
+            {
+                if (!_matches.TryGetValue(timer.First, out var second) || !ReferenceEquals(second, timer.Second) ||
+                    !_matches.TryGetValue(timer.Second, out var first) || !ReferenceEquals(first, timer.First))
+                    continue;
+                if (timer.First.Socket.State != WebSocketState.Open || timer.Second.Socket.State != WebSocketState.Open)
+                {
+                    PauseTurnTimer(timer, nowUtc);
+                    continue;
+                }
+
+                if (!timer.Running)
+                {
+                    if (timer.TimeoutPending)
+                    {
+                        timer.TimeoutPending = false;
+                        updates.Add(new BattleTurnUpdate(timer.First, timer.Second, "raid.battle.timeout",
+                            timer.BattleId, timer.TurnId, timer.OwnerRole, 0, false));
+                        continue;
+                    }
+                    if (timer.NotifyPending)
+                    {
+                        timer.NotifyPending = false;
+                        timer.LastAnnouncedSeconds = 0;
+                        updates.Add(new BattleTurnUpdate(timer.First, timer.Second, "raid.battle.timer",
+                            timer.BattleId, timer.TurnId, timer.OwnerRole, 0, false));
+                    }
+                    continue;
+                }
+                if (timer.DeadlineUtc is not DateTime deadline) continue;
+                var remainingSeconds = Math.Max(0, (int)Math.Ceiling((deadline - nowUtc).TotalSeconds));
+                if (nowUtc >= deadline && !timer.SkipIssued)
+                {
+                    timer.Running = false;
+                    timer.DeadlineUtc = null;
+                    timer.SkipIssued = true;
+                    timer.TimeoutPending = false;
+                    timer.NotifyPending = false;
+                    timer.LastAnnouncedSeconds = 0;
+                    updates.Add(new BattleTurnUpdate(timer.First, timer.Second, "raid.battle.timeout",
+                        timer.BattleId, timer.TurnId, timer.OwnerRole, 0, false));
+                    continue;
+                }
+
+                if (!timer.NotifyPending && timer.LastAnnouncedSeconds == remainingSeconds) continue;
+                timer.NotifyPending = false;
+                timer.LastAnnouncedSeconds = remainingSeconds;
+                updates.Add(new BattleTurnUpdate(timer.First, timer.Second, "raid.battle.timer",
+                    timer.BattleId, timer.TurnId, timer.OwnerRole, remainingSeconds, true));
+            }
+        }
+        return updates;
+    }
+
+    private void PauseTurnTimer(BattleTurnTimer timer, DateTime nowUtc)
+    {
+        if (!timer.Running || timer.DeadlineUtc is not DateTime deadline) return;
+        timer.PausedSeconds = Math.Max(1, (int)Math.Ceiling((deadline - nowUtc).TotalSeconds));
+        timer.Running = false;
+        timer.DeadlineUtc = null;
+    }
+
+    private static void ResumeTurnTimer(BattleTurnTimer timer, DateTime nowUtc)
+    {
+        if (timer.BattleId == 0 || timer.TurnId == 0 || timer.SkipIssued || timer.PausedSeconds <= 0) return;
+        timer.DeadlineUtc = nowUtc.AddSeconds(timer.PausedSeconds);
+        timer.Running = true;
+        timer.NotifyPending = true;
+        timer.LastAnnouncedSeconds = -1;
     }
 
     public (RaidPeer? OtherPeer, bool BattleSuspended) Disconnect(RaidPeer peer)
@@ -247,6 +393,7 @@ public sealed class RaidRoomRegistry
                 /* The disconnected UDP endpoint and its live peer endpoint must both
                  * be removed. A resumed pair binds fresh endpoints after reconnect. */
                 RemoveUdpEndpointLocked(other);
+                if (_battleTurnTimers.TryGetValue(peer, out var timer)) PauseTurnTimer(timer, DateTime.UtcNow);
                 peer.ResumeUntilUtc = DateTime.UtcNow.AddSeconds(60);
                 _resumeTokens[peer.ResumeToken] = peer;
                 return (other.Socket.State == WebSocketState.Open ? other : null, true);
@@ -264,6 +411,9 @@ public sealed class RaidRoomRegistry
         RemoveResumeToken(second);
         first.BattleActive = second.BattleActive = false;
         first.ResumeUntilUtc = second.ResumeUntilUtc = null;
+        var timer = new BattleTurnTimer(first, second);
+        _battleTurnTimers[first] = timer;
+        _battleTurnTimers[second] = timer;
         if (first.ProtocolVersion != 2 || second.ProtocolVersion != 2) return;
         first.ResumeToken = NewResumeToken();
         second.ResumeToken = NewResumeToken();
@@ -287,6 +437,8 @@ public sealed class RaidRoomRegistry
         _matches.Remove(second);
         RemoveResumeToken(first);
         RemoveResumeToken(second);
+        _battleTurnTimers.Remove(first);
+        _battleTurnTimers.Remove(second);
         first.BattleActive = second.BattleActive = false;
     }
 
@@ -305,6 +457,31 @@ public sealed class RaidRoomRegistry
             var queued = queue.Dequeue();
             if (!ReferenceEquals(queued, peer)) queue.Enqueue(queued);
         }
+    }
+}
+
+public sealed record BattleTurnUpdate(RaidPeer First, RaidPeer Second, string Type,
+    uint BattleId, uint TurnId, string OwnerRole, int RemainingSeconds, bool Active);
+
+internal sealed class BattleTurnTimer(RaidPeer first, RaidPeer second)
+{
+    public RaidPeer First { get; private set; } = first;
+    public RaidPeer Second { get; private set; } = second;
+    public uint BattleId { get; set; }
+    public uint TurnId { get; set; }
+    public string OwnerRole { get; set; } = string.Empty;
+    public DateTime? DeadlineUtc { get; set; }
+    public int PausedSeconds { get; set; } = RaidRoomRegistry.BattleTurnTimeoutSeconds;
+    public int LastAnnouncedSeconds { get; set; } = -1;
+    public bool Running { get; set; }
+    public bool NotifyPending { get; set; }
+    public bool SkipIssued { get; set; }
+    public bool TimeoutPending { get; set; }
+
+    public void ReplacePeer(RaidPeer oldPeer, RaidPeer newPeer)
+    {
+        if (ReferenceEquals(First, oldPeer)) First = newPeer;
+        if (ReferenceEquals(Second, oldPeer)) Second = newPeer;
     }
 }
 

@@ -40,7 +40,9 @@ typedef enum Dw3MpBattleMessageKind {
     DW3_MP_BATTLE_MESSAGE_COMMIT,
     DW3_MP_BATTLE_MESSAGE_COMMIT_ACK,
     DW3_MP_BATTLE_MESSAGE_RESULT,
-    DW3_MP_BATTLE_MESSAGE_ABORT
+    DW3_MP_BATTLE_MESSAGE_ABORT,
+    DW3_MP_BATTLE_MESSAGE_TIMER,
+    DW3_MP_BATTLE_MESSAGE_TIMEOUT
 } Dw3MpBattleMessageKind;
 
 #define DW3_MP_BATTLE_PARTY_MAX 3
@@ -132,6 +134,8 @@ typedef struct Dw3MpControl {
     uint32_t battle_id;
     uint32_t sequence;
     uint32_t turn_id;
+    int32_t turn_seconds_remaining;
+    int has_turn_timer;
     int32_t member;
     int32_t command;
     int32_t arg;
