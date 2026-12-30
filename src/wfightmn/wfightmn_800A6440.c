@@ -420,6 +420,16 @@ void wfightmn_main_update(WfightmnMain *obj, WfightmnMainData *data) {
         } else if (fightstg_events.result != 0) {
             def_multiplayer_battle_publish_result(fightstg_events.result);
             if (!def_multiplayer_battle_result_ready()) return;
+            if (obj->base.step != 7) {
+                /* The Defender is authoritative for the final result, but its result event can
+                 * remain queued just like the Raider's received result. Once the result has
+                 * been sent after the final KO ACK, bypass that stale event queue. */
+                port_log("multiplayer: entering WFIGHTMN result handler directly after Defender result send result=%d prior_step=%d",
+                         fightstg_events.result, obj->base.step);
+                obj->base.set_step(obj, 7);
+                obj->base.substep = 0;
+                return;
+            }
         }
     }
 #endif

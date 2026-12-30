@@ -716,3 +716,10 @@ The shared Windows log confirmed Defender sent and Raider received `winner=raide
 ## PvP result handoff correction — Windows 0.0.158
 
 The 0.0.157 Windows log showed the terminal event was promoted every frame without being consumed. Raider clients now enter the WFIGHTMN result handler directly after receiving the authoritative final result (sent after the KO animation ACK), then use the saved origin route. PvP Defender defeat now cleans multiplayer/ghost state and goes straight to title map `0xE01`, skipping Annihilated. Other battle routes and PvE Game Over remain unchanged. Windows 0.0.158 was built with Docker and staged under `import-artifacts/windows/`; hashes and validation are in `multiplayer.md`. Live retest pending; Android, movement UDP, server, and VPS were not changed.
+
+
+## PvP Defender defeat handoff follow-up — Windows 0.0.159
+
+The .158 Windows log confirms Raider victory returns to origin. For the losing Defender, the shared log shows `result=2` and `winner=raider` sent successfully, but no WFIGHTMN end-handler or title-transition marker. The title route existed but was unreachable because only the Raider bypassed the stale terminal event. Defender now enters WFIGHTMN's result handler directly after the final result is sent following the KO ACK; the handler clears ghost/multiplayer state and sets title map `0xE01`. This matches the direct-title behavior requested and avoids the interactive Annihilated screen. Single-player defeat remains on the normal `0xE00` Annihilated/Game Over route. Defender victory routing, UDP movement, TCP battle control, and server/VPS code are unchanged.
+
+Windows .159 Docker build hashes and package validation are recorded in `multiplayer.md`; ZIP and checksum checks passed. Old Windows packages/folders/checksums under .158 were deleted from `import-artifacts/windows` (about 604 MB recovered); .158 and the current launcher/game root files were retained before .159 was staged. No .159 live gameplay test, Android build, push, or VPS update has been done. Verify both outcomes in a two-Windows-client session.
