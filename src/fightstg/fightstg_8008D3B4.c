@@ -27,6 +27,7 @@
 
 #ifdef PC_PORT
 static s32 fightstg_events_order_key(const FightstgEvent *event);
+extern int def_multiplayer_battle_hold_hp_display(void);
 #endif
 
 /* The pad the technique and item menus read: the PS1's own, and on the host also the confirm press that battle_menu's
@@ -3349,16 +3350,17 @@ OBJECT_V0(FightstgCommand *) fightstg_command_create(void) {
     OBJECT_V0_TAIL(object_create(fightstg_command_update, sizeof(FightstgCommand), sizeof(FightstgCommandData), 0xE))
 }
 
-void fightstg_command_set_phase(s32 phase) {
+int fightstg_command_set_phase(s32 phase) {
     Object *obj = heap_objects.find(0xE, -1, -1);
 
-    if (obj != NULL && obj->state == OBJECT_STATE_RUN) {
-        obj->set_step(obj, phase);
-    }
+    if (obj == NULL || obj->state != OBJECT_STATE_RUN) return 0;
+    obj->set_step(obj, phase);
+    return obj->step == phase;
 }
 
 s32 fightstg_command_is_open(void) {
-    return heap_objects.find(0xE, -1, -1)->step != 0;
+    Object *obj = heap_objects.find(0xE, -1, -1);
+    return obj != NULL && obj->state == OBJECT_STATE_RUN && obj->step != 0;
 }
 
 /* Draws the fade: a full-screen (320x240) quad, additive (abr 1), each channel `level`. */
@@ -5134,6 +5136,7 @@ void fightstg_hud_update(FightstgHud *obj, FightstgHudData *data) {
     s32 i;
 #ifdef PC_PORT
     s32 wide_pad = port_video_widescreen_pad();
+    s32 hold_hp_display;
 #endif
 
     switch (obj->base.state) {
@@ -5190,9 +5193,15 @@ void fightstg_hud_update(FightstgHud *obj, FightstgHudData *data) {
         obj->base.next_state(obj);
         break;
     case OBJECT_STATE_RUN:
-        fightstg_hud_update_hp(obj, data);
-        fightstg_hud_move_bar(&obj->bars[0]);
-        fightstg_hud_move_bar(&obj->bars[1]);
+#ifdef PC_PORT
+        hold_hp_display = def_multiplayer_battle_is_pvp() && def_multiplayer_battle_hold_hp_display();
+        if (!hold_hp_display)
+#endif
+        {
+            fightstg_hud_update_hp(obj, data);
+            fightstg_hud_move_bar(&obj->bars[0]);
+            fightstg_hud_move_bar(&obj->bars[1]);
+        }
 #ifdef PC_PORT
         fightstg_p4_scene_tick(obj, data);
         if (fightstg_p4_hide_hud()) {
@@ -7259,7 +7268,9 @@ void fightstg_digivolve_menu_update(FightstgDigivolveMenu *obj, void *arg) {
         }
         obj->count = n;
 #ifdef PC_PORT
-        if (port_mod_battle_menu != 0) {
+        /* Keep the PvP Digivolution list on the engine's visible list path used by Android;
+         * the Windows P4 list remains enabled for non-PvP battles. */
+        if (port_mod_battle_menu != 0 && !def_multiplayer_battle_is_pvp()) {
             obj->cursor = 0;
             obj->base.step = 0;
             fightstg_p4_scene_enter();
@@ -7276,7 +7287,7 @@ void fightstg_digivolve_menu_update(FightstgDigivolveMenu *obj, void *arg) {
         break;
     case OBJECT_STATE_RUN:
 #ifdef PC_PORT
-        if (port_mod_battle_menu != 0) {
+        if (port_mod_battle_menu != 0 && !def_multiplayer_battle_is_pvp()) {
             extern int port_script_active;
             s32 rep;
 

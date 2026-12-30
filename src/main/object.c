@@ -89,6 +89,11 @@ static Object *object_live(const u8 *p) {
     return (Object *)p;
 }
 
+int object_is_live(const Object *obj) {
+    const Object *live = object_live((const u8 *)obj);
+    return live != NULL && live->update != NULL;
+}
+
 /* A 4-byte word of the block as an object: a PS1-style heap address (an object stored with PTR_TO_S32), or the low half
  * of a host pointer (an object returned through an s32, e.g. FieldstgEventDef.start: the whole pointer, since the
  * non-PIE arena lies below 4 GB). */

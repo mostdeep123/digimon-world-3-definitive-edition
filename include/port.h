@@ -170,7 +170,8 @@ s32 port_party_xp_share(s32 slot, s32 took_part, s32 exp);
 
 /* field_controls (port/game/game_mods.c, docs/LAUNCHER.md "Field controls"): whether the player's button for a field
  * action is held, given the pad's held bits (pad_state.get_held). PORT_FIELD_DASH: Wind Dash's run (the confirm bit
- * unless the launcher chose another); PORT_FIELD_CANDY: the CANDY row's button (nothing reads it yet). */
+ * unless the launcher chose another; L1 is reserved for multiplayer role selection in FIELDSTG); PORT_FIELD_CANDY:
+ * the CANDY row's button (nothing reads it yet). */
 enum { PORT_FIELD_DASH, PORT_FIELD_CANDY, PORT_FIELD_BUTTONS };
 int port_field_button_held(int which, u32 held);
 /* port_mod_battle_menu: battle_menu is on ("Battle menu"): FIGHTSTG's main command menu (fightstg_command_menu_create)

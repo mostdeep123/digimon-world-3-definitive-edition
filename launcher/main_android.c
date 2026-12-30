@@ -46,7 +46,7 @@ enum { DISC_OK, DISC_BAD_IMAGE, DISC_BAD_FILE };
 enum { HI_PLAY, HI_GAME, HI_VIDEO, HI_HUD, HI_CONTROLS, HI_SAVES, HI_DEBUG, HI_RESET, HI_COUNT };
 #define HOME_ROW_Y 74
 #define HOME_ROW_STEP 43
-enum { GAME_LANG, GAME_FF, GAME_LOAD, GAME_SKIP, GAME_BATTLES, GAME_HIT, GAME_BTEXT, GAME_RAIDER, GAME_MP_ROLE,
+enum { GAME_LANG, GAME_FF, GAME_LOAD, GAME_SKIP, GAME_BATTLES, GAME_HIT, GAME_BTEXT, GAME_RAIDER,
        GAME_MP_SERVER, GAME_TOUCHPAD, GAME_DISC, GAME_N };
 #define GAME_ROW_STEP 26
 enum { VIDEO_WIDESCREEN, VIDEO_SCALING, VIDEO_HZ, VIDEO_RENDERER, VIDEO_FILTER, VIDEO_RESOLUTION, VIDEO_SUBPIXEL, VIDEO_FMV_CROP, VIDEO_N };
@@ -544,7 +544,7 @@ static void start_game(int sync) {
         return;
     }
     setenv("DW3_RAIDER_TEST", c.raider ? "1" : "0", 1);
-    setenv("DW3_MP_ROLE", c.mp_role == 1 ? "defender" : c.mp_role == 2 ? "raider" : "off", 1);
+    setenv("DW3_MP_ROLE", "defender", 1);
     setenv("DW3_MP_SERVER", c.mp_server, 1);
     launch_t0 = plat_now_ms();
     launch_prev_ms = launch_t0;
@@ -692,12 +692,11 @@ static void draw_game(void) {
         if (strlen(n) > 26) snprintf(disc_short, sizeof(disc_short), "%.23s...", n);
         else snprintf(disc_short, sizeof(disc_short), "%s", n);
     }
-    static const char *const mp_role_label[] = {"OFF", "DEFENDER", "RAIDER"};
     const char *server_value = cfg_mp_server_edit_value(&c);
     const char *server_label = cfg_mp_server_editing() ? "EDITING" : c.mp_server[0] ? "SET" : "EMPTY";
     const char *lab[GAME_N] = {
         "LANGUAGE", "FAST-FORWARD", "FAST LOAD", "SKIP DIALOGUES", "SKIP BATTLE ANIMS",
-        "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "MULTIPLAYER", "SERVER URL", "FLOATING PAD", "DISC IMAGE"
+        "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "SERVER URL", "FLOATING PAD", "DISC IMAGE"
     };
     const char *val[GAME_N] = {
         lang_label[c.lang < 0 || c.lang > 6 ? 0 : c.lang],
@@ -708,7 +707,6 @@ static void draw_game(void) {
         c.battles ? (c.hit ? "ON" : "OFF") : "-",
         bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext],
         c.raider ? "ON" : "OFF",
-        mp_role_label[c.mp_role < 0 || c.mp_role > 2 ? 0 : c.mp_role],
         server_label,
         c.touch_pad ? "ON" : "OFF",
         disc_short
@@ -722,7 +720,6 @@ static void draw_game(void) {
         "Keep the hit flinch while animations are skipped.",
         "SKIP: battle text hidden. ASYNC: queued in the HUD without pausing.",
         "Ghost invasion. Spawns randomly when ON.",
-        "Automatic matchmaking. Choose OFF, DEFENDER or RAIDER.",
         "Tap to enter the WebSocket server address (ws:// or wss://).",
         "On-screen floating touch controls during gameplay.",
         "Pick or change your .cue / .bin disc file."
@@ -741,7 +738,7 @@ static void draw_game(void) {
          S(desc[sel < GAME_N ? sel : 0]), 13, C_NOTE);
     if (sel == GAME_MP_SERVER) {
         char server_line[96];
-        snprintf(server_line, sizeof(server_line), "%.80s", server_value[0] ? server_value : "(empty: multiplayer disabled)");
+        snprintf(server_line, sizeof(server_line), "%.80s", server_value[0] ? server_value : "(empty: server required)");
         text(36, 416, server_line, 12, C_CYAN);
     }
     if (cfg_mp_server_editing()) {
@@ -1275,7 +1272,6 @@ static void activate_game_row(int row, int dir) {
     case GAME_HIT: if (c.battles) c.hit = !c.hit; break;
     case GAME_BTEXT: c.btext = c.btext == 2 ? 1 : 2; (void)dir; break;
     case GAME_RAIDER: c.raider = !c.raider; break;
-    case GAME_MP_ROLE: c.mp_role = (c.mp_role + dir + 3) % 3; break;
     case GAME_TOUCHPAD: c.touch_pad = !c.touch_pad; break;
     case GAME_DISC: pick_disc_android(); break;
     }

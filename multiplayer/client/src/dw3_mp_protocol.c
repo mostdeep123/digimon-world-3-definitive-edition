@@ -296,6 +296,33 @@ static int battle_runtime_member_from_values(const int32_t values[DW3_MP_BATTLE_
     return 1;
 }
 
+static void battle_status_event_values(const Dw3MpBattleRuntimeMember *member,
+                                       int32_t values[DW3_MP_BATTLE_STATUS_EVENT_VALUE_COUNT]) {
+    size_t i;
+    values[0] = member->status_event_delays[0];
+    values[1] = member->poison_power;
+    for (i = 1; i < DW3_MP_BATTLE_STATUS_EVENT_COUNT; i++)
+        values[i + 1] = member->status_event_delays[i];
+}
+
+static int battle_status_event_values_valid(const int32_t values[DW3_MP_BATTLE_STATUS_EVENT_VALUE_COUNT]) {
+    size_t i;
+    if (values[0] < -1 || values[0] > 32767 || values[1] < 0 || values[1] > 9999 ||
+        (values[0] < 0 && values[1] != 0)) return 0;
+    for (i = 2; i < DW3_MP_BATTLE_STATUS_EVENT_VALUE_COUNT; i++)
+        if (values[i] < -1 || values[i] > 32767) return 0;
+    return 1;
+}
+
+static void battle_status_event_values_apply(const int32_t values[DW3_MP_BATTLE_STATUS_EVENT_VALUE_COUNT],
+                                             Dw3MpBattleRuntimeMember *member) {
+    size_t i;
+    member->status_event_delays[0] = values[0];
+    member->poison_power = values[1];
+    for (i = 1; i < DW3_MP_BATTLE_STATUS_EVENT_COUNT; i++)
+        member->status_event_delays[i] = values[i + 1];
+}
+
 static int battle_appendf(char *out, size_t out_size, size_t *used, const char *format, ...) {
     int written;
     va_list args;
@@ -490,6 +517,8 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
             int32_t passive_amount = 0;
             uint32_t passive_serial = 0;
             static const char *const commit_keys[6] = {"p0", "p1", "p2", "p3", "p4", "p5"};
+            static const char *const status_keys[6] = {"a0", "a1", "a2", "a3", "a4", "a5"};
+            int status_extension_present = 0;
             if (json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
                 strcmp(role, "defender") != 0 ||
                 !json_u32_value(frame, frame_len, "turnId", &commit->turn_id) || commit->turn_id == 0 ||
@@ -535,6 +564,17 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
                 int32_t values[DW3_MP_BATTLE_RUNTIME_VALUE_COUNT];
                 if (!json_i32_array_value(frame, frame_len, commit_keys[i], values, DW3_MP_BATTLE_RUNTIME_VALUE_COUNT) ||
                     !battle_runtime_member_from_values(values, &commit->members[i / 3][i % 3])) return -1;
+                if (json_key_present(frame, frame_len, status_keys[i])) status_extension_present = 1;
+            }
+            if (status_extension_present) {
+                commit->status_events_present = 1;
+                for (i = 0; i < 6; i++) {
+                    int32_t values[DW3_MP_BATTLE_STATUS_EVENT_VALUE_COUNT];
+                    if (!json_i32_array_value(frame, frame_len, status_keys[i], values,
+                                              DW3_MP_BATTLE_STATUS_EVENT_VALUE_COUNT) ||
+                        !battle_status_event_values_valid(values)) return -1;
+                    battle_status_event_values_apply(values, &commit->members[i / 3][i % 3]);
+                }
             }
         } else if (strcmp(type, "raid.battle.commit.ack") == 0) {
             out->battle_kind = DW3_MP_BATTLE_MESSAGE_COMMIT_ACK;
@@ -742,6 +782,7 @@ int dw3_mp_battle_command_frame(uint32_t battle_id, uint32_t sequence, uint32_t 
 
 int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_t out_size) {
     static const char *const commit_keys[6] = {"p0", "p1", "p2", "p3", "p4", "p5"};
+    static const char *const status_keys[6] = {"a0", "a1", "a2", "a3", "a4", "a5"};
     size_t used = 0;
     int written;
     int side, member;
@@ -785,6 +826,23 @@ int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_
             written = snprintf(out + used, out_size - used, "]");
             if (written <= 0 || (size_t)written >= out_size - used) return -1;
             used += (size_t)written;
+            if (commit->status_events_present) {
+                int32_t status_values[DW3_MP_BATTLE_STATUS_EVENT_VALUE_COUNT];
+                battle_status_event_values(&commit->members[side][member], status_values);
+                if (!battle_status_event_values_valid(status_values)) return -1;
+                written = snprintf(out + used, out_size - used, ",\"%s\":[", status_keys[side * 3 + member]);
+                if (written <= 0 || (size_t)written >= out_size - used) return -1;
+                used += (size_t)written;
+                for (i = 0; i < DW3_MP_BATTLE_STATUS_EVENT_VALUE_COUNT; i++) {
+                    written = snprintf(out + used, out_size - used, "%s%d", i == 0 ? "" : ",",
+                                       status_values[i]);
+                    if (written <= 0 || (size_t)written >= out_size - used) return -1;
+                    used += (size_t)written;
+                }
+                written = snprintf(out + used, out_size - used, "]");
+                if (written <= 0 || (size_t)written >= out_size - used) return -1;
+                used += (size_t)written;
+            }
         }
     }
     written = snprintf(out + used, out_size - used, "}");

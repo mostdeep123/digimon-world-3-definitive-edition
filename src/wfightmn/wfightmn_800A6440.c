@@ -29,6 +29,7 @@ extern int def_multiplayer_battle_before_event(int next_event_type, int next_eve
 extern void def_multiplayer_battle_after_event_take(int *event_type);
 extern void def_multiplayer_battle_after_event_complete(int event_type, int event_side,
                                                         int event_member, int event_context, int event_amount);
+extern void def_multiplayer_battle_ko_message_complete(int event_side, int event_member);
 extern int def_multiplayer_battle_passive_regen_amount(int event_side, int event_member,
                                                        int event_context, int *amount);
 extern int def_multiplayer_battle_submit_command(int *command, int *arg, int *arg2, int *team_tech);
@@ -43,7 +44,7 @@ extern int def_multiplayer_battle_waiting_for_authoritative_result(void);
 extern void def_multiplayer_battle_publish_result(int result);
 extern void def_multiplayer_battle_apply_local_roster(void);
 extern int def_multiplayer_battle_debug_is_party_member(int member);
-extern void def_multiplayer_battle_return_raider_to_origin(void);
+extern int def_multiplayer_battle_return_raider_to_origin(void);
 extern void def_multiplayer_battle_finish(void);
 #endif
 
@@ -116,7 +117,7 @@ FightstgLighting *fightstg_lights_create(s32 layer);
 Object *fightstg_intro_camera_create(void);
 void fightstg_events_add_party_turn(s32 delay);
 void fightstg_events_start_regen(u8 side, s32 member, s32 arg2);
-void fightstg_command_set_phase(s32 phase);
+int fightstg_command_set_phase(s32 phase);
 s32 fightstg_command_is_open();
 FightstgEntrance *fightstg_entrance_create(s32 id, s32 enemy, s32 weak);
 Object *fightstg_attack_create(s32 side);
@@ -1031,8 +1032,8 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
 #ifdef PC_PORT
             if (def_multiplayer_battle_is_pvp()) {
                 if (def_multiplayer_battle_local_is_raider()) {
-                    /* Any aborted PvP setup or disconnected battle restores the Raider's saved origin. */
-                    def_multiplayer_battle_return_raider_to_origin();
+                    /* Load the Raider's captured origin and give FIELDSTG the saved position. */
+                    (void)def_multiplayer_battle_return_raider_to_origin();
                     gamestate_data.funcs.set_next_map(gamestate_data.field_map, 0);
                 } else {
                     s32 contact_map = def_multiplayer_battle_contact_map();
@@ -1049,8 +1050,8 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
 #ifdef PC_PORT
             if (def_multiplayer_battle_is_pvp()) {
                 if (def_multiplayer_battle_local_is_raider()) {
-                    /* A Raider win still ends the raid without carrying it into the original map. */
-                    def_multiplayer_battle_return_raider_to_origin();
+                    /* Win and loss both return to the same captured map and position. */
+                    (void)def_multiplayer_battle_return_raider_to_origin();
                     gamestate_data.funcs.set_next_map(gamestate_data.field_map, 0);
                 } else {
                     s32 contact_map = def_multiplayer_battle_contact_map();
@@ -1082,8 +1083,8 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
         case 2:
 #ifdef PC_PORT
             if (def_multiplayer_battle_is_pvp() && def_multiplayer_battle_local_is_raider()) {
-                /* A human Raider that loses despawns and returns to its saved map without Game Over. */
-                def_multiplayer_battle_return_raider_to_origin();
+                /* A human Raider that loses returns to the captured origin without Game Over. */
+                (void)def_multiplayer_battle_return_raider_to_origin();
                 gamestate_data.funcs.set_next_map(gamestate_data.field_map, 0);
                 break;
             }
@@ -1279,6 +1280,12 @@ void wfightmn_poison(WfightmnMain *obj, WfightmnMainData *data) {
         if (ev->args[1] == fightstg_battle.state.current[side]) {
             member = &fightstg_battle.state.members[side][ev->args[1]];
             if (ev->args[0] == 0) {
+#ifdef PC_PORT
+                if (def_multiplayer_battle_is_pvp()) {
+                    /* PvP plays a lethal reaction only from the KO event, after HP is set to zero. */
+                    data->wait.obj = fightstg_player_reaction_create(1, 1);
+                } else
+#endif
                 data->wait.obj = fightstg_player_reaction_create(member->hp - damage <= 0 ? 2 : 1, 1);
             } else {
                 data->wait.script = fightstg_script_create();
@@ -1579,14 +1586,25 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
     s32 battle_result;
 #ifdef PC_PORT
     s32 switch_species;
+    static int pvp_ko_switch_menu_retry_logged;
+    static int pvp_ko_message_completed;
 #endif
 
     switch (obj->base.substep) {
     case 0:
     default:
+#ifdef PC_PORT
+        pvp_ko_switch_menu_retry_logged = 0;
+        pvp_ko_message_completed = 0;
+#endif
         ev = &fightstg_events.events[fightstg_events.taken];
-        data->wait.msg = fightstg_message_create();
+#ifdef PC_PORT
+        if (!def_multiplayer_battle_is_pvp() &&
+            ev->args[0] != 0 && fightstg_battle.state.type == 4) {
+#else
         if (ev->args[0] != 0 && fightstg_battle.state.type == 4) {
+#endif
+            data->wait.msg = fightstg_message_create();
             obj->msg_args[0] = 0x8B;
             data->wait.msg->show(data->wait.msg, 1, obj->msg_args);
             obj->base.set_substep(obj, 5);
@@ -1606,7 +1624,6 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
             obj->msg_args[0] = 0x51;
             obj->msg_args[1] = 0x10;
         }
-        data->wait.msg->show(data->wait.msg, 2, obj->msg_args);
         member->power_up = 0;
         member->status = 0;
         member->confusion_power = 0;
@@ -1614,11 +1631,46 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
         member->paralysis_power = 0;
 #ifdef PC_PORT
         def_member_knockout(side, fightstg_battle.state.current[side]);
+        if (def_multiplayer_battle_is_pvp()) {
+            if (side == 0) {
+                data->wait.obj = fightstg_player_reaction_create(2, 1);
+            } else {
+                data->wait.script = fightstg_script_create();
+                data->wait.script->side = 0;
+                data->wait.script->script = 0xE;
+                data->wait.script->effect = 0x13;
+                data->wait.script->hit_sound = 0x1A;
+                data->wait.script->stage = -1;
+                data->wait.script->results[3] = 2;
+            }
+            obj->base.set_substep(obj, 8);
+            break;
+        }
 #endif
+        data->wait.msg = fightstg_message_create();
+        data->wait.msg->show(data->wait.msg, 2, obj->msg_args);
         obj->base.substep++;
+        break;
+    case 8:
+        if (data->wait.obj == NULL) {
+            data->wait.msg = fightstg_message_create();
+            data->wait.msg->show(data->wait.msg, 2, obj->msg_args);
+            obj->base.set_substep(obj, 9);
+        }
+        break;
+    case 9:
+        if (data->wait.obj == NULL)
+            obj->base.set_substep(obj, 1);
         break;
     case 1:
         if (data->wait.obj == NULL) {
+#ifdef PC_PORT
+            if (def_multiplayer_battle_is_pvp() && !pvp_ko_message_completed) {
+                ev = &fightstg_events.events[fightstg_events.taken];
+                def_multiplayer_battle_ko_message_complete(ev->args[0], ev->args[1]);
+                pvp_ko_message_completed = 1;
+            }
+#endif
             found = -1;
             ev = &fightstg_events.events[fightstg_events.taken];
             members = fightstg_battle.state.members[ev->args[0] >> 4];
@@ -1631,7 +1683,16 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
             if (found != -1) {
                 if (ev->args[0] == 0) {
 #ifdef PC_PORT
-                    if (def_multiplayer_battle_is_pvp()) def_multiplayer_battle_begin_forced_switch();
+                    if (def_multiplayer_battle_is_pvp()) {
+                        if (!fightstg_command_set_phase(4) || !fightstg_command_is_open()) {
+                            if (!pvp_ko_switch_menu_retry_logged)
+                                port_log("multiplayer: KO switch menu is not ready; keeping the KO handler open to retry");
+                            pvp_ko_switch_menu_retry_logged = 1;
+                            break;
+                        }
+                        pvp_ko_switch_menu_retry_logged = 0;
+                        def_multiplayer_battle_begin_forced_switch();
+                    } else
 #endif
                     fightstg_command_set_phase(4);
                     obj->base.substep = 2;
@@ -1804,6 +1865,12 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
         case 0:
         default:
             if (data->wait.obj == NULL) {
+#ifdef PC_PORT
+                if (def_multiplayer_battle_is_pvp()) {
+                    ev = &fightstg_events.events[fightstg_events.taken];
+                    def_multiplayer_battle_ko_message_complete(ev->args[0], ev->args[1]);
+                }
+#endif
                 fightstg_battle.state.type = 5;
                 fightstg_battle.state.current[1] = 1;
                 data->wait.scene = fightstg_entrance_create(fightstg_battle.state.members[1][1].digimon, 1, 0);

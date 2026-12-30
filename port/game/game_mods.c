@@ -623,9 +623,10 @@ void port_battle_text_log(const u8 *text) {
 /* ---- field_controls (docs/LAUNCHER.md "Field controls"): the field's buttons the player picks on the launcher's
  * CONTROLS page. `dash` is held to run (Wind Dash, src/fieldstg/fieldstg_80087DB0.c); `candy` is a placeholder the game
  * does not read yet. Each is "none", "confirm" (the confirm bit the field always ran on, wherever pad.map put it) or a
- * place on the pad, read the way the battle menu reads one (port_battle_menu_pressed, held instead of pressed). Without
+ * place on the pad, read the way the battle menu reads one (port_battle_menu_pressed, held instead of pressed). L1 is
+ * reserved for the multiplayer role selector. Without
  * the mod (a replay script, an older settings file) the dash stays on confirm, so replays run as before. */
-static const char *const fc_buttons[] = { "none", "confirm", "south", "west", "north", "east", "l1", "r1", "l2", "r2",
+static const char *const fc_buttons[] = { "none", "confirm", "south", "west", "north", "east", "l2", "r1", "r2",
                                           NULL };
 static const PortModOption fc_options[PORT_FIELD_BUTTONS] = {
     { .id = "dash", .type = PORT_MOD_ENUM, .def = "\"confirm\"", .values = fc_buttons, .applies = "live" },
@@ -980,20 +981,21 @@ u16 dw3_raw_held = 0; /* the buttons as the runtime delivers them, before pad.ma
 
 /* field_controls' button `which` is held (include/port.h). */
 int port_field_button_held(int which, u32 held) {
+    static const u8 fc_pad_place[] = { 0, 0, 0, 1, 2, 3, 6, 5, 7 };
     int choice, want, bit;
 
     if (which < 0 || which >= PORT_FIELD_BUTTONS) {
         return 0;
     }
     choice = fc_choice[which];
-    if (choice <= 0) {
+    if (choice <= 0 || choice >= (int)(sizeof(fc_pad_place) / sizeof(fc_pad_place[0]))) {
         return 0;
     }
     if (choice == 1) {
         return (held & 0x2000) != 0;
     }
-    /* fc_buttons' places are bm_slot's, in its order (south west north east l1 r1 l2 r2) */
-    want = bm_slot[choice - 2].bit;
+    /* fc_buttons' places are indexes in bm_slot; L1 is omitted because it switches the multiplayer role. */
+    want = bm_slot[fc_pad_place[choice]].bit;
     dw3_pad_load();
     bit = want;
     if (!dw3_pad.remap) {

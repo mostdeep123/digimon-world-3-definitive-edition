@@ -51,6 +51,8 @@ typedef enum Dw3MpBattleMessageKind {
 #define DW3_MP_BATTLE_EQUIPMENT_COUNT 6
 #define DW3_MP_BATTLE_MEMBER_VALUE_COUNT 29
 #define DW3_MP_BATTLE_RUNTIME_VALUE_COUNT 19
+#define DW3_MP_BATTLE_STATUS_EVENT_COUNT 6
+#define DW3_MP_BATTLE_STATUS_EVENT_VALUE_COUNT 7
 
 typedef struct Dw3MpBattleMember {
     int32_t species;
@@ -95,6 +97,10 @@ typedef struct Dw3MpBattleRuntimeMember {
     int32_t paralysis_power;
     int32_t sleep_power;
     int32_t confusion_power;
+    /* Timers for poison, paralysis, confusion, sleep, and the two seals.
+     * Poison also carries its tick power; -1 means that event is not queued. */
+    int32_t status_event_delays[DW3_MP_BATTLE_STATUS_EVENT_COUNT];
+    int32_t poison_power;
 } Dw3MpBattleRuntimeMember;
 
 typedef struct Dw3MpBattleCommit {
@@ -109,6 +115,7 @@ typedef struct Dw3MpBattleCommit {
     int32_t passive_context; /* 0: gear regen, 0xBD: technique regen */
     uint32_t passive_serial;
     int32_t passive_amount;
+    int status_events_present;
     Dw3MpBattleRuntimeMember members[2][DW3_MP_BATTLE_PARTY_MAX];
 } Dw3MpBattleCommit;
 

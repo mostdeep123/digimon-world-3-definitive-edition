@@ -221,9 +221,9 @@ void stdwtitl_picture_update(StdwtitlPicture *obj) {
             }
             break;
         case 2:
-            /* The Game Over / "Annihilated" image should also advance on confirm (A),
-             * so a Defender who loses PvP can leave it without pressing Start. */
-            if (PAD_PRESSED(3) || PAD_PRESSED(13)) {
+            /* This screen has no choices: accept either face-button mapping as confirm.
+             * Some Android/Windows layouts expose A on a different logical face bit. */
+            if (PAD_PRESSED(3) || PAD_PRESSED(12) || PAD_PRESSED(13) || PAD_PRESSED(14) || PAD_PRESSED(15)) {
                 obj->ticks = 0x4650;
             }
             if (obj->ticks >= 0x4650) {

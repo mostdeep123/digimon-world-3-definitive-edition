@@ -7,7 +7,9 @@
 enum { A_CROSS, A_SQUARE, A_CIRCLE, A_TRIANGLE, A_L1, A_R1, A_START, A_SELECT, A_COUNT };
 enum { H_FIGHT, H_TECH, H_DV, H_TAG, H_ITEM, H_RUN, H_INSPECT, H_BLAST, H_COUNT };
 /* The field buttons' choices (CONTROLS' WIND DASH and CANDY rows; settings.json's field_controls mod): off, whatever
- * button CONFIRM is on, or one place on the pad. Their names are the mod's values, in this order. */
+ * button CONFIRM is on, or one place on the pad except L1, which is reserved for multiplayer role selection. */
+/* FB_L1 remains as a reserved legacy value so old state files still parse. In the field,
+ * L1 switches the multiplayer role and is unavailable to Wind Dash and Candy. */
 enum { FB_NONE, FB_CONFIRM, FB_SOUTH, FB_WEST, FB_NORTH, FB_EAST, FB_L1, FB_R1, FB_L2, FB_R2, FB_COUNT };
 enum { LAYOUT_PS1, LAYOUT_XBOX, LAYOUT_NINTENDO, LAYOUT_CUSTOM };
 /* The KEYBOARD screen's keys, in its order (and keys.map's): the d-pad, then the PS1 buttons as CONTROLS lists them. */
@@ -32,8 +34,7 @@ typedef struct Cfg {
     int hh_video;            /* handhelds: the game's video path 0 auto (the script's), 1 fbdev, 2 sdl2 */
     int btext;               /* battle text: 1 skip, 2 async (0 from an old file reads as skip) */
     int raider;              /* AI Raider invasion: 1 enabled, 0 disabled */
-    int mp_role;             /* multiplayer matchmaking: 0 off, 1 defender target, 2 raider */
-    char mp_server[256];     /* WSS URL, e.g. wss://host:7443/ws/raid */
+    char mp_server[256];     /* WebSocket URL, e.g. wss://host:7443/ws/raid */
     int bmem, bbuf;          /* remember cursor; buffer input 0 off 1 short 2 long */
     int logs;                /* 0 off 1 soft 2 heavy */
     int led;                 /* the led_bar mod's switch in settings.json */

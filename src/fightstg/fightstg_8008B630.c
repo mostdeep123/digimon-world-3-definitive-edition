@@ -7,6 +7,9 @@
 #include "object.h"
 #include "sound.h"
 #include "fightstg.h"
+#ifdef PC_PORT
+#include "port/game/definitive.h"
+#endif
 
 #ifdef PC_PORT
 extern int def_multiplayer_battle_is_pvp(void);
@@ -120,6 +123,17 @@ void fightstg_script_run_child(FightstgScript *obj, FightstgScriptData *data) {
         data->child = fightstg_script_create();
         data->child->side = obj->side == 0;
         data->child->script = obj->results[3] + 1;
+#ifdef PC_PORT
+        /* In PvP, predicted lethal damage must not play the KO reaction before HP reaches 0.
+         * wfightmn_knockout plays it after the committed HP update. */
+        if (obj->results[3] == 2 && def_multiplayer_battle_is_pvp()) {
+            s32 target_side = obj->side == 0 ? 1 : 0;
+            s32 target_member = fightstg_battle.state.current[target_side];
+            if (target_member >= 0 && target_member < 3 &&
+                fightstg_battle.state.members[target_side][target_member].hp > 0)
+                data->child->script = 2;
+        }
+#endif
         break;
     case 1: /* commands 1-4 do nothing (their cases shape the compare tree) */
     case 2:

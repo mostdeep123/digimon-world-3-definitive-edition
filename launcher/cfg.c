@@ -125,12 +125,13 @@ int cfg_lock_blast(Cfg *c) {
 }
 
 /* The field buttons (FB_*): settings.json's field_controls values, and the place each one is. */
-static const char *const fb_names[FB_COUNT] = {"none", "confirm", "south", "west", "north", "east", "l1", "r1", "l2", "r2"};
-static const int fb_places[FB_COUNT] = {0, 0, K_SOUTH, K_WEST, K_NORTH, K_EAST, K_L1, K_R1, K_L2, K_R2};
+static const char *const fb_names[FB_COUNT] = {"none", "confirm", "south", "west", "north", "east", NULL, "r1", "l2", "r2"};
+static const int fb_places[FB_COUNT] = {0, 0, K_SOUTH, K_WEST, K_NORTH, K_EAST, 0, K_R1, K_L2, K_R2};
+static const int fb_cycle_values[] = {FB_NONE, FB_CONFIRM, FB_SOUTH, FB_WEST, FB_NORTH, FB_EAST, FB_L2, FB_R1, FB_R2};
 
 static int fb_by_name(const char *n, int fallback) {
     for (int i = 0; i < FB_COUNT; i++) {
-        if (strcmp(fb_names[i], n) == 0) {
+        if (fb_names[i] != NULL && strcmp(fb_names[i], n) == 0) {
             return i;
         }
     }
@@ -139,19 +140,29 @@ static int fb_by_name(const char *n, int fallback) {
 
 int cfg_fb_code(const Cfg *c, int fb) {
     if (fb == FB_CONFIRM) return c->pad[A_CROSS].code;
-    return fb > FB_CONFIRM && fb < FB_COUNT ? fb_places[fb] : 0;
+    return (fb >= FB_SOUTH && fb <= FB_EAST) || fb == FB_R1 || fb == FB_L2 || fb == FB_R2 ? fb_places[fb] : 0;
 }
 
 int cfg_fmt_fb(const Cfg *c, int fb, char *out, size_t n) {
     (void)c;
     if (fb == FB_CONFIRM) snprintf(out, n, "CONFIRM");
-    else if (fb > FB_CONFIRM && fb < FB_COUNT) snprintf(out, n, "%s", place_display(fb_places[fb]));
+    else if ((fb >= FB_SOUTH && fb <= FB_EAST) || fb == FB_R1 || fb == FB_L2 || fb == FB_R2)
+        snprintf(out, n, "%s", place_display(fb_places[fb]));
     else snprintf(out, n, "OFF");
     return fb != FB_NONE;
 }
 
 int cfg_fb_cycle(int fb, int dir) {
-    return (fb + (dir < 0 ? -1 : 1) + FB_COUNT) % FB_COUNT;
+    int count = (int)(sizeof(fb_cycle_values) / sizeof(fb_cycle_values[0]));
+    int i;
+    for (i = 0; i < count; i++) if (fb_cycle_values[i] == fb) break;
+    if (i == count) i = 0;
+    i = (i + (dir < 0 ? -1 : 1) + count) % count;
+    return fb_cycle_values[i];
+}
+
+static const char *fb_name(int fb) {
+    return fb >= 0 && fb < FB_COUNT && fb_names[fb] != NULL ? fb_names[fb] : "none";
 }
 
 static const char *action_name[A_COUNT] = {"cross", "square", "circle", "triangle", "l1", "r1", "start", "select"};
@@ -208,7 +219,6 @@ void cfg_defaults(Cfg *c) {
     c->load = 3; /* faster loading on at 8x */
     c->btext = 1; /* skip: default */
     c->raider = 0; /* opt-in until the player enables AI Raider */
-    c->mp_role = 0;
     c->mp_server[0] = '\0';
     c->ff_n = 2; /* turbo: SELECT + R1, toggled */
     c->ff_btns[0] = K_SELECT;
@@ -497,7 +507,6 @@ static const char *btext_names[] = {"off", "skip", "async"};
 static const char *log_names[] = {"off", "soft", "heavy"};
 static const char *filter_names[] = {"none", "sharp", "scanlines", "crt", "smooth"};
 static const char *subpixel_names[] = {"off", "on", "perspective"};
-static const char *mp_role_names[] = {"off", "defender", "raider"};
 
 int cfg_auto_scale(const Cfg *c) {
     int dw = 1280, dh = 720;
@@ -521,8 +530,6 @@ static int idx_of(const char *const *names, int n, const char *v, int def) {
  * settings.json is read: the launcher rewrites the rest. */
 static void cfg_read_settings(Cfg *c, const char *j) {
     char s[1200];
-    c->mp_role = 0;
-    if (j_str(j, "multiplayer/role", s, sizeof(s))) c->mp_role = idx_of(mp_role_names, 3, s, 0);
     if (j_str(j, "multiplayer/server", s, sizeof(s))) snprintf(c->mp_server, sizeof(c->mp_server), "%s", s);
     c->fullscreen = j_bool(j, "video/fullscreen", c->fullscreen);
     c->fill = j_bool(j, "video/fill", c->fill);
@@ -835,7 +842,7 @@ static int write_settings(const Cfg *c) {
     char text[8000];
     snprintf(text, sizeof(text),
         "{\n  \"schema\": 1,\n  \"disc\": { \"path\": \"%s\" },\n"
-        "  \"multiplayer\": { \"server\": \"%s\", \"role\": \"%s\" },\n"
+        "  \"multiplayer\": { \"server\": \"%s\" },\n"
         "  \"video\": { \"window\": true, \"scale\": %d, \"fullscreen\": %s, \"fill\": %s,%s%s \"refresh\": %d, \"renderer\": \"%s\", \"filter\": \"%s\"%s },\n"
         "  \"audio\": { \"mute\": false, \"limiter\": %s },\n  \"memcard1\": \"card1.mcd\",\n  \"memcard2\": \"card2.mcd\",\n"
         "  \"watchdog\": 0,\n  \"debug\": { \"logs\": \"%s\" },\n  \"mods\": {\n"
@@ -852,7 +859,7 @@ static int write_settings(const Cfg *c) {
         "\"item\": \"%s\", \"run\": \"%s\", \"inspect\": \"%s\", \"blast\": \"%s\", \"remember_cursor\": %s, \"buffer_input\": \"%s\" },\n"
         "    \"field_controls\": { \"enabled\": true, \"dash\": \"%s\", \"candy\": \"%s\" },\n"
         "    \"led_bar\": { \"enabled\": %s }\n  },\n  \"input\": { \"gamepad\": %s%s }\n}\n",
-        disc_esc, mp_server_esc, mp_role_names[c->mp_role < 0 || c->mp_role > 2 ? 0 : c->mp_role],
+        disc_esc, mp_server_esc,
         vscale, vfull ? "true" : "false", vfill ? "true" : "false",
         (is_pc || is_android) && c->fmv_autocrop ? " \"fmv_autocrop\": true," : "",
         is_pc && c->hide_cursor ? " \"hide_cursor\": true," : "", c->hz, renderer, vfilt, vres,
@@ -868,7 +875,7 @@ static int write_settings(const Cfg *c) {
         lang_names[c->lang < 0 || c->lang > 6 ? 0 : c->lang], vw ? "true" : "false",
         hud_name(c->hud[H_FIGHT]), hud_name(c->hud[H_TECH]), hud_name(c->hud[H_DV]),
         hud_name(c->hud[H_TAG]), hud_name(c->hud[H_ITEM]), hud_name(c->hud[H_RUN]), hud_name(c->hud[H_INSPECT]), hud_name(c->hud[H_BLAST]),
-        c->bmem ? "true" : "false", bbuf_names[c->bbuf], fb_names[c->dash], fb_names[c->candy], (!is_pc && !is_android && c->led) ? "true" : "false", pads, kbd);
+        c->bmem ? "true" : "false", bbuf_names[c->bbuf], fb_name(c->dash), fb_name(c->candy), (!is_pc && !is_android && c->led) ? "true" : "false", pads, kbd);
     return write_atomic(path, text);
 }
 
@@ -935,7 +942,7 @@ int cfg_save(const Cfg *c) {
     strcat(text, line);
     snprintf(line, sizeof(line), "hide_cursor=%d\nkb_hints=%d\nnotice_ver=%s\n", c->hide_cursor, c->kb_hints, c->notice_ver);
     strcat(text, line);
-    snprintf(line, sizeof(line), "dash=%s\ncandy=%s\n", fb_names[c->dash], fb_names[c->candy]);
+    snprintf(line, sizeof(line), "dash=%s\ncandy=%s\n", fb_name(c->dash), fb_name(c->candy));
     strcat(text, line);
     for (int i = 0; i < KB_COUNT; i++) {
         snprintf(line, sizeof(line), "key_%s=%s\n", kb_button[i], c->keys[i]);

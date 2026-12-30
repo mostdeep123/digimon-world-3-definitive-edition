@@ -128,7 +128,7 @@ static int home_step(void) {
 }
 
 /* The GAME screen's rows; PortMaster omits the server URL and disc rows. */
-enum { GAME_RAIDER_ROW = 7, GAME_MP_ROLE_ROW = 8, GAME_MP_SERVER_ROW = 9, GAME_DISC_ROW = 10 };
+enum { GAME_RAIDER_ROW = 7, GAME_MP_SERVER_ROW = 8, GAME_DISC_ROW = 9 };
 static int game_n(void) { return is_portmaster ? GAME_MP_SERVER_ROW : GAME_DISC_ROW + 1; }
 static int game_step(void) { return is_portmaster ? 27 : 24; }
 
@@ -556,7 +556,6 @@ static void draw_video(void) {
 static void draw_game(void) {
     header("DIGIMON WORLD 3", "GAME");
     const char *disc_lbl = "BROWSE...";
-    static const char *const mp_role_label[] = {"OFF", "DEFENDER", "RAIDER"};
     const char *server_value = cfg_mp_server_edit_value(&c);
     const char *server_label = cfg_mp_server_editing() ? "EDITING" : c.mp_server[0] ? "SET" : "EMPTY";
     if (disc_path[0]) {
@@ -566,9 +565,9 @@ static void draw_game(void) {
     const char *v[GAME_DISC_ROW + 1] = {lang_label[c.lang < 0 || c.lang > 6 ? 0 : c.lang], ff_label[c.ff], load_label[c.load],
                         c.skip ? "ON" : "OFF", c.battles ? "ON" : "OFF", c.battles ? (c.hit ? "ON" : "OFF") : "-",
                         bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext], c.raider ? "ON" : "OFF",
-                        mp_role_label[c.mp_role < 0 || c.mp_role > 2 ? 0 : c.mp_role], server_label, disc_lbl};
+                        server_label, disc_lbl};
     const char *lab[GAME_DISC_ROW + 1] = {"LANGUAGE", "FAST-FORWARD", "FAST LOAD", "SKIP DIALOGUES", "SKIP BATTLE ANIMS",
-                          "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "MULTIPLAYER", "SERVER URL", "DISC IMAGE"};
+                          "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "SERVER URL", "DISC IMAGE"};
     int n = game_n(), st = game_step();
     int gy = (int)(cur_y >= 0 && cur_screen == S_GAME ? cur_y : row_target_y(S_GAME, sel));
     draw_focus(40, gy, W - 80, st < 30 ? 28 : 34, 8, 0);
@@ -583,7 +582,6 @@ static void draw_game(void) {
         "Battle moves play without their animation.", "Keep the hit flinch while animations are skipped.",
         "SKIP: battle text hidden. ASYNC: queued in the HUD without pausing.",
         "Ghost invasion. Spawns randomly when ON.",
-        "Automatic matchmaking. Choose OFF, DEFENDER or RAIDER.",
         "Enter the WebSocket server address. Supports ws:// and wss://.",
         "Pick or change your .cue / .bin disc file."};
     /* The chord that turns fast-forward on and off in the game (cfg.c writes it as the runtime's toggle binding), in the
@@ -602,7 +600,7 @@ static void draw_game(void) {
              (cfg_mp_server_edit_error() == 1 ? "URL must start with ws:// or wss://. ENTER saves; ESC cancels." :
               cfg_mp_server_edit_error() == 2 ? "Could not save settings. Check folder permissions and retry." :
                                                  "TYPE URL, ENTER TO SAVE, ESC TO CANCEL") : desc[sel], 15, C_NOTE);
-        text(44, 382, server_value[0] ? server_value : "(empty: multiplayer disabled)", 14, C_CYAN);
+        text(44, 382, server_value[0] ? server_value : "(empty: server required)", 14, C_CYAN);
     } else text(44, 358, sel == 1 ? ff_desc : desc[sel], 16, C_NOTE);
     if (cfg_mp_server_editing()) {
         rect(0, 0, W, H, C_BG0, 224);
@@ -1971,7 +1969,7 @@ static void start_game(void) {
     /* The AI Raider is a launcher-controlled runtime feature. Keep it explicit
      * so Android, Windows, and future ports share the same saved toggle. */
     setenv("DW3_RAIDER_TEST", c.raider ? "1" : "0", 1);
-    setenv("DW3_MP_ROLE", c.mp_role == 1 ? "defender" : c.mp_role == 2 ? "raider" : "off", 1);
+    setenv("DW3_MP_ROLE", "defender", 1);
     setenv("DW3_MP_SERVER", c.mp_server, 1);
     if (getenv("DW3_NOEXEC")) { /* test hook: the loading screen without a game */
         launch_pid = -2;
@@ -2313,7 +2311,6 @@ static void on_press(int code) {
             case 5: if (c.battles) c.hit = !c.hit; break;
             case 6: c.btext = c.btext == 2 ? 1 : 2; break; /* SKIP <-> ASYNC: the original boxes are gone */
             case GAME_RAIDER_ROW: c.raider = !c.raider; break;
-            case GAME_MP_ROLE_ROW: c.mp_role = (c.mp_role + s + 3) % 3; break;
             case GAME_MP_SERVER_ROW: cfg_mp_server_edit_begin(&c); break;
             case GAME_DISC_ROW:
                 if (ok) {

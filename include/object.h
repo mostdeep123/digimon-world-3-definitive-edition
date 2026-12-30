@@ -45,6 +45,10 @@ typedef struct Object {
 
 void *object_new(void (*func)(), s32 size, s32 data_size);
 void *object_create(void (*func)(), s32 size, s32 data_size, s32 kind);
+#ifdef PC_PORT
+/* True only while `obj` still names a live host-heap object with valid base callbacks. */
+int object_is_live(const Object *obj);
+#endif
 
 /* Creators the original defines `void` although their callers use the object (FINDINGS 8): GCC 2.8 leaves the object
  * in v0 from object_new/object_create (or the creator it calls last) to the return, and the callers' own declarations

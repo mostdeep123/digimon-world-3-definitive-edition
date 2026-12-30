@@ -1079,7 +1079,7 @@ int def_multiplayer_battle_contact_map(void);
 int def_multiplayer_battle_debug_is_party_member(int member);
 int def_multiplayer_battle_debug_technique(int member, int *technique);
 int def_multiplayer_battle_debug_kimeramon_model(int model_slot, int species);
-void def_multiplayer_battle_return_raider_to_origin(void);
+int def_multiplayer_battle_return_raider_to_origin(void);
 void def_multiplayer_battle_finish(void);
 /* The battle's escape asks first (definitive_flee_ask.c): on (not in a replay script), one frame of the question (0
  * open, 1 run, -1 back to the menu; it closes itself on an answer), close, a new battle's reset, the save state. */

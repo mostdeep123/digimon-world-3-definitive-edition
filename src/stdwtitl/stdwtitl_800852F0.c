@@ -5,6 +5,7 @@
 #include "sound.h"
 #include "pad.h"
 #include "records.h"
+#include "gamestate.h"
 #include "stdwtitl.h"
 
 /* A position of stdwtitl_menu_positions. */
@@ -488,8 +489,10 @@ void stdwtitl_menu_update(StdwtitlMenu *obj) {
             }
             break;
         case 2:
-            /* Confirm (A) should also leave the Game Over/title prompt. */
-            if (PAD_PRESSED(3) || PAD_PRESSED(13)) {
+            /* The title prompt accepts Start or any face button across pad layouts. */
+            if (PAD_PRESSED(3) || PAD_PRESSED(12) || PAD_PRESSED(13) || PAD_PRESSED(14) || PAD_PRESSED(15) ||
+                (gamestate_data.funcs.get_map != NULL && gamestate_data.funcs.get_map() == 0xE00 &&
+                 (PAD_HELD(3) || PAD_HELD(12) || PAD_HELD(13) || PAD_HELD(14) || PAD_HELD(15)))) {
                 obj->base.next_step(obj);
                 obj->ticks = 0;
                 sound_module.play(0x8004503C);

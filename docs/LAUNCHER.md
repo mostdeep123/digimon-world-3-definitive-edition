@@ -398,9 +398,10 @@ nothing, the mod off gives the original's frame log.
 
 ### Field controls
 
-`field_controls`. Options: `dash` and `candy` (enum `none confirm south west north east l1 r1 l2 r2`, defaults `confirm`
+`field_controls`. Options: `dash` and `candy` (enum `none confirm south west north east l2 r1 r2`, defaults `confirm`
 and `none`, `applies: live`), controlled by the launcher's CONTROLS rows WIND DASH and CANDY (cycled with left/right or
-confirm; RESET puts them back). Issue #50.
+confirm; RESET puts them back). L1 is reserved for switching multiplayer roles in the field and is not offered as a
+field-control binding; L2 remains available for field controls. Issue #50.
 
 - **`dash`** is the button held to run once Wind Dash is unlocked (`src/fieldstg/fieldstg_80087DB0.c`, through
   `port_field_button_held(PORT_FIELD_DASH, ...)`). `confirm` is the confirm bit (0x2000) wherever pad.map put it: the
@@ -409,6 +410,10 @@ confirm; RESET puts them back). Issue #50.
   physical button, whatever pad.map and the runtime did to the bits (`dw3_raw_held`, `src/main/pad.c`). A place that is
   also an action's button does both, as confirm always did. `none` turns running off.
 - **`candy`** is a placeholder: the row and the option exist, nothing in the game reads `PORT_FIELD_CANDY` yet.
+
+In FIELDSTG, L1 toggles the local role between Defender and Raider and displays the
+selected role. It is ignored once pairing starts or the Raider enters the target world. Role selection is not a launcher setting, and there is no OFF role. The role cannot change while a match
+offer, paired field session, or PvP battle is active. In battle, L1 keeps its battle-menu function (Item), and L2 keeps its battle-menu function (Inspect).
 
 ### Button hints
 Every button glyph the game shows (its own texts' symbols, the port's key windows, the ASCII hints, the bestiary's
