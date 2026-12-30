@@ -1105,9 +1105,14 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
 #ifdef PC_PORT
             if (def_multiplayer_battle_is_pvp()) {
                 if (def_multiplayer_battle_local_is_raider()) {
-                    /* A human Raider that loses returns to the captured origin without Game Over. */
+                    /* A human Raider that loses returns to the captured origin without Game Over.
+                     * Clear only this local PvP loss flag after choosing the map, so the vanilla
+                     * Game Over transition cannot replace the saved-origin destination. */
                     (void)def_multiplayer_battle_return_raider_to_origin();
                     gamestate_data.funcs.set_next_map(gamestate_data.field_map, 0);
+                    fightstg_events.result = 0;
+                    port_log("multiplayer: cleared local Raider defeat flag after setting origin map 0x%X",
+                             gamestate_data.field_map);
                 } else {
                     /* PvP Defender defeat skips Annihilated and returns directly to the title. */
                     def_fieldstg_ghost_reset();

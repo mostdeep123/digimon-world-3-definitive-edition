@@ -723,3 +723,10 @@ The 0.0.157 Windows log showed the terminal event was promoted every frame witho
 The .158 Windows log confirms Raider victory returns to origin. For the losing Defender, the shared log shows `result=2` and `winner=raider` sent successfully, but no WFIGHTMN end-handler or title-transition marker. The title route existed but was unreachable because only the Raider bypassed the stale terminal event. Defender now enters WFIGHTMN's result handler directly after the final result is sent following the KO ACK; the handler clears ghost/multiplayer state and sets title map `0xE01`. This matches the direct-title behavior requested and avoids the interactive Annihilated screen. Single-player defeat remains on the normal `0xE00` Annihilated/Game Over route. Defender victory routing, UDP movement, TCP battle control, and server/VPS code are unchanged.
 
 Windows .159 Docker build hashes and package validation are recorded in `multiplayer.md`; ZIP and checksum checks passed. Old Windows packages/folders/checksums under .158 were deleted from `import-artifacts/windows` (about 604 MB recovered); .158 and the current launcher/game root files were retained before .159 was staged. No .159 live gameplay test, Android build, push, or VPS update has been done. Verify both outcomes in a two-Windows-client session.
+
+
+## Raider PvP loss route — Windows 0.0.160
+
+After pushing the tested .159 state, the .159 log showed the Raider received the Defender-win result and selected its captured origin map, but the client still reached title. The change is isolated to the local PvP Raider loss branch in WFIGHTMN: after selecting the origin map, it clears only the local vanilla defeat flag to prevent Game Over from replacing the map destination. Raider victory and all Defender result branches are untouched. Single-player Game Over, movement UDP, battle TCP, and server code are unchanged.
+
+Windows .160 was built in Docker and packaged for manual retest. Hashes and validation are in `multiplayer.md`. Manual two-Windows retest passed for all four outcomes: Raider win/loss return to origin, Defender loss goes to title, and Defender victory remains correct.

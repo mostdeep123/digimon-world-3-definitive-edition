@@ -1035,3 +1035,10 @@ The .158 retest confirms Raider victory returns the Raider to the saved origin. 
 Windows 0.0.159 was built with Docker. Client ZIP SHA-256: `5e00b6bd5a3da331c95dd1e93f3aa9fa9f07a0034bd47dae0d1ae14c2fa16272`; symbols ZIP: `33a1269f82c1f638cd1e773097e7e24d4fa9c00ee91b8f35284ae7d3b935a473`; game EXE: `bfce960ee8de323e62296000ac298fccb57604c7cab488478d356948b922a524`; launcher EXE: `3bc6f08bc2e5016dd51a73edf6e254e4383ba403ab1f4bace56d721eec1f6f7d`. ZIP integrity, SHA manifest, executable/package equality, and the expected result-handler strings were checked. No live .159 gameplay test, Android build, push, or VPS update has been done. Movement remains UDP and battle control remains TCP.
 
 Windows artifacts below .158 were removed from the working `import-artifacts/windows/` folder to free about 604 MB; .158 and current root launcher/game files were retained, then updated with .159. Manually verify Raider return, Defender-loss title transition, and unchanged Defender-victory route with two Windows clients.
+
+
+## PvP Raider defeat return follow-up — Windows 0.0.160
+
+The .159 paired log showed the losing Raider receives `winner=defender` and enters the Raider result branch, which sets the saved-origin map. The title transition was occurring after that route. The fix is limited to the local PvP Raider `result=2` branch: after selecting the saved-origin map, clear the local vanilla defeat flag so the ordinary Game Over flow cannot overwrite that destination. Raider victory, both Defender outcomes, single-player defeat, movement UDP, and battle TCP are unchanged.
+
+Windows 0.0.160 was built with Docker. Client ZIP SHA-256: `5f20c8c124ec628f3eee30fae84f25f6400134f782bef7120e48b0b4cb177f1b`; symbols ZIP: `4146ddf17ea671487048961a9ad34bd983b110744a33991f35e62632df656d3e`. Package, symbols ZIP, and checksum validation passed. Manual two-Windows retest passed: Raider loss returns to its original map, Raider victory returns to its original map, Defender loss goes to title, and Defender victory remains correct.
