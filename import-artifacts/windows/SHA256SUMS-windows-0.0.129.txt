@@ -1,2 +1,0 @@
-72d4579cb8ce200de6d82617a5b815b85217ab995b6b49dbf04d78dd50b63621  import-artifacts/windows/dw2003-0.0.129-windows-x86_64.zip
-55461934803b8a4d273becbf58bf575e3d9857c3cbe65cefa1b02f11063450b3  import-artifacts/windows/dw2003-0.0.129-windows-x86_64-symbols.zip

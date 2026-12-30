@@ -84,6 +84,13 @@ static int multiplayer_udp_ready_logged;
 static int multiplayer_udp_fallback_logged;
 static Uint64 multiplayer_udp_started_ms;
 static int multiplayer_battle_engine_active;
+/* Preserve the role-specific map route after the field transport closes. The
+ * battle result may still be draining through WFIGHTMN after multiplayer_stop(). */
+static int multiplayer_battle_result_route_pending;
+static int multiplayer_battle_result_route_defender = 1;
+static s32 multiplayer_battle_result_route_map = RAIDER_MAP_UNUSED;
+static int multiplayer_battle_result_route_authoritative_result_valid;
+static int multiplayer_battle_result_route_authoritative_result;
 static int multiplayer_battle_setup;
 static int multiplayer_battle_active;
 static int multiplayer_battle_suspended;
@@ -1479,6 +1486,13 @@ static void multiplayer_battle_setup_update(s32 map) {
         port_log("multiplayer: PvP FIGHTSTG entry failed battle=%u", multiplayer_battle_id);
         return;
     }
+    multiplayer_battle_result_route_pending = 1;
+    multiplayer_battle_result_route_defender = multiplayer_role_defender;
+    multiplayer_battle_result_route_map = map;
+    multiplayer_battle_result_route_authoritative_result_valid = 0;
+    multiplayer_battle_result_route_authoritative_result = 0;
+    port_log("multiplayer: saved PvP result route role=%s contact_map=0x%X",
+             multiplayer_role_defender ? "defender" : "raider", map);
     {
         s32 i;
         for (i = 0; i < DW3_MP_BATTLE_PARTY_MAX; i++) {
@@ -2115,6 +2129,11 @@ static int multiplayer_raider_restore_origin(s32 map) {
     multiplayer_raider_origin_valid = 0;
     multiplayer_raider_origin_return_pending = 0;
     multiplayer_raider_origin_return_requested = 0;
+    /* The completed visit must not reuse the old Defender target after the local
+     * Raider reaches its own map. Drop its field proxy and close this pairing so
+     * the Defender removes the finished Red Ghost and both roles can requeue. */
+    multiplayer_field_disconnect_cleanup("completed Raider origin return");
+    multiplayer_stop();
     return 0;
 }
 
@@ -2725,6 +2744,15 @@ static void multiplayer_poll(void) {
                 multiplayer_battle_receive_sequence = control.sequence;
                 multiplayer_battle_winner_defender = strcmp(control.winner_role, "defender") == 0;
                 multiplayer_battle_result_pending = 1;
+                if (multiplayer_battle_result_route_pending &&
+                    !multiplayer_battle_result_route_defender) {
+                    /* multiplayer_stop() may clear the live result fields while
+                     * the Raider's KO/event animation is still draining. Keep
+                     * the server's winner until WFIGHTMN consumes the route. */
+                    multiplayer_battle_result_route_authoritative_result =
+                        multiplayer_battle_winner_defender ? 2 : 1;
+                    multiplayer_battle_result_route_authoritative_result_valid = 1;
+                }
                 multiplayer_battle_waiting_result_logged = 0;
                 port_log("multiplayer: received battle result winner=%s sequence=%u",
                          control.winner_role, control.sequence);
@@ -2884,6 +2912,11 @@ void def_multiplayer_battle_begin(uint32_t battle_id, s32 contact_map) {
     multiplayer_battle_sequence = 0;
     multiplayer_battle_contact_map = contact_map >= 0 ? contact_map :
         (gamestate_data.funcs.get_map != NULL ? gamestate_data.funcs.get_map() : RAIDER_MAP_UNUSED);
+    multiplayer_battle_result_route_pending = 1;
+    multiplayer_battle_result_route_defender = multiplayer_role_defender;
+    multiplayer_battle_result_route_map = multiplayer_battle_contact_map;
+    multiplayer_battle_result_route_authoritative_result_valid = 0;
+    multiplayer_battle_result_route_authoritative_result = 0;
     port_log("multiplayer: battle %u setup on contact map 0x%X", battle_id, multiplayer_battle_contact_map);
 }
 
@@ -3704,6 +3737,9 @@ int def_multiplayer_battle_result_ready(void) {
 }
 
 int def_multiplayer_battle_result_local(void) {
+    if (multiplayer_battle_result_route_pending &&
+        multiplayer_battle_result_route_authoritative_result_valid)
+        return multiplayer_battle_result_route_authoritative_result;
     if (!multiplayer_battle_result_pending || multiplayer_role_defender) return 0;
     /* The local Raider's loss is result 2; its victory is result 1. */
     return multiplayer_battle_winner_defender ? 2 : 1;
@@ -3965,6 +4001,16 @@ int def_multiplayer_battle_frame(void) {
     records_state.music = RAIDER_BATTLE_MUSIC;
     multiplayer_boot();
     multiplayer_poll();
+    /* A committed final result is enough to end PvP. If the peer closes its field
+     * session after returning to the map, do not freeze the result event queue for
+     * the 60-second reconnect grace; the Raider otherwise sits in battle until
+     * timeout despite already having the Defender's authoritative winner. */
+    if (multiplayer_battle_terminal_result_ready() && multiplayer_battle_suspended) {
+        multiplayer_battle_suspended = 0;
+        multiplayer_battle_disconnect_deferred = 0;
+        multiplayer_battle_grace_deadline_ms = 0;
+        port_log("multiplayer: continuing authoritative final result after peer disconnect");
+    }
     multiplayer_battle_wait_notice_update();
 
     now_ms = SDL_GetTicks();
@@ -4064,7 +4110,7 @@ s32 def_multiplayer_battle_timeout_map(void) {
 }
 
 int def_multiplayer_battle_is_pvp(void) {
-    return multiplayer_battle_engine_active;
+    return multiplayer_battle_engine_active || multiplayer_battle_result_route_pending;
 }
 
 int def_multiplayer_battle_random_range(int kind, int side, int member, int technique,
@@ -4103,17 +4149,26 @@ int def_multiplayer_battle_random_range(int kind, int side, int member, int tech
 }
 
 int def_multiplayer_battle_local_is_raider(void) {
+    if (multiplayer_battle_result_route_pending)
+        return !multiplayer_battle_result_route_defender;
     return multiplayer_battle_engine_active && !multiplayer_role_defender;
 }
 
 int def_multiplayer_battle_contact_map(void) {
+    if (multiplayer_battle_result_route_pending) {
+        return multiplayer_battle_result_route_defender
+            ? multiplayer_battle_result_route_map : RAIDER_MAP_UNUSED;
+    }
     if (!multiplayer_battle_engine_active || !multiplayer_role_defender)
         return RAIDER_MAP_UNUSED;
     return multiplayer_battle_contact_map;
 }
 
 int def_multiplayer_battle_return_raider_to_origin(void) {
-    if (!multiplayer_battle_engine_active || multiplayer_role_defender) return 0;
+    int local_is_raider = multiplayer_battle_result_route_pending
+        ? !multiplayer_battle_result_route_defender
+        : multiplayer_battle_engine_active && !multiplayer_role_defender;
+    if (!local_is_raider) return 0;
     if (!multiplayer_raider_origin_valid || multiplayer_raider_origin_map < 0) {
         port_log("multiplayer: cannot restore saved Raider origin; origin has not been captured");
         return 0;
@@ -4134,10 +4189,12 @@ int def_multiplayer_battle_return_raider_to_origin(void) {
 
 void def_multiplayer_battle_finish(void) {
     char frame[192];
-    const char *role = multiplayer_role_defender ? "defender" : "raider";
+    const char *role = multiplayer_battle_result_route_pending
+        ? (multiplayer_battle_result_route_defender ? "defender" : "raider")
+        : (multiplayer_role_defender ? "defender" : "raider");
     int should_close = multiplayer_battle_abort_pending;
     int send_abort = multiplayer_battle_disconnect_expired && multiplayer_started && multiplayer_battle_id != 0;
-    if (!multiplayer_battle_engine_active) return;
+    if (!multiplayer_battle_engine_active && !multiplayer_battle_result_route_pending) return;
     multiplayer_battle_input_lock(0);
     if (multiplayer_battle_wait_notice != NULL) {
         raider_notice_stop(&multiplayer_battle_wait_notice);
@@ -4212,6 +4269,11 @@ void def_multiplayer_battle_finish(void) {
         multiplayer_battle_sequence = 0;
         multiplayer_battle_contact_map = RAIDER_MAP_UNUSED;
     }
+    multiplayer_battle_result_route_pending = 0;
+    multiplayer_battle_result_route_defender = 1;
+    multiplayer_battle_result_route_map = RAIDER_MAP_UNUSED;
+    multiplayer_battle_result_route_authoritative_result_valid = 0;
+    multiplayer_battle_result_route_authoritative_result = 0;
 }
 
 static s32 raider_frame_probe_count;
@@ -4968,6 +5030,11 @@ void def_raider_reset(void) {
     multiplayer_raider_origin_valid = 0;
     multiplayer_raider_origin_return_pending = 0;
     multiplayer_raider_origin_return_requested = 0;
+    multiplayer_battle_result_route_pending = 0;
+    multiplayer_battle_result_route_defender = 1;
+    multiplayer_battle_result_route_map = RAIDER_MAP_UNUSED;
+    multiplayer_battle_result_route_authoritative_result_valid = 0;
+    multiplayer_battle_result_route_authoritative_result = 0;
     raider_rng_state = 0xA341316Cu;
     raider_pool_count = 0;
     raider_state_probe_count = 0;

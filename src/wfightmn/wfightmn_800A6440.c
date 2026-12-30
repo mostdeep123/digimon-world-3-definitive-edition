@@ -40,6 +40,8 @@ extern int def_multiplayer_battle_take_forced_switch(int *slot, int *species);
 extern void def_multiplayer_battle_end_forced_switch(void);
 extern int def_multiplayer_battle_result_ready(void);
 extern int def_multiplayer_battle_result_local(void);
+extern void def_fieldstg_ghost_reset(void);
+extern void def_raider_reset(void);
 extern int def_multiplayer_battle_waiting_for_authoritative_result(void);
 extern void def_multiplayer_battle_publish_result(int result);
 extern void def_multiplayer_battle_apply_local_roster(void);
@@ -403,7 +405,16 @@ void wfightmn_main_update(WfightmnMain *obj, WfightmnMainData *data) {
                 s32 result = def_multiplayer_battle_result_local();
                 if (result != 0) {
                     fightstg_events.result = (u8)result;
-                    if (fightstg_events.find(1) < 0) fightstg_events_end_battle((s8)result);
+                    if (obj->base.step != 7) {
+                        /* The result packet is sent only after the Defender's final KO and
+                         * the Raider ACKs that KO message. The animation barrier is complete;
+                         * bypass the local event queue, which can retain an unconsumed result. */
+                        port_log("multiplayer: entering WFIGHTMN result handler directly result=%d prior_step=%d",
+                                 result, obj->base.step);
+                        obj->base.set_step(obj, 7);
+                        obj->base.substep = 0;
+                        return;
+                    }
                 }
             }
         } else if (fightstg_events.result != 0) {
@@ -1082,10 +1093,18 @@ void wfightmn_battle_end(WfightmnMain *obj, WfightmnMainData *data) {
             break;
         case 2:
 #ifdef PC_PORT
-            if (def_multiplayer_battle_is_pvp() && def_multiplayer_battle_local_is_raider()) {
-                /* A human Raider that loses returns to the captured origin without Game Over. */
-                (void)def_multiplayer_battle_return_raider_to_origin();
-                gamestate_data.funcs.set_next_map(gamestate_data.field_map, 0);
+            if (def_multiplayer_battle_is_pvp()) {
+                if (def_multiplayer_battle_local_is_raider()) {
+                    /* A human Raider that loses returns to the captured origin without Game Over. */
+                    (void)def_multiplayer_battle_return_raider_to_origin();
+                    gamestate_data.funcs.set_next_map(gamestate_data.field_map, 0);
+                } else {
+                    /* PvP Defender defeat skips Annihilated and returns directly to the title. */
+                    def_fieldstg_ghost_reset();
+                    def_raider_reset();
+                    gamestate_data.funcs.set_next_map(0xE01, 0);
+                    port_log("multiplayer: Defender lost PvP battle; loading title map 0xE01");
+                }
                 break;
             }
             if (def_raider_battle_active()) {

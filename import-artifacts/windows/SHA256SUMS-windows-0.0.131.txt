@@ -1,2 +1,0 @@
-4903800e17bb113e3ac113df6553c42a3cc1e900c9aed78e4cde26d2c2ca9f01  dw2003-0.0.131-windows-x86_64.zip
-9ece9a690d280b244c6b00a8003b5c9d4acf67fab8bcdbeac8e03db64cffcde9  dw2003-0.0.131-windows-x86_64-symbols.zip
