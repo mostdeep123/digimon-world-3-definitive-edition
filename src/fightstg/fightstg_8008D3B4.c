@@ -28,7 +28,10 @@
 #ifdef PC_PORT
 static s32 fightstg_events_order_key(const FightstgEvent *event);
 extern int def_multiplayer_battle_hold_hp_display(void);
-extern int def_multiplayer_battle_local_forced_switch_is_open(void);
+/* Keep PvP on the P4 menu on Windows and Android even if its optional launcher toggle is off. */
+static s32 fightstg_p4_battle_menu_enabled(void) {
+    return port_mod_battle_menu != 0 || def_multiplayer_battle_is_pvp();
+}
 #endif
 
 /* The pad the technique and item menus read: the PS1's own, and on the host also the confirm press that battle_menu's
@@ -7316,9 +7319,7 @@ void fightstg_digivolve_menu_update(FightstgDigivolveMenu *obj, void *arg) {
         }
         obj->count = n;
 #ifdef PC_PORT
-        /* Keep the PvP Digivolution list on the engine's visible list path used by Android;
-         * the Windows P4 list remains enabled for non-PvP battles. */
-        if (port_mod_battle_menu != 0 && !def_multiplayer_battle_is_pvp()) {
+        if (fightstg_p4_battle_menu_enabled()) {
             obj->cursor = 0;
             obj->base.step = 0;
             fightstg_p4_scene_enter();
@@ -7335,7 +7336,7 @@ void fightstg_digivolve_menu_update(FightstgDigivolveMenu *obj, void *arg) {
         break;
     case OBJECT_STATE_RUN:
 #ifdef PC_PORT
-        if (port_mod_battle_menu != 0 && !def_multiplayer_battle_is_pvp()) {
+        if (fightstg_p4_battle_menu_enabled()) {
             extern int port_script_active;
             s32 rep;
 
@@ -9957,12 +9958,6 @@ void fightstg_member_menu_show(FightstgMemberMenu *obj, FightstgMemberMenuData *
 extern FightstgCursorParams fightstg_member_menu_cursor;
 
 #ifdef PC_PORT
-/* Forced KO replacement uses the original visible windows while the custom P4 scene may be
- * transitioning/cut. P4 member/form menus draw only while the shared HUD camera is active. */
-static s32 fightstg_pvp_forced_switch_uses_classic_menu(void) {
-    return def_multiplayer_battle_is_pvp() && def_multiplayer_battle_local_forced_switch_is_open();
-}
-
 static void fightstg_p4_fmt_hp(char *dst, s32 hp, s32 max_hp) {
     char a[12], b[12];
     s32 i = 0, j;
@@ -10051,7 +10046,7 @@ void fightstg_member_menu_update(FightstgMemberMenu *obj, FightstgMemberMenuData
         }
         if (obj->count > 0) {
 #ifdef PC_PORT
-            if (port_mod_battle_menu != 0 && !fightstg_pvp_forced_switch_uses_classic_menu()) {
+            if (fightstg_p4_battle_menu_enabled()) {
                 if (*obj->cursor < 0 || *obj->cursor >= obj->count) {
                     *obj->cursor = 0;
                 }
@@ -10074,7 +10069,7 @@ void fightstg_member_menu_update(FightstgMemberMenu *obj, FightstgMemberMenuData
         break;
     case OBJECT_STATE_RUN:
 #ifdef PC_PORT
-        if (port_mod_battle_menu != 0 && !fightstg_pvp_forced_switch_uses_classic_menu()) {
+        if (fightstg_p4_battle_menu_enabled()) {
             s32 rep;
 
             pad = FIGHTSTG_MENU_PAD();
@@ -10528,7 +10523,7 @@ void fightstg_switch_menu_update(FightstgSwitchMenu *obj, FightstgSwitchMenuData
     s32 changed;
 
 #ifdef PC_PORT
-    if (port_mod_battle_menu != 0 && !fightstg_pvp_forced_switch_uses_classic_menu()) {
+    if (fightstg_p4_battle_menu_enabled()) {
         switch (obj->base.state) {
         case OBJECT_STATE_INIT:
         default:

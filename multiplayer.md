@@ -1176,4 +1176,27 @@ Docker built Windows .178 and Android ARMv7 .178. Windows ZIP SHA-256: `e0b25d2a
 
 The new P4 member/form selectors draw their options only while the shared HUD's `fightstg_p4.cam_on` flag is active. The PvP KO path cuts and rebuilds that scene, so the selector object could be alive while the P4 drawing gate kept its contents invisible. While the local forced-switch state is active, both roster selection and form selection now use the original message-window renderer instead. The renderer remains pinned for the full forced-switch flow even if synchronized HP changes before the replacement animation finishes. Other battle menus keep the new P4 design.
 
-Kimera Beam's no-evade behavior is retained. Built with Docker: Windows .179 and Android ARMv7 (32-bit) .179 only. APK package `com.al4xdev.dw2003`, versionCode 179; its signer matches .178 (`f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`), so it updates in place. Windows package SHA-256: `8756442e4a60b46e6ea1b36a6a8eb7a1cf96ba74e7528f9be34bda9965fadb03`; symbols: `9e781c44b197a999ee18dc41f5ef2fee641a63f54e9fe3d03f7de82f072e00fb`; APK SHA-256: `5e27cf3d9ec23612729cee6d0b0069fd72a1e390d1167430ae4ca9bc60bec6cf`. Test the forced roster and form windows after a KO, with the opponent waiting, and confirm Kimera Beam hits high-evasion targets. No server, transport, or movement code changed. Manual gameplay validation remains pending; not pushed.
+Kimera Beam's no-evade behavior is retained. Built with Docker: Windows .179 and Android ARMv7 (32-bit) .179 only. APK package `com.al4xdev.dw2003`, versionCode 179; its signer matches .178 (`f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`), so it updates in place. Windows package SHA-256: `8756442e4a60b46e6ea1b36a6a8eb7a1cf96ba74e7528f9be34bda9965fadb03`; symbols: `9e781c44b197a999ee18dc41f5ef2fee641a63f54e9fe3d03f7de82f072e00fb`; APK SHA-256: `5e27cf3d9ec23612729cee6d0b0069fd72a1e390d1167430ae4ca9bc60bec6cf`. Test the forced roster and form windows after a KO, with the opponent waiting, and confirm Kimera Beam hits high-evasion targets. The .179 checkpoint was pushed to `Bk-Kimeramon-Debug`; no server, transport, or movement code changed. Manual gameplay validation remains pending.
+
+## PvP P4 Digivolution and forced-switch menus — client 0.0.180
+
+PvP now selects the P4 renderer for Digivolution, roster replacement after KO, and form selection on both Windows and Android, even if the optional battle-menu launcher toggle is off. The selector entry path starts/re-enters the P4 scene after multiplayer UI cuts, rather than falling back to the legacy message-window menu. Non-PvP battles still honor the existing launcher toggle. No battle protocol, server, movement, or UDP behavior changed.
+
+Built with Docker: Windows x86_64 and Android ARMv7 32-bit .180. Windows client ZIP SHA-256: `0ee463914cb4202139f969e62b1a9953778e48578c441dcf9dca280694606743`; symbols ZIP: `1e2b31fde8fd6b434f90172e3dfdf314b35ea368b0f28b047eab7c63240cac4b`; APK SHA-256: `9583756a4d581ebff99334ad27c498ee9f07eee3998a7848d094586874dc98d2`. APK package is `com.al4xdev.dw2003`, versionCode 180, ABI `armeabi-v7a`, and signing certificate matches .179 (`f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`) for in-place update. ZIP/APK integrity and package metadata checks passed. Artifacts are under `import-artifacts/`; manual two-client visual verification of Digivolution and KO forced-switch P4 menus on Windows and Android remains pending. No server change.
+
+## Remaining multiplayer work
+
+### Investigate: peer disconnect during an attack
+
+Observed: when one player is attacking and the other client force-closes or disconnects, the attacking client crashes. This is not diagnosed or fixed yet. Reproduce on both Raider and Defender roles, collect logs/crash dumps from the attacker and the disconnecting peer, and trace disconnect/timeout handling while an attack animation or battle commit is in flight. The attacker must leave the battle through the existing disconnect-grace/abort flow without crashing, and both clients must finish cleanup and return to their role-appropriate maps. Keep the battle result, turn sync, and normal attack animation behavior intact.
+
+### Pending Alex's approval: Player Raider rules
+
+1. If a Defender enters an Inn during a Player Raider hunt, cancel the hunt and return the Player Raider to its original map. This applies only to a player-controlled Raider; AI Raider behavior stays unchanged.
+2. Add a one-hour cooldown to Player Raider mode, starting after that Player Raider's battle with a Defender ends. This does not apply to AI Raider and does not start merely from selecting Raider mode.
+
+Do not implement these two gameplay rules until Alex approves them. After approval, agree how disconnect-aborted battles count toward the cooldown before coding it.
+
+### Manual validation: client 0.0.180
+
+Use two clients to verify that P4 Digivolution and the KO forced roster/form selectors are visible and usable on Windows and Android, including with the battle-menu launcher toggle off. The .180 builds passed packaging checks, but no live PvP visual test has been performed yet.
