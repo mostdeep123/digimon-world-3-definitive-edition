@@ -2904,6 +2904,20 @@ FightstgCameraSetting *fightstg_camera_get_preset(FightstgCamera *obj, s32 slot,
             }
         }
 #endif
+#ifdef PC_PORT
+        if (!(slot & 0xF0)) {
+        static s32 debug_kimeramon_camera_logged_model = -1;
+            s32 camera_model = def_multiplayer_battle_debug_kimeramon_camera_model(slot, id);
+            if (camera_model > 0) {
+            if (debug_kimeramon_camera_logged_model != camera_model) {
+                debug_kimeramon_camera_logged_model = camera_model;
+                port_log("multiplayer debug: using original playable camera for Bk Kimeramon model=%d camera_model=%d",
+                         id, camera_model);
+            }
+                id = camera_model;
+            }
+        }
+#endif
         if (id != 0) {
             if (!(slot & 0xF0)) {
                 a = fightstg_models.get(id);

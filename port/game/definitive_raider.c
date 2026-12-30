@@ -202,6 +202,7 @@ static int multiplayer_debug_kimeramon_armed;
 static int multiplayer_debug_kimeramon_active;
 static int multiplayer_debug_o_was_down;
 static int multiplayer_debug_kimeramon_name_id = -1;
+static int multiplayer_debug_kimeramon_camera_species;
 static RecordsDigimon multiplayer_debug_kimeramon_player_record;
 #endif
 static int multiplayer_role_defender = 1;
@@ -1342,6 +1343,7 @@ static int multiplayer_battle_capture_local_roster(Dw3MpBattleRoster *roster) {
             } else {
                 Dw3MpBattleMember *debug_member = &roster->members[MULTIPLAYER_DEBUG_KIMERAMON_SLOT];
                 s32 stat;
+                multiplayer_debug_kimeramon_camera_species = debug_member->species;
                 memset(debug_member, 0, sizeof(*debug_member));
                 debug_member->species = 237;
                 debug_member->base_species = 237;
@@ -1456,6 +1458,7 @@ static void multiplayer_battle_cancel_setup(const char *reason) {
 #if defined(_WIN32)
     multiplayer_debug_kimeramon_active = 0;
     multiplayer_debug_kimeramon_name_id = -1;
+    multiplayer_debug_kimeramon_camera_species = 0;
 #endif
     /* Do not immediately re-open the same contact if an unrelated field battle
      * interrupted setup while the two actors are still touching. */
@@ -4047,10 +4050,23 @@ int def_multiplayer_battle_debug_kimeramon_model(int model_slot, int species) {
 #endif
 }
 
+int def_multiplayer_battle_debug_kimeramon_camera_model(int model_slot, int species) {
+#if defined(_WIN32)
+    if (model_slot >= 0 && model_slot < 0x10 &&
+        def_multiplayer_battle_debug_kimeramon_model(model_slot, species) &&
+        multiplayer_debug_kimeramon_camera_species > 0)
+        return multiplayer_debug_kimeramon_camera_species;
+#else
+    (void)model_slot;
+    (void)species;
+#endif
+    return 0;
+}
+
 const unsigned char *def_multiplayer_battle_debug_name(int file, int index) {
 #if defined(PC_PORT)
     static const unsigned char name[] = {
-        0x10, 0x32, 0x01, 0x19, 0x30, 0x34, 0x2C, 0x39, 0x28, 0x34, 0x36, 0x35, 0x00
+        0x0F, 0x32, 0x01, 0x01, 0x18, 0x30, 0x34, 0x2C, 0x39, 0x28, 0x34, 0x36, 0x35, 0x00
     };
     int name_id = -1;
     int i;
@@ -4350,6 +4366,7 @@ void def_multiplayer_battle_finish(void) {
 #if defined(_WIN32)
     multiplayer_debug_kimeramon_active = 0;
     multiplayer_debug_kimeramon_name_id = -1;
+    multiplayer_debug_kimeramon_camera_species = 0;
 #endif
     if (should_close && send_abort) {
         /* Let the socket worker flush raid.battle.abort before closing this pairing. */

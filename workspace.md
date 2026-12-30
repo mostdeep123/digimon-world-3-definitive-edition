@@ -797,3 +797,20 @@ The .169 log showed marked local and opponent slots were detected; however, the 
 ## Bk Kimeramon dual-side recolor correction — Windows 0.0.171
 
 The .170 log showed both sides adding a marked model, while the recolor state held only one pointer. .171 keeps separate pointers for local and opponent models and removes the intentional crimson tint from the black palette transform. It logs once per model texture page if direct-color texels bypass CLUT recoloring. Built with Docker and staged at `import-artifacts/windows/client-0.0.171/`; package hash and notes are in `multiplayer.md`. Manual two-client retest pending; no Android, movement, or server change; not pushed.
+
+
+## Bk Kimeramon local camera framing — Windows 0.0.172
+
+Local debug Kimeramon camera presets now double the eye-to-target distance, zooming out its own close-ups while preserving the camera for the opponent and standard battles. Built in Docker and staged at `import-artifacts/windows/client-0.0.172/`; hashes are in `multiplayer.md`. Manual visual retest pending. No Android or server change; not pushed.
+
+## Bk Kimeramon local framing and name — Windows 0.0.173
+
+The .172 camera change was present in the runtime log but did not give the local Kimeramon enough room. .173 raises the local marked-model camera distance from 2× to 8×. It also fixes the custom battle name glyph bytes so it displays `Bk Kimeramon` exactly. Windows package built with Docker and staged at `import-artifacts/windows/client-0.0.173/`; ZIP hashes and executable hashes are in `multiplayer.md`. Package checks and ZIP integrity passed. Please verify the local camera framing and name with two Windows clients. No Android, opponent-camera, ordinary battle, movement or server change; not pushed.
+
+## Bk Kimeramon uses the replaced playable leader's camera — Windows 0.0.174
+
+The .173 screenshot showed that merely moving the native Kimeramon camera back still framed the opponent Imperialdramon in the foreground. .174 retains the species of the playable leader replaced by the debug Kimeramon and uses that leader's normal player camera data for local Kimeramon shots; the 8× offset was removed. This is limited to the local Windows PvP debug model. Built with Docker and staged at `import-artifacts/windows/client-0.0.174/`; artifact hashes are in `multiplayer.md`. Please compare its shot to the same playable leader without debug Kimeramon. Manual confirmation pending; no push.
+
+## Bk Kimeramon local size match — Windows 0.0.175
+
+After the camera-source change, the local Kimeramon appeared smaller than the opponent copy. .175 restores local marked debug model scale to native `0x1000` and removes its matching height/depth reduction, so both sides use native model dimensions. Built with Docker and staged at `import-artifacts/windows/client-0.0.175/`; hashes are in `multiplayer.md`. Manual two-Windows size/framing check pending. Not pushed.
