@@ -814,3 +814,15 @@ The .173 screenshot showed that merely moving the native Kimeramon camera back s
 ## Bk Kimeramon local size match — Windows 0.0.175
 
 After the camera-source change, the local Kimeramon appeared smaller than the opponent copy. .175 restores local marked debug model scale to native `0x1000` and removes its matching height/depth reduction, so both sides use native model dimensions. Built with Docker and staged at `import-artifacts/windows/client-0.0.175/`; hashes are in `multiplayer.md`. Manual two-Windows size/framing check pending. Not pushed.
+
+## PvP debug Bk Kimeramon skills and instant-death immunity — 0.0.177
+
+The Windows O debug Kimeramon now has Mega Heal and Kimera Beam. Mega Heal uses the existing synchronized technique action; Kimera Beam reuses the Armageddemon signature animation under its own label and deals 9999. Both clients identify the temporary Digimon from the PvP roster marker, so the beam damage matches on the attacker and receiver. The marker also grants maximum instant-KO resistance and an explicit immunity check for instant-death rolls. Ordinary battles and saved rosters remain unchanged; no server or movement UDP code changed.
+
+Built Windows .177 and Android ARMv7 .177 with Docker. Windows package and symbols are in `import-artifacts/windows/`, with the unpacked launcher/game under `client-0.0.177/`; Android APK is `import-artifacts/android/dw2003-0.0.177-android-armeabi-v7a.apk`. Android package/version/signer metadata was checked and matches the .165 signer. Manual PvP validation is pending. These changes are not pushed.
+
+## Kimera Beam and forced-switch UI follow-up — 0.0.178–0.0.179
+
+Kimera Beam's hit resolution now bypasses both accuracy/evasion roll paths only for the marked debug Bk Kimeramon signature move. The first KO-menu pass misunderstood the report as a turn-lock issue; the menu was actually created but not drawn. Source review found that the new P4 selector only renders while the shared HUD camera flag is on, and the KO path cuts/rebuilds that scene. .179 uses the original visible windows for both forced roster selection and form selection throughout the local KO forced-switch state. Other battle menus retain the P4 design.
+
+Docker builds completed for Windows .179 and Android ARMv7 32-bit .179. APK package/version/signer verified against .178 for in-place update. Package hashes and artifacts are recorded in `multiplayer.md`. Manual two-client validation is still needed. No push or server/movement change.

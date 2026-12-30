@@ -3681,6 +3681,11 @@ int def_multiplayer_battle_submit_command(int *command, int *arg, int *arg2, int
     return 1;
 }
 
+int def_multiplayer_battle_local_forced_switch_is_open(void) {
+    return multiplayer_battle_engine_active && multiplayer_battle_active &&
+        multiplayer_battle_local_forced_switch_open;
+}
+
 void def_multiplayer_battle_begin_forced_switch(void) {
     int current = fightstg_battle.state.current[0];
     if (!multiplayer_battle_engine_active || !multiplayer_battle_active ||
@@ -3879,6 +3884,7 @@ int def_multiplayer_battle_debug_player_stats(int side, int member, void *stats_
     out->level = (s16)source->level;
     for (i = 0; i < 5; i++) out->stats[i] = (s16)source->stats[i];
     for (i = 0; i < DW3_MP_BATTLE_RESIST_COUNT; i++) out->resists[i] = (s16)source->resists[i];
+    out->resists[11] = 0x7FFF; /* Debug Bk Kimeramon is immune to instant-KO effects. */
     out->type = multiplayer_debug_kimeramon_player_record.type;
     out->status = fightstg_battle.state.members[0][MULTIPLAYER_DEBUG_KIMERAMON_SLOT].status;
     out->power_up = (u8)fightstg_battle.state.members[0][MULTIPLAYER_DEBUG_KIMERAMON_SLOT].power_up;
@@ -4020,6 +4026,36 @@ int def_multiplayer_battle_debug_technique(int member, int *technique) {
 #endif
 }
 
+/* Identify the temporary player Kimeramon from either exchanged battle roster.
+ * `side` is 0 for this client's roster and 1 for its peer's roster. */
+int def_multiplayer_battle_debug_kimeramon_member(int side, int member) {
+    const Dw3MpBattleRoster *roster;
+    const Dw3MpBattleMember *source;
+    if (!multiplayer_battle_engine_active || member < 0) return 0;
+    if (side == 0) {
+        roster = &multiplayer_battle_local_roster;
+        if (member >= (int)roster->count) return 0;
+    } else {
+        if (!multiplayer_battle_remote_roster_received) return 0;
+        roster = &multiplayer_battle_remote_roster;
+        if (member >= (int)roster->count) return 0;
+    }
+    source = &roster->members[member];
+    return source->species == 237 && source->base_species == 237 &&
+        source->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF;
+}
+
+int def_multiplayer_battle_debug_beam_technique(int side, int member, int *technique) {
+    const Dw3MpBattleRoster *roster;
+    const Dw3MpBattleMember *source;
+    if (technique == NULL || !def_multiplayer_battle_debug_kimeramon_member(side, member)) return 0;
+    roster = side == 0 ? &multiplayer_battle_local_roster : &multiplayer_battle_remote_roster;
+    source = &roster->members[member];
+    if (source->techniques[0] <= 0 || source->techniques[0] >= 0x200) return 0;
+    *technique = source->techniques[0];
+    return 1;
+}
+
 int def_multiplayer_battle_debug_kimeramon_model(int model_slot, int species) {
 #if defined(PC_PORT)
     int roster_slot;
@@ -4070,7 +4106,31 @@ const unsigned char *def_multiplayer_battle_debug_name(int file, int index) {
     };
     int name_id = -1;
     int i;
-    if (!multiplayer_battle_engine_active || file != 0x4E) return NULL;
+    if (!multiplayer_battle_engine_active) return NULL;
+    if (file == 0xA2 || file == 0x9B) {
+        static const unsigned char kimera_beam[] = {
+            0x18, 0x30, 0x34, 0x2C, 0x39, 0x28, 0x01, 0x01,
+            0x0F, 0x2C, 0x28, 0x34, 0x00
+        };
+        static const unsigned char kimera_beam_description[] = {
+            0x0F, 0x2C, 0x28, 0x34, 0x01, 0x01, 0x28, 0x3C,
+            0x3C, 0x28, 0x2A, 0x32, 0x00
+        };
+        int side;
+        int member;
+        for (side = 0; side < 2; side++) {
+            const Dw3MpBattleRoster *roster = side == 0 ? &multiplayer_battle_local_roster :
+                &multiplayer_battle_remote_roster;
+            if (side == 1 && !multiplayer_battle_remote_roster_received) continue;
+            for (member = 0; member < (int)roster->count; member++) {
+                int beam;
+                if (def_multiplayer_battle_debug_beam_technique(side, member, &beam) && beam == index)
+                    return file == 0xA2 ? kimera_beam : kimera_beam_description;
+            }
+        }
+        return NULL;
+    }
+    if (file != 0x4E) return NULL;
 #if defined(_WIN32)
     if (multiplayer_debug_kimeramon_active) name_id = multiplayer_debug_kimeramon_name_id;
 #endif

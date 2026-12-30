@@ -1152,3 +1152,28 @@ Windows .174 was built and packaged in Docker at `import-artifacts/windows/clien
 The .174 camera retest now uses the replaced playable leader's normal camera, but that framing made the local Kimeramon appear smaller than its opponent copy. .175 sets only the local marked debug model's root scale to the native `0x1000`, matching the opponent copy, and removes the local-only height/depth reduction so battle placement uses native model dimensions too. Camera source and model color are unchanged.
 
 Windows .175 was built and packaged in Docker at `import-artifacts/windows/client-0.0.175/dw2003-0.0.175-windows-x86_64/`; launch `dw2003-launcher.exe` on both test clients. Client ZIP SHA-256 `0bc27a52428f03ca6604f5acbbb8dbbb48e01655bef31ff500db18fe39c0077d`; symbols ZIP `17051e68fc7c6fdd637bdf89e3949c47ceb212d7bcb8dd70fe1e9181c1a0282a`; game `abf1e4967c5e1abc0c0e91a03ff216a1bba135a1ea9cb8d65befc75a0a031775`; launcher `c28b0546a47021d970881cddd1767800f9779ccfdf32ddc780c3999eb134f73d`. Docker package checks and checksum validation passed. Manual two-Windows size/framing confirmation pending. Not pushed.
+
+## PvP debug Bk Kimeramon skills and instant-KO resistance — 0.0.177
+
+The Windows-only O debug roster now exposes Mega Heal (technique ID 185) and Kimera Beam. Kimera Beam keeps the Armageddemon signature animation, displays its custom name/description, and resolves to 9999 damage. The transmitted debug roster marker identifies the skill on both clients, so damage and Mega Heal use the regular PvP action/commit flow. Marked Bk Kimeramon also receives maximum instant-KO resistance and an explicit no-KO result for instant-death rolls, including Soul Plumber, on either side. These rules do not affect ordinary roster members, saved party data, server code, or UDP movement.
+
+Windows .177 was built in Docker and staged at `import-artifacts/windows/client-0.0.177/dw2003-0.0.177-windows-x86_64/`; launch `dw2003-launcher.exe`. Client ZIP SHA-256 `a6cc36196ecbc427e4f7de4d6e47d306205c35562bb72074be04d1239f98e4bc`; symbols ZIP `a0a66453cd131075edbf95c6cf3d922bb83ab49ce841049ccb1049acf53bdc7a`. Android ARMv7 .177 was built in Docker at `import-artifacts/android/dw2003-0.0.177-android-armeabi-v7a.apk`; SHA-256 `b6d363b17e4018a950976ee2540185e573c36a4e5b53696c9a6074ada9e8e32d`. Its package remains `com.al4xdev.dw2003`, versionCode is 177, and signer matches Android .165. Android 64-bit was not built. Build/package checks passed; manual battle testing is pending. The .177 changes are not pushed.
+
+## Proposed next Raider rules — pending Alex's approval
+
+Do not implement these changes until Alex approves them:
+
+1. Player Raider only: when the Defender enters an Inn during a Player Raider hunt, return the Player Raider to the Player Raider's original map and cancel the active hunt. This rule does not apply to the AI Raider.
+2. Player Raider only: add a one-hour cooldown for Raider mode. Start it after the Player Raider's battle with a Defender finishes, not when the encounter begins. This cooldown does not apply to the AI Raider.
+
+## Kimera Beam hit guarantee — client 0.0.178
+
+Kimera Beam now bypasses both normal and special accuracy/evasion rolls when the PvP roster marker identifies debug Bk Kimeramon and the selected move is its signature Beam. Other moves and status checks retain their normal rules. The first .178 follow-up treated the KO menu as a turn-lock problem; the user clarified that the menu exists but is invisible. That visual issue was not fixed by .178. The forced-switch state-order edit was reverted for .179.
+
+Docker built Windows .178 and Android ARMv7 .178. Windows ZIP SHA-256: `e0b25d2a25d894d8249186f1e5a63f3440b0c5fd0ec4970340634d06517166d9`; symbols: `b389ca7ed5a2721a5c2bc6332e66568fc966d206adcd150d577a684f63a114ea`; APK SHA-256: `38914c601fd98bd8658b88ca6a1dae90c5a95cdf989ddb902e6f7c36da2e37fc`. The APK signer matched .177. These artifacts remain staged; use .179 for retesting.
+
+## Forced-switch menu visibility fallback — client 0.0.179
+
+The new P4 member/form selectors draw their options only while the shared HUD's `fightstg_p4.cam_on` flag is active. The PvP KO path cuts and rebuilds that scene, so the selector object could be alive while the P4 drawing gate kept its contents invisible. While the local forced-switch state is active, both roster selection and form selection now use the original message-window renderer instead. The renderer remains pinned for the full forced-switch flow even if synchronized HP changes before the replacement animation finishes. Other battle menus keep the new P4 design.
+
+Kimera Beam's no-evade behavior is retained. Built with Docker: Windows .179 and Android ARMv7 (32-bit) .179 only. APK package `com.al4xdev.dw2003`, versionCode 179; its signer matches .178 (`f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`), so it updates in place. Windows package SHA-256: `8756442e4a60b46e6ea1b36a6a8eb7a1cf96ba74e7528f9be34bda9965fadb03`; symbols: `9e781c44b197a999ee18dc41f5ef2fee641a63f54e9fe3d03f7de82f072e00fb`; APK SHA-256: `5e27cf3d9ec23612729cee6d0b0069fd72a1e390d1167430ae4ca9bc60bec6cf`. Test the forced roster and form windows after a KO, with the opponent waiting, and confirm Kimera Beam hits high-evasion targets. No server, transport, or movement code changed. Manual gameplay validation remains pending; not pushed.

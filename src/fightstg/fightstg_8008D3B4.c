@@ -28,6 +28,7 @@
 #ifdef PC_PORT
 static s32 fightstg_events_order_key(const FightstgEvent *event);
 extern int def_multiplayer_battle_hold_hp_display(void);
+extern int def_multiplayer_battle_local_forced_switch_is_open(void);
 #endif
 
 /* The pad the technique and item menus read: the PS1's own, and on the host also the confirm press that battle_menu's
@@ -9638,9 +9639,12 @@ void fightstg_tech_menu_update(FightstgTechMenu *obj, FightstgTechMenuData *data
         form = m->digimon;
         rec = &records_digimon[id];
 #ifdef PC_PORT
-        if (def_multiplayer_battle_debug_technique(fightstg_battle.state.current[0], &obj->techniques[0])) {
-            obj->techniques[0] |= 0x8000;
-            obj->count = 1;
+        if (def_multiplayer_battle_debug_technique(fightstg_battle.state.current[0], &obj->techniques[1])) {
+            /* Mega Heal uses its normal shared battle technique record (ID 185).
+             * Kimeramon's signature animation is relabeled Kimera Beam. */
+            obj->techniques[0] = 185 | 0x8000;
+            obj->techniques[1] |= 0x8000;
+            obj->count = 2;
         } else if (def_finale_golden_mode()) {
             obj->techniques[0] = 0x66 | 0x8000; /* Golden Imperialdramon-P: signature Omega Blade only */
             obj->count = 1;
@@ -9953,6 +9957,12 @@ void fightstg_member_menu_show(FightstgMemberMenu *obj, FightstgMemberMenuData *
 extern FightstgCursorParams fightstg_member_menu_cursor;
 
 #ifdef PC_PORT
+/* Forced KO replacement uses the original visible windows while the custom P4 scene may be
+ * transitioning/cut. P4 member/form menus draw only while the shared HUD camera is active. */
+static s32 fightstg_pvp_forced_switch_uses_classic_menu(void) {
+    return def_multiplayer_battle_is_pvp() && def_multiplayer_battle_local_forced_switch_is_open();
+}
+
 static void fightstg_p4_fmt_hp(char *dst, s32 hp, s32 max_hp) {
     char a[12], b[12];
     s32 i = 0, j;
@@ -10041,7 +10051,7 @@ void fightstg_member_menu_update(FightstgMemberMenu *obj, FightstgMemberMenuData
         }
         if (obj->count > 0) {
 #ifdef PC_PORT
-            if (port_mod_battle_menu != 0) {
+            if (port_mod_battle_menu != 0 && !fightstg_pvp_forced_switch_uses_classic_menu()) {
                 if (*obj->cursor < 0 || *obj->cursor >= obj->count) {
                     *obj->cursor = 0;
                 }
@@ -10064,7 +10074,7 @@ void fightstg_member_menu_update(FightstgMemberMenu *obj, FightstgMemberMenuData
         break;
     case OBJECT_STATE_RUN:
 #ifdef PC_PORT
-        if (port_mod_battle_menu != 0) {
+        if (port_mod_battle_menu != 0 && !fightstg_pvp_forced_switch_uses_classic_menu()) {
             s32 rep;
 
             pad = FIGHTSTG_MENU_PAD();
@@ -10518,7 +10528,7 @@ void fightstg_switch_menu_update(FightstgSwitchMenu *obj, FightstgSwitchMenuData
     s32 changed;
 
 #ifdef PC_PORT
-    if (port_mod_battle_menu != 0) {
+    if (port_mod_battle_menu != 0 && !fightstg_pvp_forced_switch_uses_classic_menu()) {
         switch (obj->base.state) {
         case OBJECT_STATE_INIT:
         default:
@@ -13819,6 +13829,10 @@ FightstgStats *fightstg_rules_get_stats(u8 side, s32 first, s32 member) {
         def_persona_apply(member, out);       /* the enemy personas: its phase's resistances */
         def_apply_resist_mod(1, member, out); /* definitive combat: Resist Down / Mega Break */
 #endif
+        if (def_multiplayer_battle_debug_kimeramon_member(1, member)) {
+            /* Reflect immunity in the status resistance total as well as the KO roll. */
+            out->resists[11] = 0x7FFF;
+        }
     }
     if (first) {
         return &fightstg_rules.stats[0];
@@ -13858,6 +13872,8 @@ s32 fightstg_rules_scale_damage(side, id, base)
     s32 max;
     s32 i;
 
+    if (def_multiplayer_battle_debug_beam_technique(side == 0 ? 0 : 1,
+            fightstg_battle.state.current[side != 0], &i) && i == id) return 9999;
     rec = &records_techniques[id - 1];
     value = base;
     stats = &fightstg_rules.stats[0];
@@ -13928,6 +13944,8 @@ s32 fightstg_rules_get_damage(u8 side, s32 id) {
         fightstg_rules_get_stats(0, 0, fightstg_battle.state.current[0]);
         fightstg_rules_get_stats(0x10, 1, fightstg_battle.state.current[1]);
     }
+    if (def_multiplayer_battle_debug_beam_technique(side == 0 ? 0 : 1,
+            fightstg_battle.state.current[side != 0], &member) && member == id) return 9999;
     stats = &fightstg_rules.stats[0];
     target = &fightstg_rules.stats[1];
     rec = &records_techniques[id - 1];
@@ -13959,6 +13977,8 @@ s32 fightstg_rules_get_special_damage(u8 side, s32 id) {
         fightstg_rules_get_stats(0, 0, fightstg_battle.state.current[0]);
         fightstg_rules_get_stats(0x10, 1, fightstg_battle.state.current[1]);
     }
+    if (def_multiplayer_battle_debug_beam_technique(side == 0 ? 0 : 1,
+            fightstg_battle.state.current[side != 0], &member) && member == id) return 9999;
     stats = &fightstg_rules.stats[0];
     target = &fightstg_rules.stats[1];
     rec = &records_techniques[id - 1];
@@ -14258,6 +14278,7 @@ s32 fightstg_rules_roll_hit(u8 side, s32 id) {
     FightstgStats *stats;
     FightstgStats *target;
     RecordsTechnique *rec;
+    s32 beam;
     s32 diff;
     s32 level;
     s32 chance;
@@ -14269,6 +14290,10 @@ s32 fightstg_rules_roll_hit(u8 side, s32 id) {
         fightstg_rules_get_stats(0, 0, fightstg_battle.state.current[0]);
         fightstg_rules_get_stats(0x10, 1, fightstg_battle.state.current[1]);
     }
+#ifdef PC_PORT
+    if (def_multiplayer_battle_debug_beam_technique(side == 0 ? 0 : 1,
+            fightstg_battle.state.current[side != 0], &beam) && beam == id) return 1;
+#endif
     stats = &fightstg_rules.stats[0];
     target = &fightstg_rules.stats[1];
     rec = &records_techniques[id - 1];
@@ -14306,6 +14331,7 @@ s32 fightstg_rules_roll_special_hit(u8 side, s32 id) {
     FightstgStats *stats;
     FightstgStats *target;
     RecordsTechnique *rec;
+    s32 beam;
     s32 diff;
     s32 level;
     s32 chance;
@@ -14317,6 +14343,10 @@ s32 fightstg_rules_roll_special_hit(u8 side, s32 id) {
         fightstg_rules_get_stats(0, 0, fightstg_battle.state.current[0]);
         fightstg_rules_get_stats(0x10, 1, fightstg_battle.state.current[1]);
     }
+#ifdef PC_PORT
+    if (def_multiplayer_battle_debug_beam_technique(side == 0 ? 0 : 1,
+            fightstg_battle.state.current[side != 0], &beam) && beam == id) return 1;
+#endif
     stats = &fightstg_rules.stats[0];
     target = &fightstg_rules.stats[1];
     rec = &records_techniques[id - 1];
@@ -14508,6 +14538,8 @@ s32 fightstg_rules_roll_knockout(u8 side, s32 id) {
         fightstg_rules_get_stats(0, 0, fightstg_battle.state.current[0]);
         fightstg_rules_get_stats(0x10, 1, fightstg_battle.state.current[1]);
     }
+    if (def_multiplayer_battle_debug_kimeramon_member(side == 0 ? 1 : 0,
+            fightstg_battle.state.current[side == 0 ? 1 : 0])) return 0;
     stats = &fightstg_rules.stats[0];
     target = &fightstg_rules.stats[1];
     rec = &records_techniques[id - 1];
