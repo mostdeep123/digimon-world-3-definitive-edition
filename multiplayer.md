@@ -1042,3 +1042,22 @@ Windows artifacts below .158 were removed from the working `import-artifacts/win
 The .159 paired log showed the losing Raider receives `winner=defender` and enters the Raider result branch, which sets the saved-origin map. The title transition was occurring after that route. The fix is limited to the local PvP Raider `result=2` branch: after selecting the saved-origin map, clear the local vanilla defeat flag so the ordinary Game Over flow cannot overwrite that destination. Raider victory, both Defender outcomes, single-player defeat, movement UDP, and battle TCP are unchanged.
 
 Windows 0.0.160 was built with Docker. Client ZIP SHA-256: `5f20c8c124ec628f3eee30fae84f25f6400134f782bef7120e48b0b4cb177f1b`; symbols ZIP: `4146ddf17ea671487048961a9ad34bd983b110744a33991f35e62632df656d3e`. Package, symbols ZIP, and checksum validation passed. Manual two-Windows retest passed: Raider loss returns to its original map, Raider victory returns to its original map, Defender loss goes to title, and Defender victory remains correct.
+
+
+## Android client 0.0.160 APKs for remote multiplayer testing
+
+Both Android ABIs were built with the Docker Android builder from branch commit `d4483c8`: 32-bit ARMv7 (`armeabi-v7a`) and 64-bit ARM64 (`arm64-v8a`). Both APKs use package ID `com.al4xdev.dw2003`, versionName `0.0.160`, versionCode `160`, and signing certificate SHA-256 `f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`, matching the existing .150 APK for in-place update installation.
+
+Artifacts: `import-artifacts/android/dw2003-0.0.160-android-armeabi-v7a.apk` (14 MB, SHA-256 `1dcc176739c0791d36e4c137212eeee4ef195954f3c34e8468ec9694b42c6744`) and `import-artifacts/android/dw2003-0.0.160-android-arm64-v8a.apk` (18 MB, SHA-256 `e6574dddf8b216198c5a3d3c3b5af18c66fdafa286745d181622113f4097c218`). Both APK signatures, package/version metadata, native ABI contents, and the checksum manifest were verified. Live Android multiplayer testing remains pending.
+
+
+## Android PvP role and KO switch UI follow-up — 0.0.161
+
+After a completed PvP Raider battle, returning to the captured original map now changes the local multiplayer role to Defender. The role notice is shown there; pressing L2 selects Raider again when field role switching is allowed. Disconnect/timeout returns do not trigger the role change. In PvP, entering PLEASE WAIT now closes and clears stale command child references and the old P4 scene, and a KO forced-switch phase rebuilds those UI objects before opening the replacement menu. PvE battle UI, battle synchronization, transport, movement UDP, and server code are unchanged.
+
+Android .161 was built with the Docker builder for ARMv7 and ARM64. Both APKs keep package `com.al4xdev.dw2003`, increment to versionName `0.0.161` / versionCode `161`, and use the same signing certificate as .160 (`f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`), so they install as updates. SHA-256: ARMv7 `43267bdd67fffba956cfb6c8fa0a0ec33118ae16eaecbdb7cd0b2d0a60c193de`; ARM64 `c03a1d8fb2451b12ed499b60e1c957cf2198ddf0fb25999291a8ee0e74065608`. APK metadata, native ABI contents, signatures, and manifest hashes were verified. Docker builds succeeded; live multiplayer retest remains pending.
+
+
+## Windows client and launcher 0.0.161 package
+
+The Windows game executable, launcher, updater, and symbols were built in Docker from `battle-multiplayer`. The game includes the Raider post-battle Defender role and L2 Raider selection, plus the PvP KO switch UI reset. The package was checked for GUI subsystem, manifest, and Windows system imports. The client ZIP SHA-256 is `9f31c0332949b52458c564473b6ef084f80acd0be1b975465c156d7a1c506d8f`; symbols ZIP `d388a72fa5aabf70bff66e6251c1ca3adb3736743da225905db09f691268deda`; `dw2003.exe` `be98b80fa15cc675c47cb286e8ee45a5fba62387ff275075b350af91b4fe31dc`; launcher `cdc8e6c7042970d69d9ac2c78edafdecb64f967d130a9dd1f33094de149a7cd5`. ZIPs and versioned package are staged in `import-artifacts/windows/`; the current game/launcher/updater and PDBs are also at its root. Rebuilt and restaged again as .161 after the prior Windows update was triggered accidentally. Manual Windows/Android multiplayer retest remains pending.

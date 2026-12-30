@@ -2999,11 +2999,15 @@ void *fightstg_idle_camera_create(void);
 
 #ifdef PC_PORT
 static void fightstg_sheet_cut(void);
+static void fightstg_p4_scene_cut(void);
 #endif
 
 void fightstg_command_update(FightstgCommand *obj, FightstgCommandData *data) {
     s32 i;
     Object *child;
+#ifdef PC_PORT
+    static int multiplayer_wait_ui_closed;
+#endif
 
     switch (obj->base.state) {
     case OBJECT_STATE_INIT:
@@ -3019,16 +3023,23 @@ void fightstg_command_update(FightstgCommand *obj, FightstgCommandData *data) {
         if (obj->base.step == 2 && def_multiplayer_battle_is_pvp() &&
             def_multiplayer_battle_waiting_for_turn()) {
             fightstg_bm_in_menu = 0;
-            for (i = 1; i < 6; i++) {
-                child = data->children[i];
-                if (child != NULL) child->set_state(child, OBJECT_STATE_END);
+            if (!multiplayer_wait_ui_closed) {
+                for (i = 1; i < 6; i++) {
+                    child = data->children[i];
+                    if (child != NULL) child->set_state(child, OBJECT_STATE_END);
+                    /* The next local turn or forced KO switch must create fresh menu objects. */
+                    data->children[i] = NULL;
+                }
+                fightstg_p4_scene_cut();
+                fightstg_sheet_cut();
+                multiplayer_wait_ui_closed = 1;
             }
             obj->base.substep = 0;
             obj->base.timer = 0;
             obj->choice = -1;
-            fightstg_sheet_cut();
             return;
         }
+        multiplayer_wait_ui_closed = 0;
 #endif
         switch (obj->base.step) {
         case 0:
@@ -3354,6 +3365,20 @@ int fightstg_command_set_phase(s32 phase) {
     Object *obj = heap_objects.find(0xE, -1, -1);
 
     if (obj == NULL || obj->state != OBJECT_STATE_RUN) return 0;
+#ifdef PC_PORT
+    if (phase == 4 && def_multiplayer_battle_is_pvp()) {
+        FightstgCommandData *data = (FightstgCommandData *)obj->children;
+        s32 i;
+        for (i = 1; i < 6; i++) {
+            Object *child = data->children[i];
+            if (child != NULL) child->set_state(child, OBJECT_STATE_END);
+            data->children[i] = NULL;
+        }
+        fightstg_p4_scene_cut();
+        fightstg_sheet_cut();
+        port_log("multiplayer: rebuilt local forced-switch UI before opening KO replacement phase");
+    }
+#endif
     obj->set_step(obj, phase);
     return obj->step == phase;
 }

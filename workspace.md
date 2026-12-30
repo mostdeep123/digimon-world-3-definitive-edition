@@ -730,3 +730,20 @@ Windows .159 Docker build hashes and package validation are recorded in `multipl
 After pushing the tested .159 state, the .159 log showed the Raider received the Defender-win result and selected its captured origin map, but the client still reached title. The change is isolated to the local PvP Raider loss branch in WFIGHTMN: after selecting the origin map, it clears only the local vanilla defeat flag to prevent Game Over from replacing the map destination. Raider victory and all Defender result branches are untouched. Single-player Game Over, movement UDP, battle TCP, and server code are unchanged.
 
 Windows .160 was built in Docker and packaged for manual retest. Hashes and validation are in `multiplayer.md`. Manual two-Windows retest passed for all four outcomes: Raider win/loss return to origin, Defender loss goes to title, and Defender victory remains correct.
+
+
+## Android client 0.0.160 APKs for remote multiplayer testing
+
+Both Android ABIs were built with the Docker Android builder from branch commit `d4483c8`: 32-bit ARMv7 (`armeabi-v7a`) and 64-bit ARM64 (`arm64-v8a`). Both APKs use package ID `com.al4xdev.dw2003`, versionName `0.0.160`, versionCode `160`, and signing certificate SHA-256 `f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`, matching the existing .150 APK for in-place update installation.
+
+Artifacts: `import-artifacts/android/dw2003-0.0.160-android-armeabi-v7a.apk` (14 MB, SHA-256 `1dcc176739c0791d36e4c137212eeee4ef195954f3c34e8468ec9694b42c6744`) and `import-artifacts/android/dw2003-0.0.160-android-arm64-v8a.apk` (18 MB, SHA-256 `e6574dddf8b216198c5a3d3c3b5af18c66fdafa286745d181622113f4097c218`). Both APK signatures, package/version metadata, native ABI contents, and the checksum manifest were verified. Live Android multiplayer testing remains pending.
+
+
+## Android PvP follow-up — 0.0.161
+
+PvP Raider now returns to the original map as Defender after a completed battle; L2 switches to Raider again. PvP PLEASE WAIT and KO forced-switch UI clear stale menu/P4 scene references so the replacement selector can be rebuilt. PvE, movement UDP, battle transport, and server code were not changed. Both Android APKs were built in Docker and staged under `import-artifacts/android/`; metadata/signature/ABI checks passed. Hashes and test status are recorded in `multiplayer.md`. Manual two-client retest remains pending.
+
+
+## Windows client and launcher 0.0.161
+
+Built and packaged in Docker. The .161 client/symbol ZIPs and versioned package are in `import-artifacts/windows/`; current game, launcher, updater, and PDBs were copied to the Windows artifact root. The same .161 package was rebuilt and restaged after an accidental update trigger. Package validation passed. Hashes and the pending manual multiplayer retest are recorded in `multiplayer.md`.

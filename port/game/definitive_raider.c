@@ -291,6 +291,7 @@ static s32 multiplayer_raider_origin_direction;
 static int multiplayer_raider_origin_valid;
 static int multiplayer_raider_origin_return_pending;
 static int multiplayer_raider_origin_return_requested;
+static int multiplayer_raider_return_as_defender;
 static FieldstgActor *multiplayer_remote_target_actor;
 static s32 multiplayer_remote_target_actor_map = RAIDER_MAP_UNUSED;
 static struct {
@@ -1006,6 +1007,7 @@ static void multiplayer_field_disconnect_cleanup(const char *reason);
 static void multiplayer_forget_field_proxy_after_battle_disconnect(void);
 static void multiplayer_battle_remove_remote_model(void);
 static void multiplayer_battle_sync_remote_model(void);
+static void multiplayer_role_notice_show(s32 map);
 static s32 raider_state_probe_count;
 static s32 raider_run_probe_count;
 static s32 raider_path_probe_count;
@@ -2071,6 +2073,7 @@ static void multiplayer_raider_capture_origin(s32 map) {
     multiplayer_raider_origin_y = actor->pixel_pos.y;
     multiplayer_raider_origin_direction = actor->dir;
     multiplayer_raider_origin_valid = 1;
+    multiplayer_raider_return_as_defender = 0;
     port_log("multiplayer: saved Raider origin map 0x%X at %d,%d", map,
              multiplayer_raider_origin_x, multiplayer_raider_origin_y);
 }
@@ -2089,6 +2092,7 @@ static void multiplayer_raider_request_origin_return(const char *reason) {
  * matchmaking retries after the session ends. Return 1 while a map transition is pending. */
 static int multiplayer_raider_restore_origin(s32 map) {
     FieldstgActor *actor;
+    int change_to_defender;
     if (!multiplayer_raider_origin_return_pending) return 0;
     if (!multiplayer_raider_origin_valid) {
         multiplayer_raider_origin_return_pending = 0;
@@ -2129,11 +2133,20 @@ static int multiplayer_raider_restore_origin(s32 map) {
     multiplayer_raider_origin_valid = 0;
     multiplayer_raider_origin_return_pending = 0;
     multiplayer_raider_origin_return_requested = 0;
+    change_to_defender = multiplayer_raider_return_as_defender;
+    multiplayer_raider_return_as_defender = 0;
     /* The completed visit must not reuse the old Defender target after the local
      * Raider reaches its own map. Drop its field proxy and close this pairing so
      * the Defender removes the finished Red Ghost and both roles can requeue. */
     multiplayer_field_disconnect_cleanup("completed Raider origin return");
     multiplayer_stop();
+    if (change_to_defender) {
+        multiplayer_role_defender = 1;
+        multiplayer_role_known = 1;
+        multiplayer_boot_checked = 0;
+        port_log("multiplayer: Raider battle finished; returned to origin as Defender (press L2 to select Raider)");
+        multiplayer_role_notice_show(map);
+    }
     return 0;
 }
 
@@ -4177,6 +4190,10 @@ int def_multiplayer_battle_return_raider_to_origin(void) {
     /* The battle overlay can leave field_map pointing at the Defender's last visited map. Make the
      * result transition itself target the Raider's saved origin, and pass FIELDSTG its saved position. */
     multiplayer_raider_request_origin_return("multiplayer battle ended without a Defender victory");
+    if (multiplayer_battle_result_route_authoritative_result_valid || multiplayer_battle_result_pending) {
+        multiplayer_raider_return_as_defender = 1;
+        port_log("multiplayer: completed PvP result will return Raider to Defender role");
+    }
     gamestate_data.field_map = multiplayer_raider_origin_map;
     gamestate_data.player_pos.x = multiplayer_raider_origin_x << 8;
     gamestate_data.player_pos.y = multiplayer_raider_origin_y << 8;
@@ -5949,8 +5966,8 @@ void def_player_raider_frame(void) {
     if (gamestate_data.funcs.get_map == NULL) return;
     map = gamestate_data.funcs.get_map();
     if (multiplayer_raider_restore_origin(map)) return;
-    /* L1 selects the multiplayer role only during normal field play; L2 remains available for field controls. */
-    if (PAD_PRESSED(10) && multiplayer_role_can_toggle() && !fieldstg_stage.menu_open &&
+    /* L2 selects the multiplayer role only during normal field play. */
+    if (PAD_PRESSED(8) && multiplayer_role_can_toggle() && !fieldstg_stage.menu_open &&
         !fieldstg_stage.event_running && !fieldstg_stage.battle_starting && !fieldstg_stage.title_shown &&
         !fieldstg_stage.actor_busy)
         multiplayer_role_toggle(map);
