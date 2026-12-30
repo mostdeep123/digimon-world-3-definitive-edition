@@ -202,6 +202,7 @@ static int multiplayer_debug_kimeramon_armed;
 static int multiplayer_debug_kimeramon_active;
 static int multiplayer_debug_o_was_down;
 static int multiplayer_debug_kimeramon_name_id = -1;
+static u8 multiplayer_debug_kimeramon_type;
 #endif
 static int multiplayer_role_defender = 1;
 static int multiplayer_role_known = 1;
@@ -1341,6 +1342,7 @@ static int multiplayer_battle_capture_local_roster(Dw3MpBattleRoster *roster) {
                 if (records[i].id == 237) name_id = records[i].name;
                 if (records[i].id == 382) {
                     s32 stat;
+                    multiplayer_debug_kimeramon_type = records[i].type;
                     for (stat = 0; stat < 5; stat++) debug_member->stats[stat] = records[i].stats[stat];
                     for (stat = 0; stat < DW3_MP_BATTLE_RESIST_COUNT; stat++)
                         debug_member->resists[stat] = records[i].resists[stat];
@@ -1436,6 +1438,7 @@ static void multiplayer_battle_cancel_setup(const char *reason) {
 #if defined(_WIN32)
     multiplayer_debug_kimeramon_active = 0;
     multiplayer_debug_kimeramon_name_id = -1;
+    multiplayer_debug_kimeramon_type = 0;
 #endif
     /* Do not immediately re-open the same contact if an unrelated field battle
      * interrupted setup while the two actors are still touching. */
@@ -3856,7 +3859,8 @@ int def_multiplayer_battle_debug_player_stats(int side, int member, void *stats_
     out->level = (s16)source->level;
     for (i = 0; i < 5; i++) out->stats[i] = (s16)source->stats[i];
     for (i = 0; i < DW3_MP_BATTLE_RESIST_COUNT; i++) out->resists[i] = (s16)source->resists[i];
-    out->type = records_get_digimon_func(237)->type;
+    /* Species 237 is enemy-only; the player's Digimon table has no record for it. */
+    out->type = multiplayer_debug_kimeramon_type;
     out->status = fightstg_battle.state.members[0][MULTIPLAYER_DEBUG_KIMERAMON_SLOT].status;
     out->power_up = (u8)fightstg_battle.state.members[0][MULTIPLAYER_DEBUG_KIMERAMON_SLOT].power_up;
     return 1;
@@ -4274,6 +4278,7 @@ void def_multiplayer_battle_finish(void) {
 #if defined(_WIN32)
     multiplayer_debug_kimeramon_active = 0;
     multiplayer_debug_kimeramon_name_id = -1;
+    multiplayer_debug_kimeramon_type = 0;
 #endif
     if (should_close && send_abort) {
         /* Let the socket worker flush raid.battle.abort before closing this pairing. */

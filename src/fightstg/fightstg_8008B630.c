@@ -16,6 +16,9 @@ extern int def_multiplayer_battle_is_pvp(void);
 #endif
 
 extern s32 fightstg_script_saved_idle_anim;
+#ifdef PC_PORT
+extern int def_multiplayer_battle_debug_technique(int member, int *technique);
+#endif
 
 /* Data block of fightstg_script_create's object. */
 typedef struct FightstgScriptData {
@@ -801,6 +804,7 @@ void fightstg_attack_update(FightstgAttack *obj, FightstgMessage **data) {
     FightstgMember *target;
     FightstgMember *members;
     RecordsTechnique *rec;
+    RecordsDigimon *form;
     FightstgMember *member;
     s32 side;
     s32 i;
@@ -809,7 +813,18 @@ void fightstg_attack_update(FightstgAttack *obj, FightstgMessage **data) {
     case OBJECT_STATE_INIT:
     default:
         if (obj->side == 0) {
-            obj->tech = records_get_digimon_func(fightstg_battle.state.members[0][fightstg_battle.state.current[0]].digimon)->techniques[0];
+#ifdef PC_PORT
+            if (def_multiplayer_battle_debug_technique(fightstg_battle.state.current[0], &obj->tech) == 0)
+#endif
+            {
+                form = records_get_digimon_func(
+                    fightstg_battle.state.members[0][fightstg_battle.state.current[0]].digimon);
+                if (form == NULL) {
+                    obj->base.set_state(obj, OBJECT_STATE_DONE);
+                    break;
+                }
+                obj->tech = form->techniques[0];
+            }
         } else {
             obj->tech = fightstg_enemy_records.get(fightstg_battle.state.members[1][fightstg_battle.state.current[1]].digimon)->tech;
         }

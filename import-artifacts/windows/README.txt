@@ -1,4 +1,4 @@
-dw2003recomp 0.0.161 for Windows (x86_64)
+dw2003recomp 0.0.162 for Windows (x86_64)
 ===========================================
 
 Digimon World 3: Definitive Edition, from Digimon World 2003 (PlayStation, Europe) rebuilt from its decompiled

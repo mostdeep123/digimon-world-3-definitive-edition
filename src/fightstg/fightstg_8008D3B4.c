@@ -1309,6 +1309,7 @@ s32 fightstg_enemy_get_action(u8 type);
 void fightstg_counter_update(FightstgCounter *obj, FightstgMessage **data) {
     FightstgMember *member;
     RecordsTechnique *rec;
+    RecordsDigimon *player_form;
     FightstgEnemyRecord *digimon;
     FightstgStats *values;
     FightstgMember *members;
@@ -1342,7 +1343,14 @@ void fightstg_counter_update(FightstgCounter *obj, FightstgMessage **data) {
                     break;
                 }
                 if (fightstg_rules.roll_counter(0, obj->damage_taken) != 0) {
-                    obj->tech = records_get_digimon_func(member->digimon)->techniques[0];
+                    if (def_multiplayer_battle_debug_technique(fightstg_battle.state.current[0], &obj->tech) == 0) {
+                        player_form = records_get_digimon_func(member->digimon);
+                        if (player_form == NULL) {
+                            obj->base.state = OBJECT_STATE_DONE;
+                            break;
+                        }
+                        obj->tech = player_form->techniques[0];
+                    }
                     obj->base.step = 1;
                 } else {
                     obj->base.state = OBJECT_STATE_DONE;
@@ -9845,11 +9853,14 @@ s32 fightstg_member_menu_get_team_item(FightstgMemberMenu *obj, s32 member, s32 
     s32 n;
     s32 i;
     FightstgMember *m;
+    RecordsDigimon *form;
 
     gamestate_data.funcs.get_party_member(member);
     id = gamestate_data.funcs.get_party_member(target);
     m = &fightstg_battle.state.members[0][member];
-    item = records_get_digimon_func(m->digimon)->level_thresholds[6];
+    form = records_get_digimon_func(m->digimon);
+    if (form == NULL) return 0;
+    item = form->level_thresholds[6];
     n = gamestate_data.funcs.get_chosen_forms(id, obj->forms);
     if (n <= 0 || item == 0) {
         return 0;
@@ -10724,7 +10735,8 @@ void fightstg_switch_menu_update(FightstgSwitchMenu *obj, FightstgSwitchMenuData
                 if (fightstg_battle.state.members[0][fightstg_battle.state.current[0]].blasted == 0) {
                     own = records_get_digimon_func(fightstg_battle.state.members[0][fightstg_battle.state.current[0]].digimon);
                     rec = records_get_digimon_func(obj->entries[obj->picked]);
-                    if (own->level_thresholds[6] != 0 && own->level_thresholds[6] == rec->name_id) {
+                    if (own != NULL && rec != NULL && own->level_thresholds[6] != 0 &&
+                        own->level_thresholds[6] == rec->name_id) {
                         obj->action = own->pair_technique;
                     } else {
                         obj->action = 0;
@@ -14042,6 +14054,7 @@ s32 fightstg_rules_get_poison_damage(FightstgPoisonArgs *args) {
 s32 fightstg_rules_get_counter_damage(u8 side, s32 id, s32 amount) {
     FightstgMember *member;
     RecordsTechnique *rec;
+    RecordsDigimon *own_form;
     s32 own;
     u8 saved;
     s32 ret;
@@ -14049,7 +14062,12 @@ s32 fightstg_rules_get_counter_damage(u8 side, s32 id, s32 amount) {
 
     if (side == 0) {
         member = &fightstg_battle.state.members[0][fightstg_battle.state.current[0]];
-        own = id == records_get_digimon_func(member->digimon)->techniques[0];
+        if (def_multiplayer_battle_debug_technique(fightstg_battle.state.current[0], &own)) {
+            own = id == own;
+        } else {
+            own_form = records_get_digimon_func(member->digimon);
+            own = own_form != NULL && id == own_form->techniques[0];
+        }
     } else {
         member = &fightstg_battle.state.members[1][fightstg_battle.state.current[1]];
         fightstg_enemy_records.get(member->digimon);

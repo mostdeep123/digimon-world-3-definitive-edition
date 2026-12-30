@@ -747,3 +747,8 @@ PvP Raider now returns to the original map as Defender after a completed battle;
 ## Windows client and launcher 0.0.161
 
 Built and packaged in Docker. The .161 client/symbol ZIPs and versioned package are in `import-artifacts/windows/`; current game, launcher, updater, and PDBs were copied to the Windows artifact root. The same .161 package was rebuilt and restaged after an accidental update trigger. Package validation passed. Hashes and the pending manual multiplayer retest are recorded in `multiplayer.md`.
+
+
+## PvP Bk Kimeramon crash follow-up — Windows 0.0.162
+
+Pushed the .161 checkpoint to `battle-multiplayer` as `2fec040`. Follow-up review found species 237 is enemy-only, but slot-1 debug injection passed it through player-record lookups for stats and signature attacks. The .162 Windows build now uses the Armageddemon enemy record for the debug type/technique and handles player-record misses safely in battle, counter, and DNA-pair paths. Docker build and package integrity checks passed; test the Windows package with two clients, including Kimeramon as active slot 1, attacking, countering, and opening the team-switch menu. Full diagnosis and package hashes are in `multiplayer.md`. No Android rebuild or live manual retest yet.
