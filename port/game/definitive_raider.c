@@ -202,7 +202,7 @@ static int multiplayer_debug_kimeramon_armed;
 static int multiplayer_debug_kimeramon_active;
 static int multiplayer_debug_o_was_down;
 static int multiplayer_debug_kimeramon_name_id = -1;
-static u8 multiplayer_debug_kimeramon_type;
+static RecordsDigimon multiplayer_debug_kimeramon_player_record;
 #endif
 static int multiplayer_role_defender = 1;
 static int multiplayer_role_known = 1;
@@ -1326,35 +1326,53 @@ static int multiplayer_battle_capture_local_roster(Dw3MpBattleRoster *roster) {
 #if defined(_WIN32)
     if (multiplayer_debug_kimeramon_armed) {
         FightstgEnemyRecord *records = (FightstgEnemyRecord *)cdload_module.files.get_file(0x1CF);
+        FightstgEnemyRecord *kimeramon = NULL;
+        FightstgEnemyRecord *armageddemon = NULL;
         s32 i;
         if (roster->count <= MULTIPLAYER_DEBUG_KIMERAMON_SLOT || records == NULL) {
             port_log("multiplayer debug: Bk Kimeramon needs at least one saved party member; O remains armed");
         } else {
-            Dw3MpBattleMember *debug_member = &roster->members[MULTIPLAYER_DEBUG_KIMERAMON_SLOT];
-            s32 name_id = -1;
-            memset(debug_member, 0, sizeof(*debug_member));
-            debug_member->species = 237;
-            debug_member->base_species = 237;
-            debug_member->level = 50;
-            debug_member->hp = debug_member->max_hp = 4200;
-            debug_member->mp = debug_member->max_mp = 1200;
             for (i = 0; records[i].id != 0; i++) {
-                if (records[i].id == 237) name_id = records[i].name;
-                if (records[i].id == 382) {
-                    s32 stat;
-                    multiplayer_debug_kimeramon_type = records[i].type;
-                    for (stat = 0; stat < 5; stat++) debug_member->stats[stat] = records[i].stats[stat];
-                    for (stat = 0; stat < DW3_MP_BATTLE_RESIST_COUNT; stat++)
-                        debug_member->resists[stat] = records[i].resists[stat];
-                    debug_member->techniques[0] = records[i].tech & 0x1FFF;
-                    break;
-                }
+                if (records[i].id == 237) kimeramon = &records[i];
+                if (records[i].id == 382) armageddemon = &records[i];
             }
-            debug_member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] = 0xBEEF; /* Bk Kimeramon debug marker */
-            multiplayer_debug_kimeramon_active = 1;
-            multiplayer_debug_kimeramon_armed = 0;
-            multiplayer_debug_kimeramon_name_id = name_id;
-            port_log("multiplayer debug: Bk Kimeramon replaces battle party slot 1; saved roster is unchanged");
+            if (kimeramon == NULL || armageddemon == NULL || armageddemon->tech <= 0 ||
+                armageddemon->tech >= 0x200) {
+                port_log("multiplayer debug: Bk Kimeramon player data unavailable; O remains armed");
+            } else {
+                Dw3MpBattleMember *debug_member = &roster->members[MULTIPLAYER_DEBUG_KIMERAMON_SLOT];
+                s32 stat;
+                memset(debug_member, 0, sizeof(*debug_member));
+                debug_member->species = 237;
+                debug_member->base_species = 237;
+                debug_member->level = 50;
+                debug_member->hp = debug_member->max_hp = 4200;
+                debug_member->mp = debug_member->max_mp = 1200;
+                for (stat = 0; stat < 5; stat++) debug_member->stats[stat] = armageddemon->stats[stat];
+                for (stat = 0; stat < DW3_MP_BATTLE_RESIST_COUNT; stat++)
+                    debug_member->resists[stat] = armageddemon->resists[stat];
+                debug_member->techniques[0] = armageddemon->tech & 0x1FFF;
+                debug_member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] = 0xBEEF; /* debug marker */
+
+                /* Give the player side a battle-only RecordsDigimon view. Species 237 exists only
+                 * in the enemy bank, so normal player lookups otherwise return NULL. */
+                memset(&multiplayer_debug_kimeramon_player_record, 0,
+                       sizeof(multiplayer_debug_kimeramon_player_record));
+                multiplayer_debug_kimeramon_player_record.id = 237;
+                multiplayer_debug_kimeramon_player_record.name_id = (u8)kimeramon->name;
+                multiplayer_debug_kimeramon_player_record.type = armageddemon->type;
+                for (stat = 0; stat < 5; stat++)
+                    multiplayer_debug_kimeramon_player_record.stats[stat] = armageddemon->stats[stat];
+                for (stat = 0; stat < 7; stat++)
+                    multiplayer_debug_kimeramon_player_record.resists[stat] = armageddemon->resists[stat];
+                multiplayer_debug_kimeramon_player_record.techniques[0] = armageddemon->tech & 0x1FFF;
+                multiplayer_debug_kimeramon_player_record.techniques[6] = armageddemon->tech & 0x1FFF;
+
+                multiplayer_debug_kimeramon_active = 1;
+                multiplayer_debug_kimeramon_armed = 0;
+                multiplayer_debug_kimeramon_name_id = kimeramon->name;
+                port_log("multiplayer debug: registered Bk Kimeramon as a temporary player Digimon in slot 1; save party unchanged");
+            }
         }
     }
 #endif
@@ -1438,7 +1456,6 @@ static void multiplayer_battle_cancel_setup(const char *reason) {
 #if defined(_WIN32)
     multiplayer_debug_kimeramon_active = 0;
     multiplayer_debug_kimeramon_name_id = -1;
-    multiplayer_debug_kimeramon_type = 0;
 #endif
     /* Do not immediately re-open the same contact if an unrelated field battle
      * interrupted setup while the two actors are still touching. */
@@ -3859,8 +3876,7 @@ int def_multiplayer_battle_debug_player_stats(int side, int member, void *stats_
     out->level = (s16)source->level;
     for (i = 0; i < 5; i++) out->stats[i] = (s16)source->stats[i];
     for (i = 0; i < DW3_MP_BATTLE_RESIST_COUNT; i++) out->resists[i] = (s16)source->resists[i];
-    /* Species 237 is enemy-only; the player's Digimon table has no record for it. */
-    out->type = multiplayer_debug_kimeramon_type;
+    out->type = multiplayer_debug_kimeramon_player_record.type;
     out->status = fightstg_battle.state.members[0][MULTIPLAYER_DEBUG_KIMERAMON_SLOT].status;
     out->power_up = (u8)fightstg_battle.state.members[0][MULTIPLAYER_DEBUG_KIMERAMON_SLOT].power_up;
     return 1;
@@ -3872,6 +3888,16 @@ int def_multiplayer_battle_debug_player_stats(int side, int member, void *stats_
 #endif
 }
 
+RecordsDigimon *def_multiplayer_battle_debug_digimon_record(s32 id) {
+#if defined(_WIN32)
+    if (multiplayer_battle_engine_active && multiplayer_debug_kimeramon_active && id == 237)
+        return &multiplayer_debug_kimeramon_player_record;
+#else
+    (void)id;
+#endif
+    return NULL;
+}
+
 void *def_multiplayer_battle_enemy_record(int id) {
     static FightstgEnemyRecord custom[DW3_MP_BATTLE_PARTY_MAX];
     FightstgEnemyRecord *records;
@@ -3879,7 +3905,7 @@ void *def_multiplayer_battle_enemy_record(int id) {
     const Dw3MpBattleMember *member = NULL;
     RecordsDigimon *initial_form;
     RecordsDigimon *base_form;
-    int slot = -1, i, has_native, source_id;
+    int slot = -1, i, has_native, source_id, debug_kimeramon;
     if (!multiplayer_battle_engine_active || !multiplayer_battle_remote_roster_received || id <= 0) return NULL;
 
     /* During a form change the runtime enemy ID no longer equals the species
@@ -3921,15 +3947,21 @@ void *def_multiplayer_battle_enemy_record(int id) {
     form = records_get_digimon_func(id);
     for (i = 0; records[i].id != 0 && records[i].id != id; i++) { }
     has_native = records[i].id == id;
-    source_id = (member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF || !has_native)
-        ? 382 : id;
+    debug_kimeramon = member->species == 237 && member->base_species == 237 &&
+        member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF;
+    source_id = (debug_kimeramon || !has_native) ? 382 : id;
     for (i = 0; records[i].id != 0 && records[i].id != source_id; i++) { }
     if (records[i].id == 0) return NULL;
 
     custom[slot] = records[i];
     custom[slot].id = (s16)id;
     custom[slot].item = 0;
-    if (form != NULL && source_id != id) {
+    if (debug_kimeramon) {
+        /* Keep Armageddemon's debug battle data, but retain Kimeramon's native
+         * name record on peers that have no player-side record for species 237. */
+        for (i = 0; records[i].id != 0 && records[i].id != 237; i++) { }
+        if (records[i].id == 237) custom[slot].name = records[i].name;
+    } else if (form != NULL && source_id != id) {
         custom[slot].name = form->name_id;
         custom[slot].type = form->type;
     }
@@ -3986,9 +4018,28 @@ int def_multiplayer_battle_debug_technique(int member, int *technique) {
 }
 
 int def_multiplayer_battle_debug_kimeramon_model(int model_slot, int species) {
+#if defined(PC_PORT)
+    int roster_slot;
+    const Dw3MpBattleMember *member;
+    (void)species;
+    if (!multiplayer_battle_engine_active || model_slot < 0) return 0;
+    roster_slot = model_slot < 0x10 ? model_slot : model_slot - 0x10;
+    if (roster_slot < 0 || roster_slot >= DW3_MP_BATTLE_PARTY_MAX) return 0;
+    if (model_slot < 0x10) {
 #if defined(_WIN32)
-    return multiplayer_battle_engine_active && multiplayer_debug_kimeramon_active &&
-           model_slot >= 0 && model_slot < 0x10 && species == 237;
+        if (!multiplayer_debug_kimeramon_active || roster_slot >= (int)multiplayer_battle_local_roster.count)
+            return 0;
+        member = &multiplayer_battle_local_roster.members[roster_slot];
+#else
+        return 0;
+#endif
+    } else {
+        if (!multiplayer_battle_remote_roster_received ||
+            roster_slot >= (int)multiplayer_battle_remote_roster.count) return 0;
+        member = &multiplayer_battle_remote_roster.members[roster_slot];
+    }
+    return member->species == 237 && member->base_species == 237 &&
+           member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF;
 #else
     (void)model_slot;
     (void)species;
@@ -3997,12 +4048,33 @@ int def_multiplayer_battle_debug_kimeramon_model(int model_slot, int species) {
 }
 
 const unsigned char *def_multiplayer_battle_debug_name(int file, int index) {
-#if defined(_WIN32)
+#if defined(PC_PORT)
     static const unsigned char name[] = {
         0x10, 0x32, 0x01, 0x19, 0x30, 0x34, 0x2C, 0x39, 0x28, 0x34, 0x36, 0x35, 0x00
     };
-    if (multiplayer_battle_engine_active && multiplayer_debug_kimeramon_active &&
-        file == 0x4E && index == multiplayer_debug_kimeramon_name_id) return name;
+    int name_id = -1;
+    int i;
+    if (!multiplayer_battle_engine_active || file != 0x4E) return NULL;
+#if defined(_WIN32)
+    if (multiplayer_debug_kimeramon_active) name_id = multiplayer_debug_kimeramon_name_id;
+#endif
+    if (name_id < 0 && multiplayer_battle_remote_roster_received) {
+        int has_debug_kimeramon = 0;
+        FightstgEnemyRecord *records = (FightstgEnemyRecord *)cdload_module.files.get_file(0x1CF);
+        for (i = 0; i < (int)multiplayer_battle_remote_roster.count; i++) {
+            const Dw3MpBattleMember *member = &multiplayer_battle_remote_roster.members[i];
+            if (member->species == 237 && member->base_species == 237 &&
+                member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF) {
+                has_debug_kimeramon = 1;
+                break;
+            }
+        }
+        if (has_debug_kimeramon && records != NULL) {
+            for (i = 0; records[i].id != 0 && records[i].id != 237; i++) { }
+            if (records[i].id == 237) name_id = records[i].name;
+        }
+    }
+    if (index == name_id) return name;
 #else
     (void)file;
     (void)index;
@@ -4278,7 +4350,6 @@ void def_multiplayer_battle_finish(void) {
 #if defined(_WIN32)
     multiplayer_debug_kimeramon_active = 0;
     multiplayer_debug_kimeramon_name_id = -1;
-    multiplayer_debug_kimeramon_type = 0;
 #endif
     if (should_close && send_abort) {
         /* Let the socket worker flush raid.battle.abort before closing this pairing. */

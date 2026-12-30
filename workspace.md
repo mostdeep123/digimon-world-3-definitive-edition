@@ -752,3 +752,39 @@ Built and packaged in Docker. The .161 client/symbol ZIPs and versioned package 
 ## PvP Bk Kimeramon crash follow-up — Windows 0.0.162
 
 Pushed the .161 checkpoint to `battle-multiplayer` as `2fec040`. Follow-up review found species 237 is enemy-only, but slot-1 debug injection passed it through player-record lookups for stats and signature attacks. The .162 Windows build now uses the Armageddemon enemy record for the debug type/technique and handles player-record misses safely in battle, counter, and DNA-pair paths. Docker build and package integrity checks passed; test the Windows package with two clients, including Kimeramon as active slot 1, attacking, countering, and opening the team-switch menu. Full diagnosis and package hashes are in `multiplayer.md`. No Android rebuild or live manual retest yet.
+
+
+## Playable Bk Kimeramon debug record — Windows 0.0.163
+
+The user clarified the debug Kimeramon must be playable on the player side, not merely use enemy-only record handling. Windows .163 adds a temporary player-compatible `RecordsDigimon` lookup for species 237 only while the Windows PvP debug member is active. It uses the existing player-side battle actor/input path, with Kimeramon identity and Armageddemon-baseline battle data. It does not alter the persistent party/save. Docker package build passed; two-client battle testing is pending. .163 is staged locally and has not been pushed; details and hashes are in `multiplayer.md`.
+
+
+## PvP debug Kimeramon model follow-up — Windows 0.0.164
+
+The .163 name override and temporary player record already identify the debug Digimon as Bk Kimeramon (species/model 237). The player's opening model was still initialized from the saved leader before the PvP debug roster replaced its battle data, leaving Imperialdramon visible. .164 replaces that opening model after roster setup, so the existing black recolor hook now receives the actual Kimeramon model. Built with Docker and staged under `import-artifacts/windows/client-0.0.164/`; client and symbols ZIP SHA-256 values are recorded in `multiplayer.md`. Package integrity/staging checks passed. Live battle confirmation is pending. No APK, server/VPS, or UDP changes; not pushed.
+
+
+## PvP debug Kimeramon peer display follow-up — Windows 0.0.165
+
+The received Bk Kimeramon roster used the Armageddemon battle baseline on the opponent client, and that fallback record also supplied its name. The black reskin hook only recognized the local Windows debug flag. .165 keeps the Armageddemon battle stats/technique but resolves the remote visible name from Kimeramon's record and applies the Bk label and black recolor from the transmitted debug marker. The local opening model replacement from .164 is included. Docker Windows build and package checks passed; manually confirm both clients render a black Bk Kimeramon. The Android APK follow-up is recorded below. No server/UDP changes; not pushed.
+
+
+## Android Bk Kimeramon peer update and branch rename — 0.0.165
+
+Rebuilt Android ARMv7 and ARM64 in Docker with package `com.al4xdev.dw2003`, versionName `0.0.165`, and versionCode `165`. Both signatures match the .160 APK, so these install in place. Hashes and APK locations are in `multiplayer.md`. APK metadata, ABI and signer checks passed. Local branch is now `Bk-Kimeramon-Debug`, still tracking `origin/battle-multiplayer`; no commit or push. Manual paired testing remains pending.
+
+## Bk Kimeramon remote visual follow-up — Windows 0.0.166
+
+The two-client screenshot showed remote Bk Kimeramon colored red and obscuring the rotating battle camera. Windows .166 now applies black recolor using the transmitted debug marker on either peer and scales only marked PvP debug Kimeramon to 81.25%, with its placement adjusted to fit the smaller model. Built with Docker and staged under `import-artifacts/windows/client-0.0.166/`; hashes and validation are in `multiplayer.md`. Two-Windows manual confirmation is pending. Android, battle transport, movement UDP, server, and VPS were unchanged; no push.
+
+## Bk Kimeramon size and peer recolor follow-up — Windows 0.0.167
+
+The .166 screenshot retest still showed a large playable Kimeramon and red opponent model. .167 uses side-specific roster marker checks and recognizes fallback model record 382 so the remote copy follows the black recolor path. The marked model is now half-size with matching placement adjustment. Docker build/package checks passed; artifacts and hashes are in `multiplayer.md`. Two-Windows manual retest remains pending. No Android or server/VPS changes; not pushed.
+
+## Bk Kimeramon exact roster-slot visual fix — Windows 0.0.168
+
+The .167 helper still required a model ID alias, which may differ from the roster species on either side. .168 detects the debug marker by exact local/remote party slot, scales its root to 25%, and logs scale/recolor decisions with slot/model IDs for retest. Docker package and checksum checks passed. Artifacts and hashes are in `multiplayer.md`; two-Windows visual confirmation is pending. Not pushed.
+
+## Bk Kimeramon local-only size correction — Windows 0.0.169
+
+Quarter-size scaling now applies only to the locally owned marked roster slot. The opponent-side model stays at default scale, while black recolor remains enabled on both clients. Windows .169 Docker package checks passed; hashes and artifact path are in `multiplayer.md`. Manual two-client retest pending; not pushed.

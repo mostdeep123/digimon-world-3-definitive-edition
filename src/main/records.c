@@ -12,6 +12,9 @@
 extern RecordsItem records_items[];
 extern u8 records_item_icons[];
 extern u16 *records_item_lists[];
+#ifdef PC_PORT
+extern RecordsDigimon *def_multiplayer_battle_debug_digimon_record(s32 id);
+#endif
 
 s32 records_find_digimon(s32 id);
 RecordsItem *records_get_item(s32 i);
@@ -28,7 +31,12 @@ s32 records_find_digimon(s32 id) {
 }
 
 RecordsDigimon *records_get_digimon(s32 id) {
-    s32 i = records_find_digimon(id);
+    s32 i;
+#ifdef PC_PORT
+    RecordsDigimon *debug_record = def_multiplayer_battle_debug_digimon_record(id);
+    if (debug_record != NULL) return debug_record;
+#endif
+    i = records_find_digimon(id);
 
     if (i >= 0) {
         return &records_digimon[i];

@@ -67,7 +67,7 @@ void def_recolor_model_added(const void *model, int id, int model_id) {
     if (def_multiplayer_battle_debug_kimeramon_model(id, model_id)) {
         rc_party_model = model;
         rc_party_kind = DEF_RECOLOR_BLACK;
-        port_log("recolor: player-side Bk Kimeramon, black");
+        port_log("recolor: PvP Bk Kimeramon black slot=%d model=%d", id, model_id);
         return;
     }
     if (id == RC_PARTY_SLOT_ID || (id == 0 && def_finale_party_gold())) {
@@ -98,7 +98,7 @@ void def_recolor_model_added(const void *model, int id, int model_id) {
     if (def_raider_battle_active()) {
         rc_model = model;
         rc_kind = DEF_RECOLOR_GHOST_RED;
-        port_log("recolor: Ghost battle enemy, red");
+        port_log("recolor: Ghost battle enemy, red slot=%d model=%d", id, model_id);
         return;
     }
     if (def_finale_enemy_dark()) { /* Extended Final Act: Dark / Mega Galacticmon painted black */

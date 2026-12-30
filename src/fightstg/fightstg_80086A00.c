@@ -14,6 +14,7 @@
 
 extern FightstgPos fightstg_slots_vram[4];
 #ifdef PC_PORT
+extern void port_log(const char *fmt, ...);
 extern Object *fightstg_digivolve_create_enemy(s32 digimon, s32 blast);
 extern int def_multiplayer_battle_is_pvp(void);
 extern int def_multiplayer_battle_take_command(int *command, int *arg, int *arg2, int *team_tech);
@@ -748,6 +749,17 @@ void fightstg_slots_add(FightstgSlots *obj, s32 id, s32 model_id, s32 shown) {
         data->models[i] = fightstg_model_create_idle(model->model_file, model->anim_file, fightstg_slots_vram[i], params);
 #ifdef PC_PORT
         def_recolor_model_added(data->models[i], id, model_id); /* side and species identify a local debug reskin */
+        if (id < 0x10 && def_multiplayer_battle_debug_kimeramon_model(id, model_id) &&
+            data->models[i] != NULL && data->models[i]->parts != NULL) {
+            /* Bk Kimeramon's native battle model is several times larger than
+             * roster models. Scale only the local player's marked model; the
+             * opponent keeps the normal model size. */
+            data->models[i]->parts[0].scale.vx = 0x0400;
+            data->models[i]->parts[0].scale.vy = 0x0400;
+            data->models[i]->parts[0].scale.vz = 0x0400;
+            port_log("multiplayer debug: scaled local Bk Kimeramon slot=%d model=%d root_scale=0x0400",
+                     id, model_id);
+        }
 #endif
         heap_funcs.bzero(params, sizeof(FightstgModelParams));
         obj->slots[i].in_use = 1;
@@ -789,20 +801,29 @@ s32 fightstg_slots_get_model_id(FightstgSlots *obj, s32 id) {
 void fightstg_slots_reset_pos(FightstgSlots *obj, s32 id) {
     FightstgModelParams *params = fightstg_slots_get_params(obj, id);
     FightstgModelRecordA *model;
+    s32 height, depth;
 
     if (params != NULL) {
         model = fightstg_models.get(params->model_id);
+        height = model->height;
+        depth = model->depth;
+#ifdef PC_PORT
+        if (id < 0x10 && def_multiplayer_battle_debug_kimeramon_model(id, params->model_id)) {
+            height = (height * 0x0400) >> 12;
+            depth = (depth * 0x0400) >> 12;
+        }
+#endif
         if (id < 0x10) {
             params->pos.x = 0;
-            params->pos.y = -model->height;
-            params->pos.z = -0x1400 - model->depth;
+            params->pos.y = -height;
+            params->pos.z = -0x1400 - depth;
             params->rot.x = 0;
             params->rot.y = 0x800;
             params->rot.z = 0;
         } else {
             params->pos.x = 0;
-            params->pos.y = -model->height;
-            params->pos.z = model->depth + 0x1400;
+            params->pos.y = -height;
+            params->pos.z = depth + 0x1400;
             params->rot.x = 0;
             params->rot.y = 0;
             params->rot.z = 0;

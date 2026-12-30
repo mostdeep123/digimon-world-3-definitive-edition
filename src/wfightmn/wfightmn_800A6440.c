@@ -514,6 +514,16 @@ void wfightmn_main_update(WfightmnMain *obj, WfightmnMainData *data) {
                      * encounter, then replaced the combat roster underneath it. */
                     wfightmn_init_members(leader);
                     def_multiplayer_battle_apply_local_roster();
+                    if (def_multiplayer_battle_debug_is_party_member(0)) {
+                        /* The local slot's opening model was added above from the
+                         * saved party before the PvP debug roster was installed.
+                         * Replace that visual too, so the slot shows the same
+                         * Kimeramon species used by its player-side battle data. */
+                        leader = fightstg_battle.state.members[0][0].digimon;
+                        data->slots->add(data->slots, 0, leader, 1);
+                        data->slots->reset_pos(data->slots, 0);
+                        port_log("multiplayer debug: replaced local opening model with Bk Kimeramon species=%d", leader);
+                    }
                     data->slots->add(data->slots, 0x10,
                         fightstg_battle.state.members[1][fightstg_battle.state.current[1]].digimon, 1);
                 } else

@@ -1,0 +1,4 @@
+8926aeebccd454011a036d243f3f743c9d01b95d4aee3daf7f3556bcf778658f  import-artifacts/windows/dw2003-0.0.169-windows-x86_64.zip
+8736c4b28bb12bdcad2fabb5e749543195b6a114d3d64733bf118ec0635fbc95  import-artifacts/windows/dw2003-0.0.169-windows-x86_64-symbols.zip
+12f540369ff49e0ad2e1e00f85f9140f3bcca0fd65257eb32ba511feed386729  import-artifacts/windows/dw2003.exe
+e5683e1d3e2a730e602b32cfa4eba6b777eed417de70ea9a3074ef1ab79ffa3c  import-artifacts/windows/dw2003-launcher.exe
