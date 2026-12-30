@@ -112,7 +112,6 @@ static MessageWindow *multiplayer_battle_wait_notice;
 static MessageWindow *multiplayer_battle_turn_timer_notice;
 static int multiplayer_battle_wait_notice_state = -1;
 static int multiplayer_battle_turn_timer_active;
-static int multiplayer_battle_turn_timer_owner_defender;
 static int multiplayer_battle_turn_timer_last_displayed = -1;
 static Uint64 multiplayer_battle_turn_timer_deadline_ms;
 static int multiplayer_battle_turn_timeout_pending;
@@ -852,7 +851,8 @@ static void multiplayer_battle_wait_notice_draw(void) {
 static void multiplayer_battle_turn_timer_notice_update(void) {
     GfxLayer *layer;
     GfxRect view;
-    char text[32];
+    char ascii_text[8];
+    u8 text[8];
     int seconds;
     int panel_width;
     int panel_height = 25;
@@ -872,8 +872,8 @@ static void multiplayer_battle_turn_timer_notice_update(void) {
         ? (int)((multiplayer_battle_turn_timer_deadline_ms - now_ms + 999) / 1000) : 0;
     if (seconds > 30) seconds = 30;
     if (seconds != multiplayer_battle_turn_timer_last_displayed || multiplayer_battle_turn_timer_notice == NULL) {
-        snprintf(text, sizeof(text), "%c:%02ds",
-                 multiplayer_battle_turn_timer_owner_defender ? 'D' : 'R', seconds);
+        snprintf(ascii_text, sizeof(ascii_text), "%02d", seconds);
+        raider_ascii_to_glyph(ascii_text, text, sizeof(text));
         if (multiplayer_battle_turn_timer_notice == NULL) {
             multiplayer_battle_turn_timer_notice = message_create_window(0x1004, 1, 0xA0, 0x22);
             if (multiplayer_battle_turn_timer_notice == NULL) return;
@@ -882,7 +882,7 @@ static void multiplayer_battle_turn_timer_notice_update(void) {
             multiplayer_battle_turn_timer_notice->set_center(multiplayer_battle_turn_timer_notice, 0, 0);
             multiplayer_battle_turn_timer_notice->set_semi_trans(multiplayer_battle_turn_timer_notice, 1);
         }
-        multiplayer_battle_turn_timer_notice->set_text(multiplayer_battle_turn_timer_notice, (u8 *)text, -1);
+        multiplayer_battle_turn_timer_notice->set_text(multiplayer_battle_turn_timer_notice, text, -1);
         multiplayer_battle_turn_timer_notice->measure(multiplayer_battle_turn_timer_notice, 1);
         multiplayer_battle_turn_timer_last_displayed = seconds;
     }
@@ -898,9 +898,12 @@ static void multiplayer_battle_turn_timer_notice_update(void) {
     if (panel_width > view.w - 8) panel_width = view.w - 8;
     if (panel_width <= 0) return;
     x = view.x + (view.w - panel_width) / 2;
-    y = view.y + 4;
+    /* Keep the timer centered below the two top health bars. */
+    y = view.y + (view.h / 4);
+    if (y + panel_height > view.y + view.h - 4) y = view.y + view.h - panel_height - 4;
     multiplayer_battle_turn_timer_notice->set_pos(multiplayer_battle_turn_timer_notice,
-        (s16)(x + panel_width / 2), (s16)(y + panel_height / 2));
+        (s16)(x + (panel_width + multiplayer_battle_turn_timer_notice->measured_width) / 2),
+        (s16)(y + panel_height / 2));
     raider_indicator_draw_box(multiplayer_battle_turn_timer_notice, 1, x, y, panel_width, panel_height);
     raider_notice_run(&multiplayer_battle_turn_timer_notice);
 }
@@ -1179,7 +1182,6 @@ static void multiplayer_battle_handshake_reset(void) {
     if (multiplayer_battle_turn_timer_notice != NULL)
         raider_notice_stop(&multiplayer_battle_turn_timer_notice);
     multiplayer_battle_turn_timer_active = 0;
-    multiplayer_battle_turn_timer_owner_defender = 0;
     multiplayer_battle_turn_timer_last_displayed = -1;
     multiplayer_battle_turn_timer_deadline_ms = 0;
     multiplayer_battle_turn_timeout_pending = 0;
@@ -2610,7 +2612,6 @@ static void multiplayer_poll(void) {
                     multiplayer_battle_turn_id != control.turn_id ||
                     multiplayer_battle_turn_owner_defender != owner_defender) continue;
                 if (control.battle_kind == DW3_MP_BATTLE_MESSAGE_TIMER) {
-                    multiplayer_battle_turn_timer_owner_defender = owner_defender;
                     multiplayer_battle_turn_timer_active = control.has_turn_timer;
                     multiplayer_battle_turn_timer_deadline_ms = control.has_turn_timer
                         ? SDL_GetTicks() + (Uint64)control.turn_seconds_remaining * 1000 : 0;
