@@ -533,6 +533,10 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
             int32_t damage_total = 0;
             int32_t damage_role = 0;
             int32_t damage_member = 0;
+            int32_t hp_deltas[2 * DW3_MP_BATTLE_PARTY_MAX] = {0};
+            int32_t remaining_hp[2] = {0};
+            int hp_deltas_present = 0;
+            int remaining_hp_present = 0;
             uint32_t passive_serial = 0;
             static const char *const commit_keys[6] = {"p0", "p1", "p2", "p3", "p4", "p5"};
             static const char *const status_keys[6] = {"a0", "a1", "a2", "a3", "a4", "a5"};
@@ -590,12 +594,36 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
             commit->damage_total = damage_total;
             commit->damage_role = damage_role;
             commit->damage_member = damage_member;
+            if (json_key_present(frame, frame_len, "hpDeltas")) {
+                if (!json_i32_array_value(frame, frame_len, "hpDeltas", hp_deltas,
+                                          2 * DW3_MP_BATTLE_PARTY_MAX)) return -1;
+                for (i = 0; i < 2 * DW3_MP_BATTLE_PARTY_MAX; i++) {
+                    if (hp_deltas[i] < -9999 || hp_deltas[i] > 9999) return -1;
+                    commit->hp_delta[i / DW3_MP_BATTLE_PARTY_MAX][i % DW3_MP_BATTLE_PARTY_MAX] =
+                        hp_deltas[i];
+                }
+                hp_deltas_present = 1;
+            }
+            commit->hp_deltas_present = hp_deltas_present;
+            if (json_key_present(frame, frame_len, "remainingHp")) {
+                if (!json_i32_array_value(frame, frame_len, "remainingHp", remaining_hp, 2) ||
+                    remaining_hp[0] < 0 || remaining_hp[0] > 9999 ||
+                    remaining_hp[1] < 0 || remaining_hp[1] > 9999) return -1;
+                remaining_hp_present = 1;
+            }
             for (i = 0; i < 6; i++) {
                 int32_t values[DW3_MP_BATTLE_RUNTIME_VALUE_COUNT];
                 if (!json_i32_array_value(frame, frame_len, commit_keys[i], values, DW3_MP_BATTLE_RUNTIME_VALUE_COUNT) ||
                     !battle_runtime_member_from_values(values, &commit->members[i / 3][i % 3])) return -1;
                 if (json_key_present(frame, frame_len, status_keys[i])) status_extension_present = 1;
             }
+            for (i = 0; i < 2; i++) {
+                int32_t snapshot_hp = commit->members[i][commit->current[i]].hp;
+                if (remaining_hp_present && remaining_hp[i] != snapshot_hp) return -1;
+                /* Older peers omit remainingHp; their full member snapshot is still authoritative. */
+                commit->remaining_hp[i] = remaining_hp_present ? remaining_hp[i] : snapshot_hp;
+            }
+            commit->remaining_hp_present = 1;
             if (status_extension_present) {
                 commit->status_events_present = 1;
                 for (i = 0; i < 6; i++) {
@@ -816,6 +844,7 @@ int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_
     size_t used = 0;
     int written;
     int side, member;
+    int32_t remaining_hp[2];
     if (commit == NULL || out == NULL || out_size == 0 || commit->battle_id == 0 ||
         commit->sequence == 0 || commit->turn_id == 0 || strcmp(commit->role, "defender") != 0 ||
         commit->current[0] < 0 || commit->current[0] >= DW3_MP_BATTLE_PARTY_MAX ||
@@ -833,13 +862,24 @@ int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_
         commit->damage_total < 0 || commit->damage_total > 9999 ||
         commit->damage_role < 0 || commit->damage_role > 1 ||
         commit->damage_member < 0 || commit->damage_member >= DW3_MP_BATTLE_PARTY_MAX) return -1;
+    for (side = 0; side < 2; side++) {
+        remaining_hp[side] = commit->members[side][commit->current[side]].hp;
+        if (remaining_hp[side] < 0 || remaining_hp[side] > 9999) return -1;
+    }
+    for (side = 0; side < 2; side++)
+        for (member = 0; member < DW3_MP_BATTLE_PARTY_MAX; member++)
+            if (commit->hp_delta[side][member] < -9999 ||
+                commit->hp_delta[side][member] > 9999) return -1;
     written = snprintf(out, out_size,
-                       "{\"type\":\"raid.battle.commit\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"defender\",\"current\":[%d,%d],\"passiveType\":%d,\"passiveRole\":%d,\"passiveMember\":%d,\"passiveContext\":%d,\"passiveSerial\":%u,\"passiveAmount\":%d,\"damageTotal\":%d,\"damageRole\":%d,\"damageMember\":%d",
+                       "{\"type\":\"raid.battle.commit\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"defender\",\"current\":[%d,%d],\"passiveType\":%d,\"passiveRole\":%d,\"passiveMember\":%d,\"passiveContext\":%d,\"passiveSerial\":%u,\"passiveAmount\":%d,\"damageTotal\":%d,\"damageRole\":%d,\"damageMember\":%d,\"hpDeltas\":[%d,%d,%d,%d,%d,%d],\"remainingHp\":[%d,%d]",
                        commit->battle_id, commit->sequence, commit->turn_id,
                        commit->current[0], commit->current[1], commit->passive_type,
                        commit->passive_role, commit->passive_member, commit->passive_context,
                        commit->passive_serial, commit->passive_amount,
-                       commit->damage_total, commit->damage_role, commit->damage_member);
+                       commit->damage_total, commit->damage_role, commit->damage_member,
+                       commit->hp_delta[0][0], commit->hp_delta[0][1], commit->hp_delta[0][2],
+                       commit->hp_delta[1][0], commit->hp_delta[1][1], commit->hp_delta[1][2],
+                       remaining_hp[0], remaining_hp[1]);
     if (written <= 0 || (size_t)written >= out_size) return -1;
     used = (size_t)written;
     for (side = 0; side < 2; side++) {

@@ -845,3 +845,25 @@ Still pending: investigate the attacking-client crash when its peer force-closes
 A completed attack/combo reports one aggregate effective HP loss with the existing authoritative runtime snapshot. The receiver applies the snapshot only after server relay, while both clients hold the displayed HP bars through commit/ACK so predicted HP does not appear authoritative early. The current TCP battle relay is unchanged; movement UDP and server code are unchanged.
 
 Built in Docker for Windows x86_64: client 0.0.186. ZIP SHA-256 078b9fed2043405218a8425df5d8e7fded0b790d5581a2d2cd9370121d940cc6; symbols 06ff10983c303f6d5a6074dca5b08cea247603d18265cb8e2940def5890b7916; game EXE 87b46d12c5d21e832a52294d92aaf1398135134d403e83bf6e4bbfc116a90aaa. Files are staged under import-artifacts/windows/client-0.0.186/ and import-artifacts/windows/. Windows package/ZIP checks passed. No Android build or PvP gameplay retest yet.
+
+
+## Attacker-local HP display timing — Windows 0.0.187
+
+Checkpoint .186 was pushed to Bk-Kimeramon-Debug first (a804153). The new Windows .187 build lets the current action owner show its predicted HP-bar result locally. The other client still holds its display until the authoritative snapshot is received and applied, and the existing ACK gate prevents its next turn from starting early. This is a display-timing change; the Defender-authoritative commit and transport paths stay the same.
+
+Docker built Windows x86_64 client .187. Client ZIP SHA-256 7096792618eb2943a540f5f5ec7d83c5c76e04fbdb5794e512391aac57c77b0c; symbols a3c6c55e45116e1204df1954e97057bb64bb49343403c9bc628f75f86c17dd91; game EXE 34681ca50e2434e574aaf92729b5a18f7b16384c1a7c6aedb7c3b43ffe6dc691. Package checks passed. No Android build or PvP retest has run. This fix is after checkpoint a804153 and has not been pushed.
+
+
+## PvP healing and damage deltas — Windows 0.0.188
+
+The battle commit now includes signed HP deltas for all six party slots: negative for HP loss and positive for healing. This covers technique and passive healing as well as damage. The non-acting client applies the authoritative runtime snapshot on commit receipt; the existing ACK still prevents its turn from starting before the update. Local action-owner bar timing remains as in .187.
+
+Docker built Windows x86_64 client .188. Client ZIP SHA-256 a808a02158869492e7af00489a797c13165a5a5bea2f641f49ff17e684d3ca17; symbols 65340a603f2f0d185cdc462cd0755dad15d32f42d352524cbd37b56a50d5ffec; game EXE a239d0d688a0bbfb6f3c13b483e803a99bf0da7099e6701f9d66589070cd3117. Windows package and ZIP checks passed. No Android build or multiplayer retest yet; current code is not pushed.
+
+
+## PvP remaining-HP synchronization — Windows 0.0.189
+
+Kept the current action/commit/ACK order. Battle commits now send active Defender and Raider absolute remaining HP explicitly, validate those values against the included full-party snapshot, and apply them directly. Both clients snap their health bars to the committed state before allowing the next turn. Logs report active remaining HP on send and receive. Built in Docker; Windows package and ZIP checks passed. Client ZIP SHA-256 `1967eaf8c70cfe9294b2ce155839c78363a3f1fdcf7dd1c0f9cec9281074b05b`; symbols ZIP `53f2fbef847a2ed6af87976ee08c8d21b639e9fcd3837046fc1c9aa9e0294acd`. Android ARMv7 .189 was subsequently built and verified as an update; see the Android .189 entry in multiplayer.md. Manual paired retest remains. No server change or push.
+
+
+Android ARMv7 .189 was built in Docker for the same PvP remaining-HP commit change. APK `import-artifacts/android/dw2003-0.0.189-android-armeabi-v7a.apk`, package `com.al4xdev.dw2003`, versionCode 189; signer matches .185 (`f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`), so it updates in place. SHA-256 `fb2f87b05b789a44131089d2dfa40206a80d93cbd0167dfd1931a8aa01d48d6d`. ABI/package/version/signature checks passed. ARM64 was not built; manual PvP retest remains.

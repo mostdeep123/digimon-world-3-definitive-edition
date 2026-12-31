@@ -28,6 +28,7 @@
 #ifdef PC_PORT
 static s32 fightstg_events_order_key(const FightstgEvent *event);
 extern int def_multiplayer_battle_hold_hp_display(void);
+extern int def_multiplayer_battle_consume_hp_bar_sync(void);
 /* Keep PvP on the P4 menu on Windows and Android even if its optional launcher toggle is off. */
 static s32 fightstg_p4_battle_menu_enabled(void) {
     return port_mod_battle_menu != 0 || def_multiplayer_battle_is_pvp();
@@ -5266,6 +5267,26 @@ void fightstg_hud_update(FightstgHud *obj, FightstgHudData *data) {
         break;
     case OBJECT_STATE_RUN:
 #ifdef PC_PORT
+        if (def_multiplayer_battle_is_pvp() && def_multiplayer_battle_consume_hp_bar_sync()) {
+            for (i = 0; i < 2; i++) {
+                s32 member = fightstg_battle.state.current[i];
+                FightstgMember *active;
+                s32 hp;
+                if (member < 0 || member >= 3) continue;
+                active = &fightstg_battle.state.members[i][member];
+                hp = active->hp;
+                if (hp < 0) hp = 0;
+                if (hp > active->max_hp) hp = active->max_hp;
+                obj->bars[i].member = member;
+                obj->bars[i].hp_from = hp;
+                obj->bars[i].hp_to = hp;
+                obj->bars[i].hp = hp;
+                obj->bars[i].moving = 0;
+                obj->bars[i].frames = 0;
+                obj->bars[i].duration = 0;
+            }
+            obj->update_time = 0;
+        }
         hold_hp_display = def_multiplayer_battle_is_pvp() && def_multiplayer_battle_hold_hp_display();
         if (!hold_hp_display)
 #endif

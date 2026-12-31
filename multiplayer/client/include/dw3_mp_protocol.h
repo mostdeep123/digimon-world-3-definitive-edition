@@ -120,6 +120,12 @@ typedef struct Dw3MpBattleCommit {
     int32_t damage_total;  /* Effective HP removed from the active target during this action result. */
     int32_t damage_role;   /* 0: Defender, 1: Raider. */
     int32_t damage_member;
+    /* Signed HP change per role/member: positive heals, negative damage. */
+    int32_t hp_delta[2][DW3_MP_BATTLE_PARTY_MAX];
+    int hp_deltas_present;
+    /* Absolute remaining HP of the active Defender and Raider combatants. */
+    int32_t remaining_hp[2];
+    int remaining_hp_present;
     int status_events_present;
     Dw3MpBattleRuntimeMember members[2][DW3_MP_BATTLE_PARTY_MAX];
 } Dw3MpBattleCommit;

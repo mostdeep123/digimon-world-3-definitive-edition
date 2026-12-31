@@ -164,6 +164,7 @@ static int multiplayer_battle_turn_owner_defender;
 static int multiplayer_battle_local_command_sent;
 static int multiplayer_battle_turn_dirty;
 static int multiplayer_battle_hold_hp_display;
+static int multiplayer_battle_hp_bar_sync_pending;
 static int multiplayer_battle_passive_waiting_commit;
 static uint32_t multiplayer_battle_passive_completed[2][DW3_MP_BATTLE_PARTY_MAX][2];
 static int multiplayer_battle_outgoing_passive_type;
@@ -925,11 +926,19 @@ static int multiplayer_battle_waiting_for_authoritative_turn(void) {
     return multiplayer_battle_turn_owner_defender != multiplayer_role_defender;
 }
 
-/* Raider combat runs a local prediction for animation timing. Keep that prediction
- * out of the visible HP bars until the Defender's runtime snapshot is applied. */
+/* The action owner shows its local HP prediction as soon as the action resolves.
+ * The non-owner keeps the bars unchanged until the authoritative runtime commit
+ * is applied; its commit ACK gates the start of the next turn. */
 int def_multiplayer_battle_hold_hp_display(void) {
     return multiplayer_battle_engine_active && multiplayer_battle_active &&
-        multiplayer_battle_hold_hp_display;
+        multiplayer_battle_hold_hp_display &&
+        multiplayer_battle_turn_owner_defender != multiplayer_role_defender;
+}
+
+int def_multiplayer_battle_consume_hp_bar_sync(void) {
+    int pending = multiplayer_battle_hp_bar_sync_pending;
+    multiplayer_battle_hp_bar_sync_pending = 0;
+    return pending;
 }
 
 /* A knockout on either side must be allowed to finish its message, forced
@@ -1213,6 +1222,7 @@ static void multiplayer_battle_handshake_reset(void) {
     multiplayer_battle_local_command_sent = 0;
     multiplayer_battle_turn_dirty = 0;
     multiplayer_battle_hold_hp_display = 0;
+    multiplayer_battle_hp_bar_sync_pending = 0;
     multiplayer_battle_passive_waiting_commit = 0;
     memset(multiplayer_battle_passive_completed, 0, sizeof(multiplayer_battle_passive_completed));
     multiplayer_battle_outgoing_passive_type = 0;
@@ -2863,6 +2873,7 @@ static void multiplayer_poll(void) {
                     multiplayer_battle_commit_ack_received = 1;
                     multiplayer_battle_ack_hp_baseline(&multiplayer_battle_commit);
                     multiplayer_battle_hold_hp_display = 0;
+                    multiplayer_battle_hp_bar_sync_pending = 1;
                     multiplayer_battle_clear_commit_transfer();
                     port_log("multiplayer: received commit ACK turn=%u", control.turn_id);
                 }
@@ -3233,7 +3244,9 @@ static int multiplayer_battle_send_commit(void) {
     int32_t retry_damage_total = commit->damage_total;
     int32_t retry_damage_role = commit->damage_role;
     int32_t retry_damage_member = commit->damage_member;
+    int32_t retry_hp_delta[2][DW3_MP_BATTLE_PARTY_MAX];
     int role, slot;
+    memcpy(retry_hp_delta, commit->hp_delta, sizeof(retry_hp_delta));
 
     if (multiplayer_battle_commit_transfer_deadline_ms == 0) {
         multiplayer_battle_commit_transfer_deadline_ms = now_ms + 60000;
@@ -3254,6 +3267,7 @@ static int multiplayer_battle_send_commit(void) {
     commit->passive_context = multiplayer_battle_outgoing_passive_context;
     commit->passive_serial = multiplayer_battle_outgoing_passive_serial;
     commit->passive_amount = multiplayer_battle_outgoing_passive_amount;
+    commit->hp_deltas_present = 1;
     commit->status_events_present = 1;
     for (role = 0; role < 2; role++) {
         int screen_side = multiplayer_role_defender ? role : 1 - role;
@@ -3284,15 +3298,23 @@ static int multiplayer_battle_send_commit(void) {
         }
     }
     if (already_waiting_for_ack) {
-        /* Retries must carry the exact same aggregate result as the original commit. */
+        /* Retries must carry the exact same damage and healing summary as the original commit. */
         commit->damage_total = retry_damage_total;
         commit->damage_role = retry_damage_role;
         commit->damage_member = retry_damage_member;
+        memcpy(commit->hp_delta, retry_hp_delta, sizeof(commit->hp_delta));
     } else if (multiplayer_battle_hp_baseline_valid &&
                multiplayer_battle_hp_baseline_turn == multiplayer_battle_turn_id) {
         int target_role = multiplayer_battle_turn_owner_defender ? 1 : 0;
         int target_member = multiplayer_battle_hp_baseline_current[target_role];
         int32_t before_hp, after_hp;
+        for (role = 0; role < 2; role++) {
+            for (slot = 0; slot < DW3_MP_BATTLE_PARTY_MAX; slot++) {
+                before_hp = multiplayer_battle_hp_baseline[role][slot];
+                after_hp = commit->members[role][slot].hp;
+                commit->hp_delta[role][slot] = after_hp - before_hp;
+            }
+        }
         if (target_member < 0 || target_member >= DW3_MP_BATTLE_PARTY_MAX) target_member = 0;
         before_hp = multiplayer_battle_hp_baseline[target_role][target_member];
         after_hp = commit->members[target_role][target_member].hp;
@@ -3301,6 +3323,9 @@ static int multiplayer_battle_send_commit(void) {
         commit->damage_role = target_role;
         commit->damage_member = target_member;
     }
+    commit->remaining_hp[0] = commit->members[0][commit->current[0]].hp;
+    commit->remaining_hp[1] = commit->members[1][commit->current[1]].hp;
+    commit->remaining_hp_present = 1;
     multiplayer_battle_commit_ack_turn_id = multiplayer_battle_turn_id;
     if (!already_waiting_for_ack) multiplayer_battle_commit_ack_received = 0;
     multiplayer_battle_waiting_for_commit_ack = 1;
@@ -3318,11 +3343,20 @@ static int multiplayer_battle_send_commit(void) {
     multiplayer_battle_note_sent(sequence);
     multiplayer_battle_commit_queue_failure_logged = 0;
     multiplayer_battle_commit_retry_ms = now_ms + 2000;
-    port_log("multiplayer: sent runtime commit turn=%u sequence=%u damageTotal=%d targetRole=%d targetMember=%d passive=%d role=%d member=%d context=%d serial=%u amount=%d ailment_events=%d",
-             multiplayer_battle_turn_id, sequence, commit->damage_total, commit->damage_role,
-             commit->damage_member, commit->passive_type, commit->passive_role,
-             commit->passive_member, commit->passive_context, commit->passive_serial,
-             commit->passive_amount, commit->status_events_present);
+    {
+        int damage_members = 0, healed_members = 0;
+        for (role = 0; role < 2; role++)
+            for (slot = 0; slot < DW3_MP_BATTLE_PARTY_MAX; slot++) {
+                if (commit->hp_delta[role][slot] < 0) damage_members++;
+                else if (commit->hp_delta[role][slot] > 0) healed_members++;
+            }
+        port_log("multiplayer: sent runtime commit turn=%u sequence=%u damageTotal=%d targetRole=%d targetMember=%d remainingHp(defender)=%d remainingHp(raider)=%d hpDamagedMembers=%d hpHealedMembers=%d passive=%d role=%d member=%d context=%d serial=%u amount=%d ailment_events=%d",
+                 multiplayer_battle_turn_id, sequence, commit->damage_total, commit->damage_role,
+                 commit->damage_member, commit->remaining_hp[0], commit->remaining_hp[1],
+                 damage_members, healed_members, commit->passive_type,
+                 commit->passive_role, commit->passive_member, commit->passive_context,
+                 commit->passive_serial, commit->passive_amount, commit->status_events_present);
+    }
     return 1;
 }
 
@@ -3447,20 +3481,26 @@ static void multiplayer_battle_apply_commit(void) {
             const Dw3MpBattleRuntimeMember *source = &multiplayer_battle_commit.members[role][slot];
             FightstgMember *target = &fightstg_battle.state.members[screen_side][slot];
             u8 previous_status = target->status;
-            if (multiplayer_battle_commit.damage_total > 0 &&
-                multiplayer_battle_commit.damage_role == role &&
-                multiplayer_battle_commit.damage_member == slot &&
+            if (multiplayer_battle_commit.hp_deltas_present &&
                 multiplayer_battle_last_applied_commit_valid) {
-                int expected_hp = multiplayer_battle_last_applied_commit.members[role][slot].hp -
-                    multiplayer_battle_commit.damage_total;
+                int hp_delta = multiplayer_battle_commit.hp_delta[role][slot];
+                int expected_hp = multiplayer_battle_last_applied_commit.members[role][slot].hp + hp_delta;
                 if (expected_hp < 0) expected_hp = 0;
+                if (expected_hp > source->max_hp) expected_hp = source->max_hp;
                 if (expected_hp != source->hp)
-                    port_log("multiplayer: combo HP loss differs from final snapshot role=%d member=%d expected=%d authoritative=%d; applying authoritative snapshot",
-                             role, slot, expected_hp, source->hp);
+                    port_log("multiplayer: signed HP delta differs from final snapshot role=%d member=%d delta=%+d expected=%d authoritative=%d; applying authoritative snapshot",
+                             role, slot, hp_delta, expected_hp, source->hp);
+                if (hp_delta != 0)
+                    port_log("multiplayer: applying synchronized HP %s role=%s member=%d amount=%d hp=%d/%d",
+                             hp_delta > 0 ? "heal" : "damage",
+                             role == 0 ? "defender" : "raider", slot,
+                             hp_delta > 0 ? hp_delta : -hp_delta, source->hp, source->max_hp);
             }
             target->digimon = (s16)source->species;
             target->base_digimon = (s16)source->base_species;
-            target->hp = (s16)source->hp;
+            target->hp = (s16)(multiplayer_battle_commit.remaining_hp_present &&
+                slot == multiplayer_battle_commit.current[role]
+                    ? multiplayer_battle_commit.remaining_hp[role] : source->hp);
             target->max_hp = (s16)source->max_hp;
             target->mp = (s16)source->mp;
             target->max_mp = (s16)source->max_mp;
@@ -3497,12 +3537,16 @@ static void multiplayer_battle_apply_commit(void) {
     multiplayer_battle_pending_commit_ack = 1;
     multiplayer_battle_pending_commit = 0;
     multiplayer_battle_hold_hp_display = 0;
+    multiplayer_battle_hp_bar_sync_pending = 1;
     multiplayer_battle_passive_waiting_commit = 0;
     multiplayer_battle_waiting_commit = 0;
     multiplayer_battle_waiting_for_forced_switch_commit = 0;
-    port_log("multiplayer: applied runtime commit turn=%u totalDamage=%d targetRole=%d targetMember=%d; queuing ACK",
+    port_log("multiplayer: applied runtime commit turn=%u totalDamage=%d hpDeltasPresent=%d; queuing ACK",
              multiplayer_battle_commit.turn_id, multiplayer_battle_commit.damage_total,
-             multiplayer_battle_commit.damage_role, multiplayer_battle_commit.damage_member);
+             multiplayer_battle_commit.hp_deltas_present);
+    port_log("multiplayer: authoritative active remaining HP defender=%d raider=%d current=%d,%d",
+             multiplayer_battle_commit.remaining_hp[0], multiplayer_battle_commit.remaining_hp[1],
+             multiplayer_battle_commit.current[0], multiplayer_battle_commit.current[1]);
 }
 
 /* The remote side's current combatant is rendered in model slot 0x10. A peer
@@ -4677,6 +4721,7 @@ void def_multiplayer_battle_finish(void) {
     multiplayer_battle_dual_ko_order_logged = 0;
     multiplayer_battle_turn_dirty = 0;
     multiplayer_battle_hold_hp_display = 0;
+    multiplayer_battle_hp_bar_sync_pending = 0;
     multiplayer_battle_passive_waiting_commit = 0;
     memset(multiplayer_battle_passive_completed, 0, sizeof(multiplayer_battle_passive_completed));
     multiplayer_battle_outgoing_passive_type = 0;
