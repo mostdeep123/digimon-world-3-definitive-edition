@@ -913,3 +913,7 @@ The fresh .202 trace showed the receiver applying the authoritative runtime snap
 ## Android ARMv7 follow-up for PvP ACK build 0.0.204
 
 Docker built the 32-bit `armeabi-v7a` client from the .203 ACK-barrier source. APK: `import-artifacts/android/dw2003-0.0.204-android-armeabi-v7a.apk`, package `com.al4xdev.dw2003`, versionCode 204. Signer SHA-256 matches .193 (`f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`); APK SHA-256 `0fb919ba66aa19410eec3f362d73c86b399b6d10daf7430d9848f3df637601f1`. Build and ABI/signature checks passed. Manual gameplay retest remains pending.
+
+## DigiLab Bk Kimeramon debug-slot behavior
+
+The Windows debug partner is registered on DigiLab load when multiplayer is started; pairing is not required to withdraw it. Its base save record remains the original partner slot. PvP roster capture temporarily exchanges that marked member as species 237, and the multiplayer battle hook selects the Bk Kimeramon model. Offline single-player battles use the underlying partner model, by design. Android has no DigiLab debug-slot registration. The .203 Windows package and .204 32-bit Android APK were pushed to `Bk-Kimeramon-Debug` in commit `8fdd577`.

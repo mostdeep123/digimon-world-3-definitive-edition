@@ -1339,3 +1339,9 @@ Docker built Windows x86_64 client/launcher/updater .203. Package is `import-art
 ### Android ARMv7 package 0.0.204
 
 Built the Android 32-bit `armeabi-v7a` client from the same code as the .203 Windows ACK-barrier fix. APK: `import-artifacts/android/dw2003-0.0.204-android-armeabi-v7a.apk`; package `com.al4xdev.dw2003`, versionCode 204, versionName `0.0.204`. Its signing certificate SHA-256 `f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d` matches .193, so it can update in place. APK SHA-256: `0fb919ba66aa19410eec3f362d73c86b399b6d10daf7430d9848f3df637601f1`. The Android compile needed the Windows-only DigiLab debug roster indices guarded by `_WIN32`; no Android PvP behavior changed. APK build and package/version/ABI/signature/checksum checks passed. Manual Android gameplay retest remains pending.
+
+## DigiLab Bk Kimeramon debug slot: PvP-only model
+
+The Bk Kimeramon DigiLab entry is a Windows-only multiplayer debug partner. It is registered while DigiLab loads only when the multiplayer client is started; no paired opponent is needed to withdraw it. Its saved partner index deliberately keeps the underlying partner record so offline saves and ordinary single-player battles are not rewritten. During PvP roster capture, the marked partner is exchanged as species 237 and the multiplayer battle model hook selects Bk Kimeramon. Therefore, withdrawing it and entering a single-player encounter will show the underlying partner's normal model; use a PvP battle to test the Bk Kimeramon battle model. Android does not register this debug partner. No code change was made for this clarification.
+
+The .203 Windows client and .204 ARMv7 APK were pushed on `Bk-Kimeramon-Debug` in commit `8fdd577`.
