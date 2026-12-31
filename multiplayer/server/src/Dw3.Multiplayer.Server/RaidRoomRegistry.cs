@@ -262,7 +262,6 @@ public sealed class RaidRoomRegistry
                         timer.Running = true;
                         timer.SkipIssued = false;
                         timer.TimeoutPending = false;
-                        timer.ForcedSwitchPending = false;
                         timer.DeadlineUtc = DateTime.UtcNow.AddSeconds(BattleTurnTimeoutSeconds);
                         timer.PausedSeconds = BattleTurnTimeoutSeconds;
                         timer.LastAnnouncedSeconds = -1;
@@ -278,31 +277,14 @@ public sealed class RaidRoomRegistry
                             timer.DeadlineUtc = null;
                             timer.SkipIssued = true;
                             timer.TimeoutPending = true;
-                            timer.ForcedSwitchPending = false;
                             timer.NotifyPending = false;
                             return false;
-                        }
-                        if (messageCommand == 7 && timer.DeadlineUtc is DateTime forcedSwitchDeadline)
-                        {
-                            timer.PausedSeconds = Math.Max(1,
-                                (int)Math.Ceiling((forcedSwitchDeadline - DateTime.UtcNow).TotalSeconds));
-                            timer.ForcedSwitchPending = true;
                         }
                         timer.Running = false;
                         timer.DeadlineUtc = null;
                         timer.NotifyPending = true;
                     }
                 }
-            }
-            else if (type == "raid.battle.commit.ack" && peer.Role == "raider" &&
-                     messageRole == "raider" && _battleTurnTimers.TryGetValue(peer, out var ackTimer) &&
-                     ackTimer.ForcedSwitchPending && battleId == ackTimer.BattleId && turnId == ackTimer.TurnId)
-            {
-                /* Forced switch is a mandatory KO recovery inside the current speed
-                 * event. Resume its remaining clock only after the remote runtime
-                 * snapshot was applied and acknowledged. */
-                ackTimer.ForcedSwitchPending = false;
-                ResumeTurnTimer(ackTimer, DateTime.UtcNow);
             }
             else if (type is "raid.battle.result" or "raid.battle.abort")
             {
@@ -315,7 +297,6 @@ public sealed class RaidRoomRegistry
                     timer.NotifyPending = false;
                     timer.SkipIssued = true;
                     timer.TimeoutPending = false;
-                    timer.ForcedSwitchPending = false;
                 }
                 RemoveResumeToken(peer);
                 RemoveResumeToken(other);
@@ -370,7 +351,6 @@ public sealed class RaidRoomRegistry
                     timer.DeadlineUtc = null;
                     timer.SkipIssued = true;
                     timer.TimeoutPending = false;
-                    timer.ForcedSwitchPending = false;
                     timer.NotifyPending = false;
                     timer.LastAnnouncedSeconds = 0;
                     updates.Add(new BattleTurnUpdate(timer.First, timer.Second, "raid.battle.timeout",
@@ -398,8 +378,7 @@ public sealed class RaidRoomRegistry
 
     private static void ResumeTurnTimer(BattleTurnTimer timer, DateTime nowUtc)
     {
-        if (timer.BattleId == 0 || timer.TurnId == 0 || timer.SkipIssued || timer.ForcedSwitchPending ||
-            timer.PausedSeconds <= 0) return;
+        if (timer.BattleId == 0 || timer.TurnId == 0 || timer.SkipIssued || timer.PausedSeconds <= 0) return;
         timer.DeadlineUtc = nowUtc.AddSeconds(timer.PausedSeconds);
         timer.Running = true;
         timer.NotifyPending = true;
@@ -502,7 +481,6 @@ internal sealed class BattleTurnTimer(RaidPeer first, RaidPeer second)
     public bool NotifyPending { get; set; }
     public bool SkipIssued { get; set; }
     public bool TimeoutPending { get; set; }
-    public bool ForcedSwitchPending { get; set; }
 
     public void ReplacePeer(RaidPeer oldPeer, RaidPeer newPeer)
     {
