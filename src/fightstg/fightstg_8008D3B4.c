@@ -5277,13 +5277,36 @@ void fightstg_hud_update(FightstgHud *obj, FightstgHudData *data) {
                 hp = active->hp;
                 if (hp < 0) hp = 0;
                 if (hp > active->max_hp) hp = active->max_hp;
-                obj->bars[i].member = member;
-                obj->bars[i].hp_from = hp;
-                obj->bars[i].hp_to = hp;
-                obj->bars[i].hp = hp;
-                obj->bars[i].moving = 0;
-                obj->bars[i].frames = 0;
-                obj->bars[i].duration = 0;
+                if (obj->bars[i].member != member) {
+                    /* A replacement is a different combatant: show its committed HP
+                     * directly instead of animating the previous Digimon's bar into it. */
+                    obj->bars[i].member = member;
+                    obj->bars[i].hp_from = hp;
+                    obj->bars[i].hp_to = hp;
+                    obj->bars[i].hp = hp;
+                    obj->bars[i].moving = 0;
+                    obj->bars[i].frames = 0;
+                    obj->bars[i].duration = 0;
+                } else if (obj->bars[i].hp_to != hp ||
+                           (!obj->bars[i].moving && obj->bars[i].hp != hp)) {
+                    /* Keep the authoritative member HP in battle state, and animate
+                     * only its visual bar from the amount currently shown. If another
+                     * commit changes the target mid-animation, retarget from that
+                     * current display instead of snapping or restarting at the old HP. */
+                    if (obj->bars[i].hp == hp) {
+                        obj->bars[i].hp_from = hp;
+                        obj->bars[i].hp_to = hp;
+                        obj->bars[i].moving = 0;
+                        obj->bars[i].frames = 0;
+                        obj->bars[i].duration = 0;
+                    } else {
+                        obj->bars[i].hp_from = obj->bars[i].hp;
+                        obj->bars[i].hp_to = hp;
+                        obj->bars[i].moving = 1;
+                        obj->bars[i].frames = 0;
+                        obj->bars[i].duration = 30;
+                    }
+                }
             }
             obj->update_time = 0;
         }
