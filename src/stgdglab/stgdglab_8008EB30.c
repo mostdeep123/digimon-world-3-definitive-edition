@@ -330,6 +330,7 @@ void stgdglab_main_update(StgdglabMain *obj, StgdglabMainData *data) {
             if (stgdglab_funcs.is_loading() == 0) {
 #ifdef PC_PORT
                 dw3_loading_fast_forward_set(0);
+                def_multiplayer_battle_debug_prepare_digilab();
 #endif
                 obj->base.next_state(obj);
                 obj->slot_count = 3;

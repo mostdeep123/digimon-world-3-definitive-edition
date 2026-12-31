@@ -42,7 +42,8 @@ typedef enum Dw3MpBattleMessageKind {
     DW3_MP_BATTLE_MESSAGE_RESULT,
     DW3_MP_BATTLE_MESSAGE_ABORT,
     DW3_MP_BATTLE_MESSAGE_TIMER,
-    DW3_MP_BATTLE_MESSAGE_TIMEOUT
+    DW3_MP_BATTLE_MESSAGE_TIMEOUT,
+    DW3_MP_BATTLE_MESSAGE_KO_ACK
 } Dw3MpBattleMessageKind;
 
 #define DW3_MP_BATTLE_PARTY_MAX 3
@@ -223,6 +224,8 @@ int dw3_mp_battle_command_frame(uint32_t battle_id, uint32_t sequence, uint32_t 
 int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_t out_size);
 int dw3_mp_battle_commit_ack_frame(uint32_t battle_id, uint32_t sequence, uint32_t turn_id,
                                   const char *role, char *out, size_t out_size);
+int dw3_mp_battle_ko_ack_frame(uint32_t battle_id, uint32_t sequence, uint32_t turn_id,
+                               const char *role, int32_t member, char *out, size_t out_size);
 int dw3_mp_battle_result_frame(uint32_t battle_id, uint32_t sequence, const char *winner_role,
                                char *out, size_t out_size);
 int dw3_mp_battle_abort_frame(uint32_t battle_id, uint32_t sequence, const char *role, int32_t reason,

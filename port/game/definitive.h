@@ -1064,6 +1064,7 @@ int def_multiplayer_battle_waiting_for_authoritative_result(void);
 void def_multiplayer_battle_publish_result(int result);
 void def_multiplayer_battle_apply_local_roster(void);
 int def_multiplayer_battle_debug_player_stats(int side, int member, void *stats_out);
+int def_multiplayer_battle_debug_prepare_digilab(void);
 int def_multiplayer_battle_remote_equipment(int member, int slot);
 void *def_multiplayer_battle_enemy_record(int id);
 const unsigned char *def_multiplayer_battle_debug_name(int file, int index);

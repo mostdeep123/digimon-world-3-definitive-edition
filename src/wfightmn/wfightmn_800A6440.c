@@ -31,6 +31,7 @@ extern void def_multiplayer_battle_after_event_take(int *event_type);
 extern void def_multiplayer_battle_after_event_complete(int event_type, int event_side,
                                                         int event_member, int event_context, int event_amount);
 extern void def_multiplayer_battle_ko_message_complete(int event_side, int event_member);
+extern int def_multiplayer_battle_ko_switch_ready(int event_side, int event_member);
 extern int def_multiplayer_battle_passive_regen_amount(int event_side, int event_member,
                                                        int event_context, int *amount);
 extern int def_multiplayer_battle_submit_command(int *command, int *arg, int *arg2, int *team_tech);
@@ -1638,6 +1639,7 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
 #ifdef PC_PORT
     s32 switch_species;
     static int pvp_ko_switch_menu_retry_logged;
+    static int pvp_ko_peer_animation_wait_logged;
     static int pvp_ko_message_completed;
 #endif
 
@@ -1646,6 +1648,7 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
     default:
 #ifdef PC_PORT
         pvp_ko_switch_menu_retry_logged = 0;
+        pvp_ko_peer_animation_wait_logged = 0;
         pvp_ko_message_completed = 0;
 #endif
         ev = &fightstg_events.events[fightstg_events.taken];
@@ -1735,6 +1738,14 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
                 if (ev->args[0] == 0) {
 #ifdef PC_PORT
                     if (def_multiplayer_battle_is_pvp()) {
+                        if (!def_multiplayer_battle_ko_switch_ready(ev->args[0], ev->args[1])) {
+                            if (!pvp_ko_peer_animation_wait_logged)
+                                port_log("multiplayer: waiting for opponent KO animation before opening forced-switch menu member=%d",
+                                         ev->args[1]);
+                            pvp_ko_peer_animation_wait_logged = 1;
+                            break;
+                        }
+                        pvp_ko_peer_animation_wait_logged = 0;
                         if (!fightstg_command_set_phase(4) || !fightstg_command_is_open()) {
                             if (!pvp_ko_switch_menu_retry_logged)
                                 port_log("multiplayer: KO switch menu is not ready; keeping the KO handler open to retry");

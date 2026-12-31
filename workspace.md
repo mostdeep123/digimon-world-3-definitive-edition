@@ -905,3 +905,11 @@ Docker built Windows x86_64 client/launcher/updater .193 from the current worktr
 ## Android ARMv7 follow-up for HP-bar build 0.0.193
 
 Docker built the Android 32-bit `armeabi-v7a` APK from the same worktree as Windows .193. APK: `import-artifacts/android/dw2003-0.0.193-android-armeabi-v7a.apk`; package `com.al4xdev.dw2003`, versionCode 193, versionName `0.0.193`; signer SHA-256 `f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`, matching .192 so it can update in place. APK SHA-256: `523356c09be5c1552caf34611a0cb1a50a6db3624bd8af932d397fdd7893c990`. The APK contains `armeabi-v7a` native libraries. ARM64 was not built for .193; the existing .192 ARM64 APK remains available. Build, package/version/ABI/signer and checksum checks passed. Manual gameplay test remains pending; no server change or push.
+
+## Multiplayer battle .202 PLEASE WAIT follow-up — Windows .203
+
+The fresh .202 trace showed the receiver applying the authoritative runtime snapshot but never reaching the HUD interpolation callback required to send commit ACK. The owner kept retrying the same snapshot, leaving both clients on PLEASE WAIT. .203 now ACKs after the snapshot is applied to battle state; HP-bar lerp continues independently. The KO-message and peer KO-presentation barriers remain, so lethal actions still finish the death presentation before forced switch. Windows .203 package and symbols ZIP validated in Docker; manual paired retest is pending. Server and movement UDP unchanged; Android not rebuilt.
+
+## Android ARMv7 follow-up for PvP ACK build 0.0.204
+
+Docker built the 32-bit `armeabi-v7a` client from the .203 ACK-barrier source. APK: `import-artifacts/android/dw2003-0.0.204-android-armeabi-v7a.apk`, package `com.al4xdev.dw2003`, versionCode 204. Signer SHA-256 matches .193 (`f1c0587b2bb2f88151d5316bbd3438e36c966f52a9ecb9d3cc8de246c8580f7d`); APK SHA-256 `0fb919ba66aa19410eec3f362d73c86b399b6d10daf7430d9848f3df637601f1`. Build and ABI/signature checks passed. Manual gameplay retest remains pending.

@@ -542,7 +542,7 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
             static const char *const status_keys[6] = {"a0", "a1", "a2", "a3", "a4", "a5"};
             int status_extension_present = 0;
             if (json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
-                strcmp(role, "defender") != 0 ||
+                (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) ||
                 !json_u32_value(frame, frame_len, "turnId", &commit->turn_id) || commit->turn_id == 0 ||
                 !json_i32_array_value(frame, frame_len, "current", current, 2) ||
                 current[0] < 0 || current[0] >= DW3_MP_BATTLE_PARTY_MAX ||
@@ -638,7 +638,15 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
             out->battle_kind = DW3_MP_BATTLE_MESSAGE_COMMIT_ACK;
             if (!json_u32_value(frame, frame_len, "turnId", &out->turn_id) || out->turn_id == 0 ||
                 json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
-                strcmp(role, "raider") != 0) return -1;
+                (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0)) return -1;
+            memcpy(out->role, role, strlen(role) + 1);
+        } else if (strcmp(type, "raid.battle.ko.ack") == 0) {
+            out->battle_kind = DW3_MP_BATTLE_MESSAGE_KO_ACK;
+            if (!json_u32_value(frame, frame_len, "turnId", &out->turn_id) || out->turn_id == 0 ||
+                json_string_value(frame, frame_len, "role", role, sizeof(role)) == NULL ||
+                (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) ||
+                !json_i32_value(frame, frame_len, "member", &out->member) ||
+                out->member < 0 || out->member >= DW3_MP_BATTLE_PARTY_MAX) return -1;
             memcpy(out->role, role, strlen(role) + 1);
         } else if (strcmp(type, "raid.battle.result") == 0) {
             out->battle_kind = DW3_MP_BATTLE_MESSAGE_RESULT;
@@ -846,7 +854,8 @@ int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_
     int side, member;
     int32_t remaining_hp[2];
     if (commit == NULL || out == NULL || out_size == 0 || commit->battle_id == 0 ||
-        commit->sequence == 0 || commit->turn_id == 0 || strcmp(commit->role, "defender") != 0 ||
+        commit->sequence == 0 || commit->turn_id == 0 ||
+        (strcmp(commit->role, "defender") != 0 && strcmp(commit->role, "raider") != 0) ||
         commit->current[0] < 0 || commit->current[0] >= DW3_MP_BATTLE_PARTY_MAX ||
         commit->current[1] < 0 || commit->current[1] >= DW3_MP_BATTLE_PARTY_MAX ||
         (commit->passive_type != 0 && commit->passive_type != 6) ||
@@ -871,8 +880,8 @@ int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_
             if (commit->hp_delta[side][member] < -9999 ||
                 commit->hp_delta[side][member] > 9999) return -1;
     written = snprintf(out, out_size,
-                       "{\"type\":\"raid.battle.commit\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"defender\",\"current\":[%d,%d],\"passiveType\":%d,\"passiveRole\":%d,\"passiveMember\":%d,\"passiveContext\":%d,\"passiveSerial\":%u,\"passiveAmount\":%d,\"damageTotal\":%d,\"damageRole\":%d,\"damageMember\":%d,\"hpDeltas\":[%d,%d,%d,%d,%d,%d],\"remainingHp\":[%d,%d]",
-                       commit->battle_id, commit->sequence, commit->turn_id,
+                       "{\"type\":\"raid.battle.commit\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"%s\",\"current\":[%d,%d],\"passiveType\":%d,\"passiveRole\":%d,\"passiveMember\":%d,\"passiveContext\":%d,\"passiveSerial\":%u,\"passiveAmount\":%d,\"damageTotal\":%d,\"damageRole\":%d,\"damageMember\":%d,\"hpDeltas\":[%d,%d,%d,%d,%d,%d],\"remainingHp\":[%d,%d]",
+                       commit->battle_id, commit->sequence, commit->turn_id, commit->role,
                        commit->current[0], commit->current[1], commit->passive_type,
                        commit->passive_role, commit->passive_member, commit->passive_context,
                        commit->passive_serial, commit->passive_amount,
@@ -939,10 +948,22 @@ int dw3_mp_battle_commit_ack_frame(uint32_t battle_id, uint32_t sequence, uint32
                                   const char *role, char *out, size_t out_size) {
     int written;
     if (out == NULL || out_size == 0 || battle_id == 0 || sequence == 0 || turn_id == 0 ||
-        role == NULL || strcmp(role, "raider") != 0) return -1;
+        role == NULL || (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0)) return -1;
     written = snprintf(out, out_size,
                        "{\"type\":\"raid.battle.commit.ack\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"%s\"}",
                        battle_id, sequence, turn_id, role);
+    return written > 0 && (size_t)written < out_size && (size_t)written <= DW3_MP_FRAME_MAX ? written : -1;
+}
+
+int dw3_mp_battle_ko_ack_frame(uint32_t battle_id, uint32_t sequence, uint32_t turn_id,
+                               const char *role, int32_t member, char *out, size_t out_size) {
+    int written;
+    if (out == NULL || out_size == 0 || battle_id == 0 || sequence == 0 || turn_id == 0 ||
+        role == NULL || (strcmp(role, "defender") != 0 && strcmp(role, "raider") != 0) ||
+        member < 0 || member >= DW3_MP_BATTLE_PARTY_MAX) return -1;
+    written = snprintf(out, out_size,
+                       "{\"type\":\"raid.battle.ko.ack\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"%s\",\"member\":%d}",
+                       battle_id, sequence, turn_id, role, member);
     return written > 0 && (size_t)written < out_size && (size_t)written <= DW3_MP_FRAME_MAX ? written : -1;
 }
 
