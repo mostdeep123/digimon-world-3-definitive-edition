@@ -98,6 +98,7 @@ static int multiplayer_battle_result_route_authoritative_result;
 static int multiplayer_battle_setup;
 static int multiplayer_battle_active;
 static int multiplayer_battle_suspended;
+static int multiplayer_battle_peer_disconnected;
 static int multiplayer_battle_disconnect_deferred;
 static int multiplayer_battle_abort_pending;
 static int multiplayer_battle_disconnect_expired;
@@ -176,6 +177,11 @@ static int multiplayer_battle_waiting_commit;
 static int multiplayer_battle_waiting_for_next_turn;
 static int multiplayer_battle_waiting_for_commit_ack;
 static int multiplayer_battle_commit_ack_received;
+static int32_t multiplayer_battle_hp_baseline[2][DW3_MP_BATTLE_PARTY_MAX];
+static int32_t multiplayer_battle_hp_baseline_current[2];
+static uint32_t multiplayer_battle_hp_baseline_turn;
+static int multiplayer_battle_hp_baseline_valid;
+static void multiplayer_battle_ack_hp_baseline(const Dw3MpBattleCommit *commit);
 static int multiplayer_battle_commit_snapshot_equal(const Dw3MpBattleCommit *left,
                                                        const Dw3MpBattleCommit *right) {
     Dw3MpBattleCommit left_snapshot;
@@ -922,7 +928,7 @@ static int multiplayer_battle_waiting_for_authoritative_turn(void) {
 /* Raider combat runs a local prediction for animation timing. Keep that prediction
  * out of the visible HP bars until the Defender's runtime snapshot is applied. */
 int def_multiplayer_battle_hold_hp_display(void) {
-    return multiplayer_battle_engine_active && multiplayer_battle_active && !multiplayer_role_defender &&
+    return multiplayer_battle_engine_active && multiplayer_battle_active &&
         multiplayer_battle_hold_hp_display;
 }
 
@@ -1079,7 +1085,6 @@ static void player_raider_end_session(s32 map);
 static void raider_suppress_for_player_raider(s32 map);
 static void multiplayer_field_disconnect_cleanup(const char *reason);
 static void multiplayer_forget_field_proxy_after_battle_disconnect(void);
-static void multiplayer_battle_remove_remote_model(void);
 static void multiplayer_battle_sync_remote_model(void);
 static void multiplayer_role_notice_show(s32 map);
 static s32 raider_state_probe_count;
@@ -1230,6 +1235,10 @@ static void multiplayer_battle_handshake_reset(void) {
     multiplayer_battle_commit_transfer_deadline_ms = 0;
     multiplayer_battle_commit_retry_ms = 0;
     multiplayer_battle_commit_queue_failure_logged = 0;
+    memset(multiplayer_battle_hp_baseline, 0, sizeof(multiplayer_battle_hp_baseline));
+    memset(multiplayer_battle_hp_baseline_current, 0, sizeof(multiplayer_battle_hp_baseline_current));
+    multiplayer_battle_hp_baseline_turn = 0;
+    multiplayer_battle_hp_baseline_valid = 0;
     multiplayer_battle_pending_ko_message_mask = 0;
     multiplayer_battle_dual_ko_order_logged = 0;
     multiplayer_battle_disconnect_deferred = 0;
@@ -2438,6 +2447,7 @@ static void multiplayer_poll(void) {
             multiplayer_battle_handshake_reset();
             multiplayer_battle_active = 0;
             multiplayer_battle_suspended = 0;
+            multiplayer_battle_peer_disconnected = 0;
             multiplayer_battle_abort_pending = 0;
             multiplayer_battle_disconnect_expired = 0;
             multiplayer_battle_abort_event_queued = 0;
@@ -2498,6 +2508,7 @@ static void multiplayer_poll(void) {
                     multiplayer_resume_token, control.udp_port))
                 port_log("multiplayer: resumed session without UDP movement; using TCP fallback");
             multiplayer_battle_suspended = 0;
+            multiplayer_battle_peer_disconnected = 0;
             multiplayer_battle_grace_deadline_ms = 0;
             multiplayer_battle_disconnect_deferred = 0;
             multiplayer_battle_close_pending = 0;
@@ -2527,25 +2538,13 @@ static void multiplayer_poll(void) {
             port_log("multiplayer: resumed battle session with %s; keeping local battle state", control.role);
         } else if (control.kind == DW3_MP_CONTROL_PEER_DISCONNECTED) {
             if (multiplayer_battle_active) {
-                if (!multiplayer_battle_suspended) {
-                    int grace = control.has_grace_seconds ? control.grace_seconds : 60;
-                    multiplayer_battle_grace_deadline_ms = SDL_GetTicks() + (Uint64)grace * 1000;
-                    if (!multiplayer_role_defender && multiplayer_battle_pending_commit) {
-                        /* Finish the already-received authoritative action at its next
-                         * event boundary so its animation, state snapshot, and ACK do
-                         * not get stranded behind the reconnect pause. */
-                        multiplayer_battle_disconnect_deferred = 1;
-                        multiplayer_battle_input_lock(1);
-                        port_log("multiplayer: deferring peer-disconnect pause until received commit is applied turn=%u grace=%d seconds",
-                                 multiplayer_battle_commit.turn_id, grace);
-                        continue;
-                    }
-                    multiplayer_battle_suspended = 1;
-                    port_log("multiplayer: battle paused; peer reconnect grace=%d seconds", grace);
-                }
-                multiplayer_battle_remove_remote_model();
-                multiplayer_forget_field_proxy_after_battle_disconnect();
-                multiplayer_battle_input_lock(1);
+                int grace = control.has_grace_seconds ? control.grace_seconds : 60;
+                multiplayer_battle_peer_disconnected = 1;
+                multiplayer_battle_grace_deadline_ms = SDL_GetTicks() + (Uint64)grace * 1000;
+                multiplayer_battle_suspended = 0;
+                multiplayer_battle_disconnect_deferred = 0;
+                multiplayer_battle_input_lock(0);
+                port_log("multiplayer: peer left during battle; preserving slot=0x10 and continuing with 30-second turn skips; grace=%d seconds", grace);
                 continue;
             }
             if (multiplayer_battle_engine_active && multiplayer_battle_setup) {
@@ -2579,7 +2578,6 @@ static void multiplayer_poll(void) {
                     multiplayer_battle_suspended = 1;
                     port_log("multiplayer: local transport lost during battle; reconnect grace=60 seconds");
                 }
-                multiplayer_battle_remove_remote_model();
                 multiplayer_forget_field_proxy_after_battle_disconnect();
                 multiplayer_battle_input_lock(1);
                 if (multiplayer_started) dw3_mp_transport_stop();
@@ -2853,6 +2851,9 @@ static void multiplayer_poll(void) {
                                  control.battle_commit.passive_member, control.battle_commit.passive_context,
                                  control.battle_commit.passive_serial, control.battle_commit.passive_amount,
                                  control.battle_commit.status_events_present);
+                        port_log("multiplayer: received action total damage=%d targetRole=%d targetMember=%d",
+                                 control.battle_commit.damage_total, control.battle_commit.damage_role,
+                                 control.battle_commit.damage_member);
                     }
                 } else {
                     if (!multiplayer_role_defender || strcmp(control.role, "raider") != 0 ||
@@ -2860,6 +2861,8 @@ static void multiplayer_poll(void) {
                         control.turn_id != multiplayer_battle_commit_ack_turn_id ||
                         multiplayer_battle_commit_ack_received) continue;
                     multiplayer_battle_commit_ack_received = 1;
+                    multiplayer_battle_ack_hp_baseline(&multiplayer_battle_commit);
+                    multiplayer_battle_hold_hp_display = 0;
                     multiplayer_battle_clear_commit_transfer();
                     port_log("multiplayer: received commit ACK turn=%u", control.turn_id);
                 }
@@ -3197,12 +3200,39 @@ static int multiplayer_battle_reconcile_status_events(int screen_side, int membe
     return changed;
 }
 
+static void multiplayer_battle_capture_hp_baseline(uint32_t turn_id) {
+    int role, slot;
+    if (!multiplayer_role_defender) return;
+    for (role = 0; role < 2; role++) {
+        multiplayer_battle_hp_baseline_current[role] = fightstg_battle.state.current[role];
+        for (slot = 0; slot < DW3_MP_BATTLE_PARTY_MAX; slot++)
+            multiplayer_battle_hp_baseline[role][slot] = fightstg_battle.state.members[role][slot].hp;
+    }
+    multiplayer_battle_hp_baseline_turn = turn_id;
+    multiplayer_battle_hp_baseline_valid = 1;
+}
+
+static void multiplayer_battle_ack_hp_baseline(const Dw3MpBattleCommit *commit) {
+    int role, slot;
+    if (!multiplayer_role_defender || commit == NULL) return;
+    for (role = 0; role < 2; role++) {
+        multiplayer_battle_hp_baseline_current[role] = commit->current[role];
+        for (slot = 0; slot < DW3_MP_BATTLE_PARTY_MAX; slot++)
+            multiplayer_battle_hp_baseline[role][slot] = commit->members[role][slot].hp;
+    }
+    multiplayer_battle_hp_baseline_turn = commit->turn_id;
+    multiplayer_battle_hp_baseline_valid = 1;
+}
+
 static int multiplayer_battle_send_commit(void) {
     Dw3MpBattleCommit *commit = &multiplayer_battle_commit;
     char frame[DW3_MP_FRAME_MAX + 1];
     uint32_t sequence = multiplayer_battle_next_send_sequence();
     Uint64 now_ms = SDL_GetTicks();
     int already_waiting_for_ack = multiplayer_battle_waiting_for_commit_ack;
+    int32_t retry_damage_total = commit->damage_total;
+    int32_t retry_damage_role = commit->damage_role;
+    int32_t retry_damage_member = commit->damage_member;
     int role, slot;
 
     if (multiplayer_battle_commit_transfer_deadline_ms == 0) {
@@ -3253,6 +3283,24 @@ static int multiplayer_battle_send_commit(void) {
             multiplayer_battle_capture_status_events(target, screen_side, slot);
         }
     }
+    if (already_waiting_for_ack) {
+        /* Retries must carry the exact same aggregate result as the original commit. */
+        commit->damage_total = retry_damage_total;
+        commit->damage_role = retry_damage_role;
+        commit->damage_member = retry_damage_member;
+    } else if (multiplayer_battle_hp_baseline_valid &&
+               multiplayer_battle_hp_baseline_turn == multiplayer_battle_turn_id) {
+        int target_role = multiplayer_battle_turn_owner_defender ? 1 : 0;
+        int target_member = multiplayer_battle_hp_baseline_current[target_role];
+        int32_t before_hp, after_hp;
+        if (target_member < 0 || target_member >= DW3_MP_BATTLE_PARTY_MAX) target_member = 0;
+        before_hp = multiplayer_battle_hp_baseline[target_role][target_member];
+        after_hp = commit->members[target_role][target_member].hp;
+        commit->damage_total = before_hp > after_hp ? before_hp - after_hp : 0;
+        if (commit->damage_total > 9999) commit->damage_total = 9999;
+        commit->damage_role = target_role;
+        commit->damage_member = target_member;
+    }
     multiplayer_battle_commit_ack_turn_id = multiplayer_battle_turn_id;
     if (!already_waiting_for_ack) multiplayer_battle_commit_ack_received = 0;
     multiplayer_battle_waiting_for_commit_ack = 1;
@@ -3270,8 +3318,9 @@ static int multiplayer_battle_send_commit(void) {
     multiplayer_battle_note_sent(sequence);
     multiplayer_battle_commit_queue_failure_logged = 0;
     multiplayer_battle_commit_retry_ms = now_ms + 2000;
-    port_log("multiplayer: sent runtime commit turn=%u sequence=%u passive=%d role=%d member=%d context=%d serial=%u amount=%d ailment_events=%d",
-             multiplayer_battle_turn_id, sequence, commit->passive_type, commit->passive_role,
+    port_log("multiplayer: sent runtime commit turn=%u sequence=%u damageTotal=%d targetRole=%d targetMember=%d passive=%d role=%d member=%d context=%d serial=%u amount=%d ailment_events=%d",
+             multiplayer_battle_turn_id, sequence, commit->damage_total, commit->damage_role,
+             commit->damage_member, commit->passive_type, commit->passive_role,
              commit->passive_member, commit->passive_context, commit->passive_serial,
              commit->passive_amount, commit->status_events_present);
     return 1;
@@ -3398,6 +3447,17 @@ static void multiplayer_battle_apply_commit(void) {
             const Dw3MpBattleRuntimeMember *source = &multiplayer_battle_commit.members[role][slot];
             FightstgMember *target = &fightstg_battle.state.members[screen_side][slot];
             u8 previous_status = target->status;
+            if (multiplayer_battle_commit.damage_total > 0 &&
+                multiplayer_battle_commit.damage_role == role &&
+                multiplayer_battle_commit.damage_member == slot &&
+                multiplayer_battle_last_applied_commit_valid) {
+                int expected_hp = multiplayer_battle_last_applied_commit.members[role][slot].hp -
+                    multiplayer_battle_commit.damage_total;
+                if (expected_hp < 0) expected_hp = 0;
+                if (expected_hp != source->hp)
+                    port_log("multiplayer: combo HP loss differs from final snapshot role=%d member=%d expected=%d authoritative=%d; applying authoritative snapshot",
+                             role, slot, expected_hp, source->hp);
+            }
             target->digimon = (s16)source->species;
             target->base_digimon = (s16)source->base_species;
             target->hp = (s16)source->hp;
@@ -3440,8 +3500,9 @@ static void multiplayer_battle_apply_commit(void) {
     multiplayer_battle_passive_waiting_commit = 0;
     multiplayer_battle_waiting_commit = 0;
     multiplayer_battle_waiting_for_forced_switch_commit = 0;
-    port_log("multiplayer: applied runtime commit turn=%u; queuing ACK",
-             multiplayer_battle_commit.turn_id);
+    port_log("multiplayer: applied runtime commit turn=%u totalDamage=%d targetRole=%d targetMember=%d; queuing ACK",
+             multiplayer_battle_commit.turn_id, multiplayer_battle_commit.damage_total,
+             multiplayer_battle_commit.damage_role, multiplayer_battle_commit.damage_member);
 }
 
 /* The remote side's current combatant is rendered in model slot 0x10. A peer
@@ -3466,15 +3527,6 @@ static void multiplayer_battle_sync_remote_model(void) {
     }
     params = slots->get_params(slots, 0x10);
     if (params != NULL) params->layers[0].shown = 1;
-}
-
-static void multiplayer_battle_remove_remote_model(void) {
-    FightstgSlots *slots = (FightstgSlots *)heap_objects.find(0x14, -1, -1);
-    if (slots == NULL) return;
-    if (slots->get_model_id(slots, 0x10) != 0) {
-        slots->remove(slots, 0x10);
-        port_log("multiplayer: removed disconnected peer battle model slot=0x10");
-    }
 }
 
 /* The field proxy belongs to the old map heap by the time a PvP disconnect is
@@ -3555,9 +3607,19 @@ int def_multiplayer_battle_before_event(int next_event_type, int next_event_side
             multiplayer_battle_turn_dirty = 0;
         }
         if (multiplayer_battle_waiting_for_commit_ack) {
-            if (!multiplayer_battle_commit_ack_received) return 0;
+            if (multiplayer_battle_peer_disconnected) {
+                multiplayer_battle_waiting_for_commit_ack = 0;
+                multiplayer_battle_commit_ack_received = 0;
+                multiplayer_battle_commit_transfer_deadline_ms = 0;
+                multiplayer_battle_commit_retry_ms = 0;
+                multiplayer_battle_capture_hp_baseline(multiplayer_battle_turn_id);
+                multiplayer_battle_hold_hp_display = 0;
+                port_log("multiplayer: continuing Defender turn without peer ACK after disconnect turn=%u",
+                         multiplayer_battle_turn_id);
+            } else if (!multiplayer_battle_commit_ack_received) return 0;
             multiplayer_battle_waiting_for_commit_ack = 0;
             multiplayer_battle_commit_ack_received = 0;
+            multiplayer_battle_hold_hp_display = 0;
             multiplayer_battle_waiting_for_forced_switch_commit = 0;
         }
         return 1;
@@ -3578,6 +3640,12 @@ int def_multiplayer_battle_before_event(int next_event_type, int next_event_side
     if (multiplayer_battle_waiting_for_forced_switch_commit) {
         multiplayer_battle_waiting_commit = 1;
         multiplayer_battle_waiting_for_next_turn = 1;
+    }
+    if (multiplayer_battle_peer_disconnected && !multiplayer_battle_pending_commit) {
+        multiplayer_battle_waiting_commit = 0;
+        multiplayer_battle_waiting_for_forced_switch_commit = 0;
+        multiplayer_battle_passive_waiting_commit = 0;
+        multiplayer_battle_hold_hp_display = 0;
     }
     if (multiplayer_battle_waiting_commit) {
         if (!multiplayer_battle_pending_commit) return 0;
@@ -3613,6 +3681,14 @@ int def_multiplayer_battle_before_event(int next_event_type, int next_event_side
         }
     }
     multiplayer_battle_sync_remote_model();
+    if (multiplayer_battle_pending_commit_ack && multiplayer_battle_peer_disconnected &&
+        multiplayer_battle_pending_ko_message_mask == 0) {
+        multiplayer_battle_pending_commit_ack = 0;
+        multiplayer_battle_pending_commit_ack_turn_id = 0;
+        multiplayer_battle_commit_transfer_deadline_ms = 0;
+        multiplayer_battle_commit_retry_ms = 0;
+        multiplayer_battle_hold_hp_display = 0;
+    }
     if (multiplayer_battle_pending_commit_ack) {
         int event_side = (next_event_side >> 4) & 1;
         if (next_event_type == 0x14 && next_event_member >= 0 && next_event_member <
@@ -3626,8 +3702,9 @@ int def_multiplayer_battle_before_event(int next_event_type, int next_event_side
         return 0;
     }
     if (multiplayer_battle_timeout_waiting_next_turn && !multiplayer_battle_pending_turn) return 0;
-    if (multiplayer_battle_passive_waiting_commit) return 0;
+    if (multiplayer_battle_passive_waiting_commit && !multiplayer_battle_peer_disconnected) return 0;
     return multiplayer_battle_pending_turn || multiplayer_battle_result_pending ||
+        (multiplayer_battle_peer_disconnected && !multiplayer_role_defender && next_event_type == 2) ||
         multiplayer_battle_disconnect_expired ||
         (!multiplayer_battle_passive_waiting_commit && (next_event_type == 5 || next_event_type == 6));
 }
@@ -3663,6 +3740,8 @@ void def_multiplayer_battle_after_event_take(int *event_type) {
         multiplayer_battle_turn_owner_defender = owner_defender;
         multiplayer_battle_turn_id = turn_id;
         multiplayer_battle_turn_dirty = 1;
+        multiplayer_battle_hold_hp_display = 1;
+        multiplayer_battle_capture_hp_baseline(turn_id);
         multiplayer_battle_waiting_for_next_turn = 0;
         multiplayer_battle_local_command_sent = 0;
         multiplayer_battle_outgoing_turn_defender = owner_defender;
@@ -3678,7 +3757,30 @@ void def_multiplayer_battle_after_event_take(int *event_type) {
     } else {
         int owner_defender;
         int side;
-        if (!multiplayer_battle_pending_turn) return;
+        if (!multiplayer_battle_pending_turn) {
+            if (!multiplayer_battle_peer_disconnected) return;
+            if (multiplayer_battle_timeout_waiting_next_turn) {
+                multiplayer_battle_timeout_waiting_next_turn = 0;
+                return;
+            }
+            if (*event_type != 2) return;
+            multiplayer_battle_turn_id++;
+            if (multiplayer_battle_turn_id == 0) multiplayer_battle_turn_id = 1;
+            multiplayer_battle_turn_owner_defender = 0;
+            multiplayer_battle_turn_dirty = 0;
+            multiplayer_battle_waiting_for_next_turn = 0;
+            multiplayer_battle_local_command_sent = 0;
+            multiplayer_battle_timeout_waiting_next_turn = 0;
+            multiplayer_battle_hold_hp_display = 0;
+            multiplayer_battle_outgoing_turn_member = fightstg_battle.state.current[0];
+            multiplayer_battle_outgoing_turn_id = multiplayer_battle_turn_id;
+            multiplayer_battle_outgoing_turn_defender = 0;
+            multiplayer_battle_pending_outgoing_turn =
+                !multiplayer_battle_send_turn(0, multiplayer_battle_outgoing_turn_member, multiplayer_battle_turn_id);
+            port_log("multiplayer: surviving Raider takes local turn=%u while Defender is disconnected",
+                     multiplayer_battle_turn_id);
+            return;
+        }
         owner_defender = multiplayer_battle_pending_turn_defender;
         side = owner_defender ? 1 : 0; /* Raider's local side 0; remote Defender side 1. */
         fightstg_battle.state.current[side] = multiplayer_battle_pending_turn_member;
@@ -3989,7 +4091,7 @@ void def_multiplayer_battle_publish_result(int result) {
         multiplayer_battle_turn_dirty = 0;
     }
     if (multiplayer_battle_waiting_for_commit_ack) {
-        if (!multiplayer_battle_commit_ack_received) return;
+        if (!multiplayer_battle_peer_disconnected && !multiplayer_battle_commit_ack_received) return;
         multiplayer_battle_waiting_for_commit_ack = 0;
         multiplayer_battle_commit_ack_received = 0;
     }
@@ -4412,13 +4514,19 @@ int def_multiplayer_battle_frame(void) {
          SDL_GetTicks() >= multiplayer_battle_grace_deadline_ms)) {
         multiplayer_battle_disconnect_deferred = 0;
         multiplayer_battle_suspended = 1;
-        multiplayer_battle_remove_remote_model();
         multiplayer_forget_field_proxy_after_battle_disconnect();
         multiplayer_battle_input_lock(1);
         port_log("multiplayer: pausing after received commit boundary and ACK attempt grace_deadline_reached=%d",
                  SDL_GetTicks() >= multiplayer_battle_grace_deadline_ms);
     }
-    if (!multiplayer_battle_active || !multiplayer_battle_suspended) return 0;
+    if (!multiplayer_battle_active) return 0;
+    if (multiplayer_battle_peer_disconnected && !multiplayer_battle_suspended &&
+        now_ms >= multiplayer_battle_grace_deadline_ms) {
+        multiplayer_battle_suspended = 1;
+        multiplayer_battle_input_lock(1);
+        port_log("multiplayer: disconnect grace expired after continuing timed turns; ending battle without a winner");
+    }
+    if (!multiplayer_battle_suspended) return 0;
     now_ms = SDL_GetTicks();
     if (now_ms < multiplayer_battle_grace_deadline_ms) return 1;
     multiplayer_battle_suspended = 0;
@@ -4557,6 +4665,7 @@ void def_multiplayer_battle_finish(void) {
     multiplayer_battle_active = 0;
     multiplayer_battle_setup = 0;
     multiplayer_battle_suspended = 0;
+    multiplayer_battle_peer_disconnected = 0;
     multiplayer_battle_abort_pending = 0;
     multiplayer_battle_disconnect_expired = 0;
     multiplayer_battle_abort_event_queued = 0;

@@ -24,9 +24,12 @@ public sealed class BattleTurnTimerService(
 
                 try
                 {
-                    await Task.WhenAll(
-                        update.First.SendJsonAsync(message, stoppingToken),
-                        update.Second.SendJsonAsync(message, stoppingToken));
+                    var sends = new List<Task>(2);
+                    if (update.First.Socket.State == WebSocketState.Open)
+                        sends.Add(update.First.SendJsonAsync(message, stoppingToken));
+                    if (update.Second.Socket.State == WebSocketState.Open)
+                        sends.Add(update.Second.SendJsonAsync(message, stoppingToken));
+                    if (sends.Count > 0) await Task.WhenAll(sends);
                     if (update.Type == "raid.battle.timeout")
                         logger.LogInformation(
                             "PvP turn timed out and was skipped: battleId={BattleId}, turnId={TurnId}, ownerRole={OwnerRole}",

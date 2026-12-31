@@ -838,3 +838,10 @@ The server now owns a 30-second timer for each authoritative battle turn and bro
 Docker builds completed for the Windows client/launcher .181 and the self-contained Windows server executable. Client ZIP SHA-256: `cd106b70f8bb9927411de2620f1cb74d79ca81bbab8d30f2bf3d07019072397b`; symbols ZIP: `33184c7453c38dfc1284778a2d89af508129822773c648be81d305c6f2130d7c`; server EXE: `d3d1143b7ea2e9cfaaa4c8f0f229de84ddd2a66c41d92bd14770579d37ff785e`. Client and server artifacts are staged in `import-artifacts/windows/client-0.0.181/` and `multiplayer/server/artifacts/win-x64/`. Server publish and client compile/package checks passed. Manual two-Windows timeout testing remains pending. No Android APK was built and the VPS has not yet been deployed; older Android builds cannot consume the new timeout event yet.
 
 Still pending: investigate the attacking-client crash when its peer force-closes during an attack/commit, across both roles. The Player Raider Inn-cancel rule and one-hour cooldown after a completed Defender battle remain pending Alex's approval; AI Raider is excluded. Decide whether a disconnect-aborted battle counts toward that cooldown before implementing those approved rules.
+
+
+## PvP aggregate damage commit — Windows 0.0.186
+
+A completed attack/combo reports one aggregate effective HP loss with the existing authoritative runtime snapshot. The receiver applies the snapshot only after server relay, while both clients hold the displayed HP bars through commit/ACK so predicted HP does not appear authoritative early. The current TCP battle relay is unchanged; movement UDP and server code are unchanged.
+
+Built in Docker for Windows x86_64: client 0.0.186. ZIP SHA-256 078b9fed2043405218a8425df5d8e7fded0b790d5581a2d2cd9370121d940cc6; symbols 06ff10983c303f6d5a6074dca5b08cea247603d18265cb8e2940def5890b7916; game EXE 87b46d12c5d21e832a52294d92aaf1398135134d403e83bf6e4bbfc116a90aaa. Files are staged under import-artifacts/windows/client-0.0.186/ and import-artifacts/windows/. Windows package/ZIP checks passed. No Android build or PvP gameplay retest yet.

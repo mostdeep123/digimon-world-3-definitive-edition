@@ -117,6 +117,9 @@ typedef struct Dw3MpBattleCommit {
     int32_t passive_context; /* 0: gear regen, 0xBD: technique regen */
     uint32_t passive_serial;
     int32_t passive_amount;
+    int32_t damage_total;  /* Effective HP removed from the active target during this action result. */
+    int32_t damage_role;   /* 0: Defender, 1: Raider. */
+    int32_t damage_member;
     int status_events_present;
     Dw3MpBattleRuntimeMember members[2][DW3_MP_BATTLE_PARTY_MAX];
 } Dw3MpBattleCommit;

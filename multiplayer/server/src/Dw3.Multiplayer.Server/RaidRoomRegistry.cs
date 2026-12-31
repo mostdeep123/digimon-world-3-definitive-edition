@@ -251,7 +251,8 @@ public sealed class RaidRoomRegistry
                 other.BattleActive = true;
                 if (_battleTurnTimers.TryGetValue(peer, out var timer))
                 {
-                    if (type == "raid.battle.turn" && peer.Role == "defender" && battleId != 0 && turnId != 0 &&
+                    var survivingPeerTurn = other.ResumeUntilUtc is DateTime resumeUntil && resumeUntil > DateTime.UtcNow;
+                    if (type == "raid.battle.turn" && (peer.Role == "defender" || survivingPeerTurn) && battleId != 0 && turnId != 0 &&
                         (ownerRole is "defender" or "raider") &&
                         (timer.BattleId != battleId || timer.TurnId != turnId))
                     {
@@ -314,7 +315,11 @@ public sealed class RaidRoomRegistry
                 if (!_matches.TryGetValue(timer.First, out var second) || !ReferenceEquals(second, timer.Second) ||
                     !_matches.TryGetValue(timer.Second, out var first) || !ReferenceEquals(first, timer.First))
                     continue;
-                if (timer.First.Socket.State != WebSocketState.Open || timer.Second.Socket.State != WebSocketState.Open)
+                var firstOpen = timer.First.Socket.State == WebSocketState.Open;
+                var secondOpen = timer.Second.Socket.State == WebSocketState.Open;
+                var firstSuspended = timer.First.ResumeUntilUtc is DateTime firstUntil && firstUntil > nowUtc;
+                var secondSuspended = timer.Second.ResumeUntilUtc is DateTime secondUntil && secondUntil > nowUtc;
+                if ((!firstOpen && !firstSuspended) || (!secondOpen && !secondSuspended) || (!firstOpen && !secondOpen))
                 {
                     PauseTurnTimer(timer, nowUtc);
                     continue;
@@ -393,7 +398,6 @@ public sealed class RaidRoomRegistry
                 /* The disconnected UDP endpoint and its live peer endpoint must both
                  * be removed. A resumed pair binds fresh endpoints after reconnect. */
                 RemoveUdpEndpointLocked(other);
-                if (_battleTurnTimers.TryGetValue(peer, out var timer)) PauseTurnTimer(timer, DateTime.UtcNow);
                 peer.ResumeUntilUtc = DateTime.UtcNow.AddSeconds(60);
                 _resumeTokens[peer.ResumeToken] = peer;
                 return (other.Socket.State == WebSocketState.Open ? other : null, true);

@@ -530,6 +530,9 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
             int32_t passive_member = 0;
             int32_t passive_context = 0;
             int32_t passive_amount = 0;
+            int32_t damage_total = 0;
+            int32_t damage_role = 0;
+            int32_t damage_member = 0;
             uint32_t passive_serial = 0;
             static const char *const commit_keys[6] = {"p0", "p1", "p2", "p3", "p4", "p5"};
             static const char *const status_keys[6] = {"a0", "a1", "a2", "a3", "a4", "a5"};
@@ -575,6 +578,18 @@ int dw3_mp_parse_frame(const char *frame, size_t frame_len, Dw3MpControl *out) {
             commit->passive_context = passive_context;
             commit->passive_serial = passive_serial;
             commit->passive_amount = passive_amount;
+            if (json_key_present(frame, frame_len, "damageTotal") ||
+                json_key_present(frame, frame_len, "damageRole") ||
+                json_key_present(frame, frame_len, "damageMember")) {
+                if (!json_i32_value(frame, frame_len, "damageTotal", &damage_total) ||
+                    !json_i32_value(frame, frame_len, "damageRole", &damage_role) ||
+                    !json_i32_value(frame, frame_len, "damageMember", &damage_member) ||
+                    damage_total < 0 || damage_total > 9999 || damage_role < 0 || damage_role > 1 ||
+                    damage_member < 0 || damage_member >= DW3_MP_BATTLE_PARTY_MAX) return -1;
+            }
+            commit->damage_total = damage_total;
+            commit->damage_role = damage_role;
+            commit->damage_member = damage_member;
             for (i = 0; i < 6; i++) {
                 int32_t values[DW3_MP_BATTLE_RUNTIME_VALUE_COUNT];
                 if (!json_i32_array_value(frame, frame_len, commit_keys[i], values, DW3_MP_BATTLE_RUNTIME_VALUE_COUNT) ||
@@ -814,14 +829,17 @@ int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_
                                        commit->passive_member >= DW3_MP_BATTLE_PARTY_MAX ||
                                        (commit->passive_context != 0 && commit->passive_context != 0xBD) ||
                                        commit->passive_serial == 0 || commit->passive_amount < 0 ||
-                                       commit->passive_amount > 9999))) return -1;
+                                       commit->passive_amount > 9999)) ||
+        commit->damage_total < 0 || commit->damage_total > 9999 ||
+        commit->damage_role < 0 || commit->damage_role > 1 ||
+        commit->damage_member < 0 || commit->damage_member >= DW3_MP_BATTLE_PARTY_MAX) return -1;
     written = snprintf(out, out_size,
-                       "{\"type\":\"raid.battle.commit\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"defender\",\"current\":[%d,%d],\"passiveType\":%d,\"passiveRole\":%d,\"passiveMember\":%d,\"passiveContext\":%d,\"passiveSerial\":%u,\"passiveAmount\":%d",
+                       "{\"type\":\"raid.battle.commit\",\"battleId\":%u,\"sequence\":%u,\"turnId\":%u,\"role\":\"defender\",\"current\":[%d,%d],\"passiveType\":%d,\"passiveRole\":%d,\"passiveMember\":%d,\"passiveContext\":%d,\"passiveSerial\":%u,\"passiveAmount\":%d,\"damageTotal\":%d,\"damageRole\":%d,\"damageMember\":%d",
                        commit->battle_id, commit->sequence, commit->turn_id,
                        commit->current[0], commit->current[1], commit->passive_type,
                        commit->passive_role, commit->passive_member, commit->passive_context,
-                       commit->passive_serial,
-                       commit->passive_amount);
+                       commit->passive_serial, commit->passive_amount,
+                       commit->damage_total, commit->damage_role, commit->damage_member);
     if (written <= 0 || (size_t)written >= out_size) return -1;
     used = (size_t)written;
     for (side = 0; side < 2; side++) {

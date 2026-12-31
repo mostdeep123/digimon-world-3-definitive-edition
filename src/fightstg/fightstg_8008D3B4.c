@@ -3026,6 +3026,7 @@ void *fightstg_idle_camera_create(void);
 #ifdef PC_PORT
 static void fightstg_sheet_cut(void);
 static void fightstg_p4_scene_cut(void);
+static s32 fightstg_p4_immediate_next_enter;
 #endif
 
 void fightstg_command_update(FightstgCommand *obj, FightstgCommandData *data) {
@@ -3402,6 +3403,7 @@ int fightstg_command_set_phase(s32 phase) {
         }
         fightstg_p4_scene_cut();
         fightstg_sheet_cut();
+        fightstg_p4_immediate_next_enter = 1;
         port_log("multiplayer: rebuilt local forced-switch UI before opening KO replacement phase");
     }
 #endif
@@ -4258,6 +4260,7 @@ static void fightstg_p4_keys_init_text(void) {
 }
 
 static void fightstg_p4_scene_cut(void) {
+    fightstg_p4_immediate_next_enter = 0;
     fightstg_p4_restore_3d_offset();
     fightstg_p4_preview_cleanup();
     fightstg_p4_status_hide_windows();
@@ -4281,6 +4284,24 @@ static void fightstg_p4_scene_cut(void) {
 }
 
 static void fightstg_p4_scene_enter(void) {
+    if (fightstg_p4_immediate_next_enter) {
+        fightstg_p4_immediate_next_enter = 0;
+        fightstg_p4.info_restore = 0;
+        fightstg_p4.status_open = 0;
+        fightstg_p4.status_t = 0;
+        fightstg_p4.status_page = 0;
+        fightstg_p4.leaf_t = 0;
+        fightstg_p4.active_menu = 0;
+        fightstg_p4.sel_pop = 0;
+        fightstg_p4.last_sel_seen = -1;
+        fightstg_p4.cache_n = 0;
+        fightstg_p4.phase = P4_OPEN;
+        fightstg_p4.fade = 0;
+        fightstg_p4.burst = P4_BURST_MAX;
+        fightstg_p4.cam_on = 1;
+        fightstg_p4.hud_hidden = 1;
+        return;
+    }
     if (fightstg_p4.cam_on) {
         if (fightstg_p4.phase != P4_SWAP_MODEL) {
             fightstg_p4.phase = P4_OPEN;
