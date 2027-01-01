@@ -565,6 +565,16 @@ void wfightmn_main_update(WfightmnMain *obj, WfightmnMainData *data) {
                 obj->base.substep++;
                 break;
             case 5:
+#ifdef PC_PORT
+                /* In PvP the other peer may own the first event, leaving this
+                 * client's command controller idle (phase 0). Initialize its HUD
+                 * now, after both rosters are ready, so its HP display and commit
+                 * ACK callback exist before the first PLEASE WAIT state. */
+                if (def_multiplayer_battle_is_pvp()) {
+                    fightstg_command_set_phase(1);
+                    port_log("multiplayer: initialized battle HUD before first PvP turn");
+                }
+#endif
                 if (obj->base.timer != 0) {
                     fightstg_events_add_enemy_turn(0);
                     fightstg_events_add_party_turn(fightstg_events.get_delay(0, 0) / 2);

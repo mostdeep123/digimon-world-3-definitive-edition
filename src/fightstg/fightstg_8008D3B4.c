@@ -3053,6 +3053,13 @@ void fightstg_command_update(FightstgCommand *obj, FightstgCommandData *data) {
     case OBJECT_STATE_RUN:
 #ifdef PC_PORT
         fightstg_bm_in_menu = obj->base.step == 2;
+        /* The wait branch returns before step 2's normal setup creates the HUD.
+         * The HUD owns authoritative HP-bar interpolation and the multiplayer
+         * commit ACK callback, so create it even while this client waits for its
+         * first turn or for a peer action to commit. */
+        if (obj->base.step == 2 && data->children[0] == NULL) {
+            data->children[0] = fightstg_hud_create();
+        }
         /* PLEASE WAIT owns the whole action UI while the other player acts. Close any open command/submenu object and
          * reset the menu controller to its opening state; it will build a fresh menu only after the local turn returns.
          * This prevents a TECH/ITEM panel from surviving under the wait notice with its input already locked. */

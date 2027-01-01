@@ -169,6 +169,12 @@ static int multiplayer_battle_hp_bar_sync_pending;
 static int multiplayer_battle_hp_bar_force_snap_pending;
 static int multiplayer_battle_commit_publish_started;
 static int multiplayer_battle_commit_hp_bar_applied;
+static uint32_t multiplayer_battle_hp_bar_confirmed_commit_id;
+static unsigned int multiplayer_battle_hp_bar_confirmed_mask;
+static unsigned int multiplayer_battle_hp_bar_callback_count;
+static int multiplayer_battle_hp_bar_actual_member[2];
+static int multiplayer_battle_hp_bar_actual_hp[2];
+static int multiplayer_battle_hp_bar_actual_moving[2];
 static Uint64 multiplayer_battle_commit_hp_bar_deadline_ms;
 static int multiplayer_battle_defender_override_commit;
 static int multiplayer_battle_passive_waiting_commit;
@@ -978,18 +984,30 @@ void def_multiplayer_battle_hp_bars_updated(int member0, int hp0, int moving0,
     int screen_member[2] = {member0, member1};
     int screen_hp[2] = {hp0, hp1};
     int screen_moving[2] = {moving0, moving1};
+    unsigned int confirmed_mask = 0;
     int role;
     if (!multiplayer_battle_pending_commit_ack || multiplayer_battle_commit_hp_bar_applied) return;
+    /* Read the active commit here, on the same frame that the HUD reports its
+     * bars. A cached token in FightstgHud can lag behind a replacement HUD or
+     * an ACK retry and leave both clients waiting forever. */
+    multiplayer_battle_hp_bar_confirmed_commit_id = multiplayer_battle_pending_commit_ack_id;
+    multiplayer_battle_hp_bar_callback_count++;
     for (role = 0; role < 2; role++) {
         int screen_side = multiplayer_role_defender ? role : 1 - role;
-        if (screen_member[screen_side] != multiplayer_battle_last_applied_commit.current[role] ||
-            screen_hp[screen_side] != multiplayer_battle_last_applied_commit.remaining_hp[role] ||
-            screen_moving[screen_side]) return;
+        multiplayer_battle_hp_bar_actual_member[screen_side] = screen_member[screen_side];
+        multiplayer_battle_hp_bar_actual_hp[screen_side] = screen_hp[screen_side];
+        multiplayer_battle_hp_bar_actual_moving[screen_side] = screen_moving[screen_side];
+        if (screen_member[screen_side] == multiplayer_battle_last_applied_commit.current[role] &&
+            screen_hp[screen_side] == multiplayer_battle_last_applied_commit.remaining_hp[role] &&
+            !screen_moving[screen_side])
+            confirmed_mask |= 1u << role;
     }
+    multiplayer_battle_hp_bar_confirmed_mask = confirmed_mask;
+    if (confirmed_mask != 0x3u) return;
     multiplayer_battle_commit_hp_bar_applied = 1;
     multiplayer_battle_commit_hp_bar_deadline_ms = 0;
-    port_log("multiplayer: HUD finished authoritative HP bar lerps before commit ACK turn=%u remainingHp(defender)=%d remainingHp(raider)=%d",
-             multiplayer_battle_pending_commit_ack_turn_id,
+    port_log("multiplayer: HUD confirmed both authoritative HP bars for commitId=%u before commit ACK turn=%u remainingHp(defender)=%d remainingHp(raider)=%d",
+             multiplayer_battle_pending_commit_ack_id, multiplayer_battle_pending_commit_ack_turn_id,
              multiplayer_battle_last_applied_commit.remaining_hp[0],
              multiplayer_battle_last_applied_commit.remaining_hp[1]);
 }
@@ -2548,6 +2566,28 @@ int def_multiplayer_raider_is_remote_target_actor(const void *actor) {
     return actor != NULL && actor == multiplayer_remote_target_actor;
 }
 
+static int multiplayer_battle_disconnect_before_first_turn(void) {
+    return multiplayer_battle_engine_active && !multiplayer_battle_setup &&
+        multiplayer_battle_turn_id == 0 && !multiplayer_battle_pending_turn &&
+        !multiplayer_battle_pending_command && !multiplayer_battle_pending_outgoing_turn &&
+        !multiplayer_battle_local_command_sent && !multiplayer_battle_waiting_for_commit_ack &&
+        !multiplayer_battle_pending_commit_ack && !multiplayer_battle_pending_commit;
+}
+
+static void multiplayer_battle_abort_disconnected_start(const char *source) {
+    multiplayer_battle_active = 0;
+    multiplayer_battle_suspended = 0;
+    multiplayer_battle_peer_disconnected = 0;
+    multiplayer_battle_disconnect_deferred = 0;
+    multiplayer_battle_disconnect_expired = 1;
+    multiplayer_battle_abort_pending = 1;
+    multiplayer_battle_abort_event_queued = 0;
+    multiplayer_battle_grace_deadline_ms = 0;
+    multiplayer_battle_input_lock(1);
+    port_log("multiplayer: %s disconnected before first PvP turn; aborting battle transition without a winner",
+             source != NULL ? source : "peer");
+}
+
 static void multiplayer_poll(void) {
     char text[DW3_MP_FRAME_MAX + 1];
     Dw3MpControl control;
@@ -2702,6 +2742,10 @@ static void multiplayer_poll(void) {
                 multiplayer_battle_commit_retry_ms = 0;
             port_log("multiplayer: resumed battle session with %s; keeping local battle state", control.role);
         } else if (control.kind == DW3_MP_CONTROL_PEER_DISCONNECTED) {
+            if (multiplayer_battle_disconnect_before_first_turn()) {
+                multiplayer_battle_abort_disconnected_start("peer");
+                continue;
+            }
             if (multiplayer_battle_active) {
                 int grace = control.has_grace_seconds ? control.grace_seconds : 60;
                 multiplayer_battle_peer_disconnected = 1;
@@ -2726,6 +2770,15 @@ static void multiplayer_poll(void) {
             if (multiplayer_role_defender) port_log("multiplayer: Defender reconnecting to matchmaking");
             multiplayer_stop();
         } else if (control.kind == DW3_MP_CONTROL_TRANSPORT_DISCONNECTED) {
+            if (multiplayer_battle_disconnect_before_first_turn()) {
+                multiplayer_battle_abort_disconnected_start("local transport");
+                multiplayer_forget_field_proxy_after_battle_disconnect();
+                if (multiplayer_started) dw3_mp_transport_stop();
+                multiplayer_started = 0;
+                multiplayer_boot_checked = 0;
+                multiplayer_retry_after_ms = SDL_GetTicks() + 2000;
+                continue;
+            }
             if (multiplayer_battle_active) {
                 if (!multiplayer_battle_suspended) {
                     multiplayer_battle_grace_deadline_ms = SDL_GetTicks() + 60000;
@@ -4055,6 +4108,12 @@ static void multiplayer_battle_apply_commit(void) {
     multiplayer_battle_hp_bar_sync_pending = 1;
     multiplayer_battle_hp_bar_force_snap_pending = 0;
     multiplayer_battle_commit_hp_bar_applied = hp_snapshot_unchanged;
+    multiplayer_battle_hp_bar_confirmed_commit_id = 0;
+    multiplayer_battle_hp_bar_confirmed_mask = 0;
+    multiplayer_battle_hp_bar_callback_count = 0;
+    multiplayer_battle_hp_bar_actual_member[0] = multiplayer_battle_hp_bar_actual_member[1] = -1;
+    multiplayer_battle_hp_bar_actual_hp[0] = multiplayer_battle_hp_bar_actual_hp[1] = -1;
+    multiplayer_battle_hp_bar_actual_moving[0] = multiplayer_battle_hp_bar_actual_moving[1] = -1;
     multiplayer_battle_commit_hp_bar_deadline_ms = 0;
     multiplayer_battle_passive_waiting_commit = 0;
     multiplayer_battle_waiting_commit = 0;
@@ -5240,8 +5299,9 @@ int def_multiplayer_battle_frame(void) {
         !multiplayer_battle_passive_commit_animation_complete()) {
         if (multiplayer_battle_commit_hp_bar_deadline_ms == 0) {
             multiplayer_battle_commit_hp_bar_deadline_ms = now_ms + 5000;
-            port_log("multiplayer: waiting for authoritative HUD HP bars before commit ACK turn=%u",
-                     multiplayer_battle_pending_commit_ack_turn_id);
+            port_log("multiplayer: waiting for authoritative HUD HP bars before commit ACK turn=%u commitId=%u",
+                     multiplayer_battle_pending_commit_ack_turn_id,
+                     multiplayer_battle_pending_commit_ack_id);
         } else if (now_ms >= multiplayer_battle_commit_hp_bar_deadline_ms) {
             if (multiplayer_battle_commit_transfer_deadline_ms == 0) {
                 multiplayer_battle_commit_transfer_deadline_ms = now_ms + 60000;
@@ -5251,8 +5311,23 @@ int def_multiplayer_battle_frame(void) {
             multiplayer_battle_hp_bar_force_snap_pending = 1;
             multiplayer_battle_hp_bar_sync_pending = 1;
             multiplayer_battle_commit_hp_bar_deadline_ms = now_ms + 5000;
-            port_log("multiplayer: authoritative HUD HP lerp stalled; requesting exact bar snap before commit ACK turn=%u",
-                     multiplayer_battle_pending_commit_ack_turn_id);
+            if (multiplayer_battle_hp_bar_callback_count == 0) {
+                port_log("multiplayer: HUD callback has not run for pending commitId=%u; requesting exact bar snap before commit ACK turn=%u",
+                         multiplayer_battle_pending_commit_ack_id,
+                         multiplayer_battle_pending_commit_ack_turn_id);
+            } else {
+                port_log("multiplayer: HUD bars still differ for commitId=%u lastCallbackCommitId=%u confirmedMask=0x%X actual(member,hp,moving) screen0=%d,%d,%d screen1=%d,%d,%d expected(member,hp) screen0=%d,%d screen1=%d,%d; requesting exact bar snap",
+                         multiplayer_battle_pending_commit_ack_id,
+                         multiplayer_battle_hp_bar_confirmed_commit_id,
+                         multiplayer_battle_hp_bar_confirmed_mask,
+                         multiplayer_battle_hp_bar_actual_member[0], multiplayer_battle_hp_bar_actual_hp[0],
+                         multiplayer_battle_hp_bar_actual_moving[0], multiplayer_battle_hp_bar_actual_member[1],
+                         multiplayer_battle_hp_bar_actual_hp[1], multiplayer_battle_hp_bar_actual_moving[1],
+                         multiplayer_battle_last_applied_commit.current[multiplayer_role_defender ? 0 : 1],
+                         multiplayer_battle_last_applied_commit.remaining_hp[multiplayer_role_defender ? 0 : 1],
+                         multiplayer_battle_last_applied_commit.current[multiplayer_role_defender ? 1 : 0],
+                         multiplayer_battle_last_applied_commit.remaining_hp[multiplayer_role_defender ? 1 : 0]);
+            }
         }
     }
     if (multiplayer_battle_pending_commit_ack && multiplayer_battle_pending_ko_message_mask == 0 &&
