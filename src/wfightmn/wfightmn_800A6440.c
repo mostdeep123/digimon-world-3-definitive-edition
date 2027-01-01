@@ -1655,6 +1655,8 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
     static int pvp_ko_switch_menu_retry_logged;
     static int pvp_ko_peer_animation_wait_logged;
     static int pvp_ko_message_completed;
+    static u64 pvp_ko_script_started_ms;
+    static int pvp_ko_script_watchdog_active;
 #endif
 
     switch (obj->base.substep) {
@@ -1664,6 +1666,8 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
         pvp_ko_switch_menu_retry_logged = 0;
         pvp_ko_peer_animation_wait_logged = 0;
         pvp_ko_message_completed = 0;
+        pvp_ko_script_started_ms = 0;
+        pvp_ko_script_watchdog_active = 0;
 #endif
         ev = &fightstg_events.events[fightstg_events.taken];
 #ifdef PC_PORT
@@ -1710,6 +1714,8 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
                 data->wait.script->hit_sound = 0x1A;
                 data->wait.script->stage = -1;
                 data->wait.script->results[3] = 2;
+                pvp_ko_script_started_ms = SDL_GetTicks();
+                pvp_ko_script_watchdog_active = 1;
             }
             obj->base.set_substep(obj, 8);
             break;
@@ -1720,7 +1726,26 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
         obj->base.substep++;
         break;
     case 8:
+#ifdef PC_PORT
+        /* A peer KO reaction script can remain alive indefinitely for a model
+         * whose enemy-side reaction never reaches its terminator. The recipient
+         * then never sees the KO text or sends the presentation ACK. Keep the
+         * normal animation when it completes, but release a stalled PvP script
+         * so the KO message/ACK and mandatory switch can continue. */
+        if (def_multiplayer_battle_is_pvp() && pvp_ko_script_watchdog_active &&
+            data->wait.script != NULL &&
+            SDL_GetTicks() - pvp_ko_script_started_ms >= 15000) {
+            ev = &fightstg_events.events[fightstg_events.taken];
+            port_log("multiplayer: KO reaction script stalled for 15000 ms; ending script and continuing KO presentation side=%d member=%d",
+                     (ev->args[0] >> 4) & 1, ev->args[1]);
+            data->wait.script->base.set_state(data->wait.script, OBJECT_STATE_END);
+            pvp_ko_script_watchdog_active = 0;
+        }
+#endif
         if (data->wait.obj == NULL) {
+#ifdef PC_PORT
+            pvp_ko_script_watchdog_active = 0;
+#endif
             data->wait.msg = fightstg_message_create();
             data->wait.msg->show(data->wait.msg, 2, obj->msg_args);
             obj->base.set_substep(obj, 9);
