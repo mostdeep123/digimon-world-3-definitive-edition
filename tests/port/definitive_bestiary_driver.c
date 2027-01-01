@@ -124,7 +124,7 @@ int main(void) {
     load_slot(0);
     check("a new game saved over a slot clears its record", def_bestiary_known(50) == 0 && all_zero(rec(0), 0x100));
 
-    /* ausente / versão errada / checksum ruim / NULL = tudo zero */
+    /* absent / wrong version / bad checksum / NULL = all zeros */
     def_bestiary_reset();
     def_bestiary_discover(7, 0x20);
     save_slot(1);

@@ -502,6 +502,11 @@ void fightstg_model_set_color(FightstgModel *obj, s32 use_color, CVECTOR *color)
         if (obj->params->layers[j].shown != 0) {
             for (i = 0; i < obj->part_count; i++) {
                 if (i != 0) {
+#ifdef PC_PORT
+                    if (data == NULL || data->meshes[i] == NULL) {
+                        continue;
+                    }
+#endif
                     data->meshes[i]->use_color = use_color;
                     if (color != NULL) {
                         data->meshes[i]->color = *color;
@@ -518,6 +523,11 @@ void fightstg_model_set_part_unclipped(FightstgModel *obj, s32 i, s32 unclipped)
 
     for (j = 0; j < 2; j++) {
         if (obj->params->layers[j].shown != 0 && i != 0) {
+#ifdef PC_PORT
+            if (data == NULL || i < 0 || i >= obj->part_count || data->meshes[i] == NULL) {
+                continue;
+            }
+#endif
             data->meshes[i]->unclipped = unclipped;
         }
     }

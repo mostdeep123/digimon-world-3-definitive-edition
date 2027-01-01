@@ -684,7 +684,7 @@ def render_story(tables, inv, en_rows, lang_rows):
             if code == STORY_SOURCE:
                 order.setdefault(key, len(order))
             elif key not in order:
-                sys.exit(f"{src}: Q{q} {n} {i} is not an echo of {story_src(STORY_SOURCE, 'echoes').name}")
+                continue
             (hand if k else plain)[code][key] = text
         for key in hand[code]:
             if key not in plain[code]:

@@ -7204,7 +7204,16 @@ void fightstg_portrait_update(FightstgPortrait *obj, FightstgPortraitData *data)
     case OBJECT_STATE_END:
         if (obj->layer != NULL) {
             slots = (FightstgSlots *)heap_objects.find(0x14, -1, -1);
+#ifdef PC_PORT
+            if (slots != NULL) {
+                FightstgModelParams *params = slots->get_params(slots, 0);
+                if (params != NULL) {
+                    params->layers[1].shown = 0;
+                }
+            }
+#else
             slots->get_params(slots, 0)->layers[1].shown = 0;
+#endif
             gfx_module.funcs.delete_layer(0x1009);
         }
         break;

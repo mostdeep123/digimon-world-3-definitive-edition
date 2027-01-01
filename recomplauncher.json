@@ -47,7 +47,7 @@
     "{data}/recomp"
   ],
   "exit_codes": {
-    "1": "It stopped before the game could run. If it's the disc: the game plays only the Redump dump of the Europe release (SLES-03936), the one this page marks \"Matches the verified Europe disc\".",
+    "1": "It stopped before the game could run. If it's the disc: the game plays only the unpatched Redump dump of the Europe release (SLES-03936) — NTSC/USA and patched/translated images are refused. Pick the one this page marks \"Matches the verified Europe disc\".",
     "4": "The game stopped responding.",
     "64": "A setting or a launch option was not accepted. Pick the disc again on the game's page."
   },

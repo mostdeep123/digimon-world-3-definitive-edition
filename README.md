@@ -449,30 +449,27 @@ If you try it on another device, a report in the
 
 ## What's left
 
-The game is playable from start to end, and every system described above is implemented. It is also young: some of
-it has only been played through a few times, so expect rough edges and frequent hotfixes. What remains:
+The game is **100% playable from start to end**, and every system described above is implemented. Everything that
+could be balanced — bosses and new mechanics included — has been balanced. From here on, the work is adding extra
+content and hotfixes.
 
-- **Translation review.** The rewritten narrative was written, revised and personally curated in Brazilian Portuguese
-  (with classic 80s/90s anime dub slang and tone), and translated from it into English, French, German, Italian and
-  Spanish. The last four have not been read in game by native speakers yet: expect clumsy lines and a few labels too
-  wide for their box.
-- **Overall game balance.** So far it was balanced by calculation only. I am playing through it in parallel and
-  shipping hotfixes as I go, the Chosen Evolution and the endgame's secret battles included.
-- **Known crashes.** Some players hit crashes we cannot reproduce yet, mostly on Windows (code `0xC0000005`). If it
-  happens to you, set DEBUG > LOGS to HEAVY (or SOFT, to send less), play until it happens again, then DEBUG > SEND
-  LOGS: the game's log and its crash report are what makes a fix possible. Sending it is enough; an issue with the
-  report code lets us answer you.
+- **Post-game content.** The original post-game was made to be played only in **Amaterasu's Central Sector** (the
+  dedicated 2D post-game maps in `fieldstg_stages_2d`). We unlocked the whole region (the Guardromon network and the
+  restored normal maps) so you can reach the Definitive Edition's extra content — but most of the content in those
+  maps is leftover/debug content from the original game (NPCs that were never meant to be talked to, unused events and
+  the like). Treat it as a work in progress: the next updates will focus on adding content to the post-game maps, but
+  that means writing new content, so please wait until then.
 
-Nothing else is planned: from here on the work is hotfixes. Bugs go to the
+The work from here on is hotfixes and new extra content. Bugs go to the
 [issue tracker](https://github.com/al4xdev/digimon-world-3-definitive-edition/issues).
 
 ### Release cadence
 
 - **Now (0.9.x): the final stretch of fixes.** 0.9.5 closes what was planned. The next updates (0.9.6, 0.9.7, ...)
-  are hotfixes: balance, bugs and translations, released as soon as each is ready instead of on a calendar, and with
-  no structural changes (no new systems, nothing that breaks a save). A larger fix goes through a release candidate
-  first.
-- **1.0**: when the hotfixes run dry and the balance holds up in play.
+  are hotfixes: bugs, translations and extra content, released as soon as each is ready instead of on a calendar, and
+  with no structural changes (no new systems, nothing that breaks a save). A larger fix goes through a release
+  candidate first.
+- **1.0**: when the hotfixes run dry and the new content has landed.
 - **After 1.0**: hotfixes when needed, no new features planned.
 
 **Issue triage:** new issues are normally reviewed within 1 to 4 days and labelled `next-release` when scheduled for the upcoming update window, or `help wanted` when I cannot resolve them on my own. Since this is a solo-maintained project, it is hard to reply across every channel — please track progress mainly through the issues and their labels.

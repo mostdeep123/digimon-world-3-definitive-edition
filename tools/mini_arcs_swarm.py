@@ -218,41 +218,41 @@ def cmd_extract(_args):
         out_file = OUT_DIR / f"{unit_id}.txt"
 
         lines = [
-            f"# Dossiê Mini-Arco: {u['title']} (`{unit_id}`)",
+            f"# Mini-Arc Dossier: {u['title']} (`{unit_id}`)",
             "",
-            f"- **Onda:** `{wave}`",
+            f"- **Wave:** `{wave}`",
             f"- **NPC IDs:** `{u['npc_ids']}`",
-            f"- **Arquivo de saída exclusivo:** `.dumps/mini_arcs/out/{unit_id}.txt`",
-            f"- **Qs existentes desta unidade:** `{sorted(own_qs)}`",
-            f"- **Qs NOVOS pré-alocados (exclusivos desta unidade):** `{alloc_qs}`",
+            f"- **Exclusive output file:** `.dumps/mini_arcs/out/{unit_id}.txt`",
+            f"- **Existing Qs in this unit:** `{sorted(own_qs)}`",
+            f"- **Pre-allocated NEW Qs (exclusive to this unit):** `{alloc_qs}`",
             "",
-            "> Use APENAS os `Q` existentes + pré-alocados acima ao criar ou editar escolhas.",
-            "> **OBRIGATÓRIO em 100% dos estágios (inclusive o Finale):** todo estágio sem escolha listado abaixo DEVE receber uma escolha de 3 opções (`@1`, `@2`, `@3`) usando o `Q` pré-alocado indicado.",
+            "> Use ONLY the existing + pre-allocated `Q` IDs above when creating or editing choices.",
+            "> **REQUIRED on 100% of stages (including the Finale):** every stage listed below without a choice MUST receive a 3-option choice (`@1`, `@2`, `@3`) using its assigned pre-allocated `Q`.",
             "",
             "---",
             "",
-            "## Estágios do Mini-Arco",
+            "## Mini-Arc Stages",
             "",
         ]
 
         for st in stages:
             key_str = f"{st['talk_file']} {st['talk_msg']}"
-            status = f"já tem `Q{st['existing_choice_q']}`" if st["existing_choice_q"] is not None else f"SEM escolha → use **`Q{st['assigned_q']}`**"
-            lines.append(f"### {st['name']} — Stage {st['stage']} (`prog {st['min_progress']}..{st['max_progress']}`, `{key_str}`, mapa `{st['map']}`)")
+            status = f"already has `Q{st['existing_choice_q']}`" if st["existing_choice_q"] is not None else f"NO choice → use **`Q{st['assigned_q']}`**"
+            lines.append(f"### {st['name']} — Stage {st['stage']} (`prog {st['min_progress']}..{st['max_progress']}`, `{key_str}`, map `{st['map']}`)")
             lines.append(f"- **Status:** {status}")
-            lines.append(f"- **Nota em `npc_arcs[]`:** `{st['comment']}`")
+            lines.append(f"- **Note in `npc_arcs[]`:** `{st['comment']}`")
             if st["story_line"]:
-                lines.append(f"- **Fala base (`pt_story.txt`):**")
+                lines.append(f"- **Base line (`pt_story.txt`):**")
                 lines.append("```text")
                 lines.append(st["story_line"])
                 lines.append("```")
             if st["existing_choices"]:
-                lines.append("- **Escolhas atuais (`pt_choices.txt`):**")
+                lines.append("- **Current choices (`pt_choices.txt`):**")
                 lines.append("```text")
                 lines.extend(st["existing_choices"])
                 lines.append("```")
             if st["existing_echoes"]:
-                lines.append("- **Ecos atuais (`pt_echoes.txt`):**")
+                lines.append("- **Current echoes (`pt_echoes.txt`):**")
                 lines.append("```text")
                 lines.extend(st["existing_echoes"])
                 lines.append("```")
@@ -261,12 +261,12 @@ def cmd_extract(_args):
         if external_cross_qs:
             lines.append("---")
             lines.append("")
-            lines.append("## Referências Cruzadas (Qs de outros NPCs citadas pelos ecos acima)")
+            lines.append("## Cross-References (Qs from other NPCs referenced by the echoes above)")
             lines.append("")
             for cq in external_cross_qs:
-                lines.append(f"### `Q{cq}` (somente leitura — pertence a outro NPC)")
+                lines.append(f"### `Q{cq}` (read-only — belongs to another NPC)")
                 lines.append("```text")
-                lines.extend(choices_by_q.get(cq, [f"(Q{cq} não encontrada em pt_choices.txt)"]))
+                lines.extend(choices_by_q.get(cq, [f"(Q{cq} not found in pt_choices.txt)"]))
                 lines.append("```")
                 lines.append("")
 
@@ -289,15 +289,15 @@ def cmd_extract(_args):
     MANIFEST_PATH.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     wave_lines = [
-        "# Ondas do Swarm — Mini-Arcos Multi-Escolha",
+        "# Swarm Waves — Multi-Choice Mini-Arcs",
         "",
-        f"- **Total de unidades:** {len(units)}",
-        f"- **Faixa de `Q` pré-alocados:** `Q{manifest['next_q_start']}..Q{manifest['next_q_end']}` (limite atual: `Q1023`)",
+        f"- **Total units:** {len(units)}",
+        f"- **Pre-allocated `Q` range:** `Q{manifest['next_q_start']}..Q{manifest['next_q_end']}` (current limit: `Q1023`)",
         "",
     ]
     for wave in sorted(by_wave):
         uids = by_wave[wave]
-        wave_lines.append(f"## `{wave}` ({len(uids)} unidades)")
+        wave_lines.append(f"## `{wave}` ({len(uids)} units)")
         for uid in uids:
             meta = manifest["units"][uid]
             wave_lines.append(f"- `{uid}` — {meta['title']} (`{meta['dossier']}` → `{meta['output']}`)")
@@ -333,10 +333,19 @@ def parse_worker_file(path):
     return choices, echoes, errors
 
 
-def validate_unit(unit_id, meta, all_existing_qs):
-    out_path = ROOT / meta["output"]
+SUPPORTED_LANGS = ("pt", "en", "es", "fr", "de", "it")
+
+
+def get_unit_out_path(unit_id, meta, lang):
+    if lang == "pt":
+        return ROOT / meta["output"]
+    return DUMPS_DIR / f"out_{lang}" / f"{unit_id}.txt"
+
+
+def validate_unit(unit_id, meta, all_existing_qs, lang="pt"):
+    out_path = get_unit_out_path(unit_id, meta, lang)
     if not out_path.exists():
-        return None, None, [f"{unit_id}: output file not found ({meta['output']})"]
+        return None, None, [f"{unit_id}: output file not found ({out_path.relative_to(ROOT)})"]
 
     choices, echoes, errors = parse_worker_file(out_path)
     allowed_qs = set(meta["own_qs"]) | set(meta["alloc_qs"])
@@ -422,9 +431,16 @@ def validate_unit(unit_id, meta, all_existing_qs):
 def cmd_validate(args):
     if not MANIFEST_PATH.exists():
         sys.exit("Run `extract` first.")
+    lang = args.lang
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     _, _, choices_by_q, _, _ = load_text_maps()
     all_existing_qs = set(choices_by_q.keys())
+    lang_choices = ROOT / f"tools/text_override/{lang}_choices.txt"
+    if lang != "pt" and lang_choices.exists():
+        for line in lang_choices.read_text(encoding="utf-8").splitlines():
+            m = CHOICE_RE.match(line)
+            if m:
+                all_existing_qs.add(int(m.group(1)))
 
     targets = [args.unit] if args.unit else sorted(manifest["units"].keys())
     checked = 0
@@ -433,17 +449,17 @@ def cmd_validate(args):
         if uid not in manifest["units"]:
             sys.exit(f"Unknown unit: {uid}")
         meta = manifest["units"][uid]
-        if not args.unit and not (ROOT / meta["output"]).exists():
+        if not args.unit and not get_unit_out_path(uid, meta, lang).exists():
             continue
         checked += 1
-        _, _, errs = validate_unit(uid, meta, all_existing_qs)
+        _, _, errs = validate_unit(uid, meta, all_existing_qs, lang=lang)
         if errs:
             failed += 1
             for e in errs:
                 print(f"ERROR: {e}")
         else:
             print(f"OK: {uid}")
-    print(f"Validated {checked} file(s), {failed} failed.")
+    print(f"Validated {checked} file(s) [{lang}], {failed} failed.")
     if failed:
         sys.exit(1)
 
@@ -451,24 +467,36 @@ def cmd_validate(args):
 def cmd_merge(args):
     if not MANIFEST_PATH.exists():
         sys.exit("Run `extract` first.")
+    lang = args.lang
+    target_choices = ROOT / f"tools/text_override/{lang}_choices.txt"
+    target_echoes = ROOT / f"tools/text_override/{lang}_echoes.txt"
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     _, _, choices_by_q, _, _ = load_text_maps()
     all_existing_qs = set(choices_by_q.keys())
+    if lang != "pt" and target_choices.exists():
+        for line in target_choices.read_text(encoding="utf-8").splitlines():
+            m = CHOICE_RE.match(line)
+            if m:
+                all_existing_qs.add(int(m.group(1)))
 
     new_choices_by_key = defaultdict(list)
     new_echoes_by_key = defaultdict(list)
     merged_units = []
+    merged_talk_keys = set()
     all_errors = []
 
     for uid, meta in sorted(manifest["units"].items()):
-        out_path = ROOT / meta["output"]
+        out_path = get_unit_out_path(uid, meta, lang)
         if not out_path.exists():
             continue
-        ch_lines, ec_lines, errs = validate_unit(uid, meta, all_existing_qs)
+        ch_lines, ec_lines, errs = validate_unit(uid, meta, all_existing_qs, lang=lang)
         if errs:
             all_errors.extend(errs)
             continue
         merged_units.append(uid)
+        for tk in meta["talk_keys"]:
+            tfile, tmsg = tk.split()
+            merged_talk_keys.add((tfile.upper(), int(tmsg)))
         for line in ch_lines:
             m = CHOICE_RE.match(line)
             new_choices_by_key[(m.group(2).upper(), int(m.group(3)))].append(line)
@@ -482,19 +510,23 @@ def cmd_merge(args):
         sys.exit(f"Aborting merge: {len(all_errors)} validation error(s).")
 
     if not merged_units:
-        print("No completed worker outputs found in .dumps/mini_arcs/out/.")
+        out_dir = OUT_DIR if lang == "pt" else DUMPS_DIR / f"out_{lang}"
+        print(f"No completed worker outputs found in {out_dir.relative_to(ROOT)}/.")
         return
 
-    def rewrite_file(path, regex, key_groups, replacements):
+    def rewrite_file(path, regex, key_groups, replacements, strip_keys=None):
         kept = []
         replaced_keys = set(replacements.keys())
-        for line in path.read_text(encoding="utf-8").splitlines():
-            m = regex.match(line)
-            if m:
-                key = (m.group(key_groups[0]).upper(), int(m.group(key_groups[1])))
-                if key in replaced_keys:
-                    continue
-            kept.append(line)
+        if strip_keys:
+            replaced_keys |= strip_keys
+        if path.exists():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                m = regex.match(line)
+                if m:
+                    key = (m.group(key_groups[0]).upper(), int(m.group(key_groups[1])))
+                    if key in replaced_keys:
+                        continue
+                kept.append(line)
         if replacements:
             kept.append("")
             kept.append("# --- Merged from mini_arcs_swarm ---")
@@ -502,18 +534,19 @@ def cmd_merge(args):
                 kept.extend(replacements[key])
         return "\n".join(kept) + "\n"
 
-    updated_choices = rewrite_file(PT_CHOICES, CHOICE_RE, (2, 3), new_choices_by_key)
-    updated_echoes = rewrite_file(PT_ECHOES, ECHO_RE, (4, 5), new_echoes_by_key)
+    updated_choices = rewrite_file(target_choices, CHOICE_RE, (2, 3), new_choices_by_key)
+    updated_echoes = rewrite_file(target_echoes, ECHO_RE, (4, 5), new_echoes_by_key, strip_keys=merged_talk_keys)
 
     if args.dry_run:
-        print(f"DRY-RUN: would merge {len(merged_units)} unit(s): {', '.join(merged_units)}")
+        print(f"DRY-RUN [{lang}]: would merge {len(merged_units)} unit(s): {', '.join(merged_units)}")
         print(f"  choices keys updated: {len(new_choices_by_key)}")
         print(f"  echoes keys updated:  {len(new_echoes_by_key)}")
+        print(f"  echoes talk keys stripped: {len(merged_talk_keys)}")
         return
 
-    PT_CHOICES.write_text(updated_choices, encoding="utf-8")
-    PT_ECHOES.write_text(updated_echoes, encoding="utf-8")
-    print(f"Merged {len(merged_units)} unit(s) into pt_choices.txt and pt_echoes.txt.")
+    target_choices.write_text(updated_choices, encoding="utf-8")
+    target_echoes.write_text(updated_echoes, encoding="utf-8")
+    print(f"Merged {len(merged_units)} unit(s) into {target_choices.name} and {target_echoes.name}.")
 
     res = subprocess.run([sys.executable, str(ROOT / "tools/gen_text_override.py")], cwd=ROOT)
     if res.returncode != 0:
@@ -527,7 +560,9 @@ def main():
     sub.add_parser("extract", help="Generate per-unit dossiers and pre-allocate Q IDs.")
     pv = sub.add_parser("validate", help="Validate worker output files.")
     pv.add_argument("--unit", help="Validate a single unit_id.")
-    pm = sub.add_parser("merge", help="Validate and merge worker outputs into pt_choices.txt / pt_echoes.txt.")
+    pv.add_argument("--lang", choices=SUPPORTED_LANGS, default="pt", help="Target language code (default: pt).")
+    pm = sub.add_parser("merge", help="Validate and merge worker outputs into <lang>_choices.txt / <lang>_echoes.txt.")
+    pm.add_argument("--lang", choices=SUPPORTED_LANGS, default="pt", help="Target language code (default: pt).")
     pm.add_argument("--dry-run", action="store_true", help="Show what would be merged without writing.")
     args = p.parse_args()
 

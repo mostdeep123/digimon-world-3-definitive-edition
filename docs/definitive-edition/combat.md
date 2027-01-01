@@ -146,7 +146,7 @@ In the order the game runs it, all integer maths (every original step in full is
      (`45 × lv` .. `min(105 × lv, 4995)`): up to **2.5×** on standard elemental attacks and **3.1×** on strong ones
      (`MP ≥ 60` or `power ≥ 350`), falling back to `1.0×` as you out-stat the area (`def_enemy_elem_mult`; physical
      elementals map that multiplier to the equivalent resistance `30..100` via `def_enemy_elem_resist`).
-   - **Tempered by Fire (Moldado pelas Chamas):** your **Fire** stat (`resists[0]`) tempers that bonus linearly down to
+   - **Tempered by Fire:** your **Fire** stat (`resists[0]`) tempers that bonus linearly down to
      `1.0×` at `min(enemy_lv × 16, 999)` — e.g. `544` Fire at Lv34, `608` at Lv38, `720` at Lv45, `999` at Lv63+ —
      reducing the extra damage of **all** enemy elements, giving Fire its own secondary role alongside Wind's poison scaling.
    - A crest's element on your basic attack keeps the original bonus, read against the enemy's resistance.

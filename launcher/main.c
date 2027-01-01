@@ -24,6 +24,7 @@
 #include "plat.h"
 #include "sha256.h"
 #include "ui.h"
+#include "unecm.h"
 #include "update.h"
 #ifdef DW3_TARGET_PC
 #include "selfupdate.h"
@@ -57,12 +58,15 @@ static char script_video[16]; /* DW3_VIDEO as the PortMaster script exported it 
 /* The game refused the disc (its "port: fatal: disc:" line, psxstack runtime/disc.c): the check doing its job, not a
  * crash, so S_DISC says what it wants instead of the red COULD NOT START. DISC_BAD_IMAGE: another dump or a patched
  * image ("is not an accepted"); DISC_BAD_FILE: the file could not be opened or read. */
-enum { DISC_OK, DISC_BAD_IMAGE, DISC_BAD_FILE };
+enum { DISC_OK, DISC_BAD_IMAGE, DISC_BAD_FILE, DISC_BAD_ARCHIVE, DISC_BAD_PBP, DISC_BAD_ISO2048 };
 static int disc_bad;
 static int fatal_seen; /* the game printed its fatal line: that stays the reason shown, not the crash report's path after it */
 
 static int disc_fatal_kind(const char *line) {
     if (!strstr(line, "port: fatal: disc:")) return DISC_OK;
+    if (strstr(line, "disc: archive:")) return DISC_BAD_ARCHIVE;
+    if (strstr(line, "disc: pbp:")) return DISC_BAD_PBP;
+    if (strstr(line, "disc: iso2048:")) return DISC_BAD_ISO2048;
     return strstr(line, " is not an accepted ") ? DISC_BAD_IMAGE : DISC_BAD_FILE;
 }
 
@@ -1426,10 +1430,15 @@ static int draw_disc(void) {
     static const char *const image[] = {
         "Nothing broke: the game checks your disc before it starts.",
         "It plays one exact image: the Redump dump of",
-        "Digimon World 2003 (Europe), SLES-03936, as .bin + .cue.",
-        "Patched or differently ripped images don't pass.",
+        "Digimon World 2003 (Europe), SLES-03936 (.bin/.cue or .chd).",
+        "NTSC/USA, patched or differently ripped images don't pass.",
     };
-    const int img = disc_bad != DISC_BAD_FILE, rl = recomp_active();
+    const int img = disc_bad == DISC_BAD_IMAGE, rl = recomp_active();
+    const char *title = disc_bad == DISC_BAD_ARCHIVE ? "COMPRESSED ARCHIVE - EXTRACT FIRST"
+                      : disc_bad == DISC_BAD_PBP     ? "PSP EBOOT (.PBP) IS NOT SUPPORTED"
+                      : disc_bad == DISC_BAD_ISO2048 ? "2048-BYTE .ISO IS MISSING AUDIO/FMV"
+                      : img                          ? "NOT THE VERIFIED DISC IMAGE"
+                                                     : "THE DISC FILE COULD NOT BE READ";
     const char *next = img ? (rl ? "In RecompLauncher, the game's page marks the right one:"
                               : is_portmaster ? "Put that image in game/ and press PLAY again."
                                               : "Choose that image and press PLAY again.")
@@ -1440,8 +1449,17 @@ static int draw_disc(void) {
     header("DIGIMON WORLD 3", "CHECK YOUR DISC");
     rrect(50, 104, W - 100, 208, 12, C_PANEL, 256);
     rrect_line(50, 104, W - 100, 208, 12, C_GOLD);
-    y = disc_line(76, y, img ? "NOT THE VERIFIED DISC IMAGE" : "THE DISC FILE COULD NOT BE READ", 20, C_GOLD, &right);
-    if (img) {
+    y = disc_line(76, y, title, 20, C_GOLD, &right);
+    if (disc_bad == DISC_BAD_ARCHIVE) {
+        y = disc_line(76, y, "Extract the .zip / .7z / .rar file first.", 14, C_TEXT, &right);
+        y = disc_line(76, y, "Then select the .bin, .cue or .chd image inside.", 14, C_TEXT, &right);
+    } else if (disc_bad == DISC_BAD_PBP) {
+        y = disc_line(76, y, "PBP images alter headers and cannot pass verification.", 14, C_TEXT, &right);
+        y = disc_line(76, y, "Use a .bin + .cue or .chd dump of DW2003 (Europe).", 14, C_TEXT, &right);
+    } else if (disc_bad == DISC_BAD_ISO2048) {
+        y = disc_line(76, y, "PS1 XA audio and FMVs require 2352-byte raw sectors.", 14, C_TEXT, &right);
+        y = disc_line(76, y, "Use a .bin + .cue or .chd dump of DW2003 (Europe).", 14, C_TEXT, &right);
+    } else if (img) {
         for (size_t i = 0; i < sizeof(image) / sizeof(image[0]); i++) y = disc_line(76, y, image[i], 14, C_TEXT, &right);
     } else {
         y = disc_line(76, y, "It may have been moved or renamed, or its drive unplugged.", 14, C_TEXT, &right);
@@ -1449,7 +1467,7 @@ static int draw_disc(void) {
     y = disc_line(76, y + 12, next, 14, C_CYAN, &right);
     /* RecompLauncher's own badge, in its words (not in the launcher's table, so never translated) */
     if (img && rl) disc_line(96, y, "\"Matches the verified Europe disc\"", 14, C_GREEN, &right);
-    if (!img && last_err[0]) {
+    if (disc_bad == DISC_BAD_FILE && last_err[0]) {
         char el[72];
         snprintf(el, sizeof(el), "%.62s%s", last_err, strlen(last_err) > 62 ? "..." : "");
         text(76, y + 8, el, 13, C_NOTE);
@@ -1889,6 +1907,40 @@ static void browse_load(const char *dir) {
     cur_y = (float)row_target_y(S_BROWSE, 0);
 }
 
+static void unecm_progress_pc(int pct, void *user) {
+    (void)user;
+    char stg[64];
+    snprintf(stg, sizeof(stg), "DECOMPRESSING ECM (%d%%)", pct);
+    load_draw(&c, plat_now_ms() - launch_t0, stg, pct);
+    plat_present();
+    plat_poll(&(Ev){0}, 0);
+}
+
+static int maybe_unecm_disc(void) {
+    if (!unecm_is_ecm_file(disc_path)) return 0;
+    char out_bin[1200];
+    size_t n = strlen(disc_path);
+    if (n > 8 && strcasecmp(disc_path + n - 8, ".bin.ecm") == 0) {
+        snprintf(out_bin, sizeof(out_bin), "%.*s", (int)(n - 4), disc_path);
+    } else if (n > 4 && strcasecmp(disc_path + n - 4, ".ecm") == 0) {
+        snprintf(out_bin, sizeof(out_bin), "%.*s.bin", (int)(n - 4), disc_path);
+    } else {
+        snprintf(out_bin, sizeof(out_bin), "%.1190s.bin", disc_path);
+    }
+    launch_t0 = plat_now_ms();
+    char uerr[160] = "";
+    if (unecm_decompress(disc_path, out_bin, unecm_progress_pc, NULL, uerr, sizeof(uerr)) != 0) {
+        snprintf(last_err, sizeof(last_err), "unecm: %.140s", uerr);
+        disc_bad = DISC_BAD_FILE;
+        sel = 0;
+        cur_screen = -1;
+        screen = S_DISC;
+        return -1;
+    }
+    snprintf(disc_path, sizeof(disc_path), "%s", out_bin);
+    return 0;
+}
+
 static void start_game(void) {
 #ifdef DW3_TARGET_PC
     /* First of everything PLAY does, so that the one window at a time holds: the update's question comes before the
@@ -1923,6 +1975,7 @@ static void start_game(void) {
     last_err[0] = 0;
     disc_bad = DISC_OK;
     fatal_seen = 0;
+    if (maybe_unecm_disc() != 0) return;
     cfg_save(&c);
     {
         char card_p[1024], smsg[128] = "";

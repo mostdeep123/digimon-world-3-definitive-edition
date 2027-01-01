@@ -583,7 +583,7 @@ public class Dw3Activity extends SDLActivity {
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("*/*");
                 i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                startActivityForResult(Intent.createChooser(i, "Select Digimon World 3 (.cue / .bin)"), REQ_PICK_DISC);
+                startActivityForResult(Intent.createChooser(i, "Select Digimon World 3 (.cue / .bin / .chd)"), REQ_PICK_DISC);
             } catch (Throwable t) {
                 nativeOnDiscPicked(false);
             }

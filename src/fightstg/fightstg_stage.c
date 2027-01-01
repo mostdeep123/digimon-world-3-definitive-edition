@@ -22,7 +22,13 @@ void fightstg_stage_apply_fade(FightstgStage *obj, FightstgModel **data) {
     color.r = obj->color.vx;
     color.g = obj->color.vy;
     color.b = obj->color.vz;
+#ifdef PC_PORT
+    if (*data != NULL && (*data)->base.state == OBJECT_STATE_RUN) {
+        (*data)->set_color(*data, 1, &color);
+    }
+#else
     (*data)->set_color(*data, 1, &color);
+#endif
     fightstg_math.lerp(&obj->background_from, &obj->background_to, obj->fade_pos, &obj->background);
     layer = gfx_module.funcs.get_layer(0x1000);
     if (obj->background.vx != 0 || obj->background.vy != 0 || obj->background.vz != 0) {
@@ -116,6 +122,20 @@ void fightstg_stage_update(FightstgStage *obj, FightstgModel **data) {
         }
         break;
     case OBJECT_STATE_DONE:
+#ifdef PC_PORT
+        if (*data == NULL || (*data)->base.state != OBJECT_STATE_RUN) {
+            cdload_module.queue_file(recs[obj->stage].model_file >> 16);
+            if (*data != NULL) {
+                (*data)->base.set_state(*data, OBJECT_STATE_END);
+                if (recs[obj->prev_stage].sound != -1) {
+                    sound_module.key_off(fightstg_stage_sounds[recs[obj->prev_stage].sound],
+                                         obj->sound_key);
+                }
+            }
+            obj->base.set_state(obj, OBJECT_STATE_RUN);
+            break;
+        }
+#endif
         switch (obj->base.step) {
         case 0:
         default:
@@ -160,10 +180,19 @@ void fightstg_stage_update(FightstgStage *obj, FightstgModel **data) {
 /* Switches to record `index` (fading over arg2/arg3 frames) unless it is the current one. */
 void fightstg_stage_change(FightstgStage *obj, s32 index, s32 fade_out, s32 fade_in) {
     if (obj->stage != index) {
+#ifdef PC_PORT
+        if (obj->base.state != OBJECT_STATE_DONE) {
+            obj->prev_stage = obj->stage;
+        }
+        obj->stage = index;
+        obj->fade_out = fade_out > 0 ? fade_out : 1;
+        obj->fade_in = fade_in > 0 ? fade_in : 1;
+#else
         obj->prev_stage = obj->stage;
         obj->stage = index;
         obj->fade_out = fade_out;
         obj->fade_in = fade_in;
+#endif
         obj->base.set_state(obj, OBJECT_STATE_DONE);
     }
 }

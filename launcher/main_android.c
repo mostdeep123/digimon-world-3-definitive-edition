@@ -21,8 +21,12 @@
 #include "loading.h"
 #include "plat.h"
 #include "ui.h"
+#include "unecm.h"
 #include "update.h"
 #include "touch_pad.h"
+#ifdef DW3_TARGET_ANDROID
+#include "psxstack/port_harness.h"
+#endif
 
 #include <SDL3/SDL.h>
 
@@ -42,7 +46,7 @@ enum {
     S_DEBUG, S_BROWSE, S_RESET, S_CLEAN, S_LOADING, S_ERROR, S_DISC,
     S_CLOUD, S_PAIR_HOST, S_PAIR_ENTER, S_DEVICES, S_REVOKE_CONFIRM, S_RENEW_CONFIRM, S_CONFLICT, S_CONFLICT_CONFIRM
 };
-enum { DISC_OK, DISC_BAD_IMAGE, DISC_BAD_FILE };
+enum { DISC_OK, DISC_BAD_IMAGE, DISC_BAD_FILE, DISC_BAD_ARCHIVE, DISC_BAD_PBP, DISC_BAD_ISO2048 };
 enum { HI_PLAY, HI_GAME, HI_VIDEO, HI_HUD, HI_CONTROLS, HI_SAVES, HI_DEBUG, HI_RESET, HI_COUNT };
 #define HOME_ROW_Y 74
 #define HOME_ROW_STEP 43
@@ -281,7 +285,10 @@ static int pick_newest_game_disc(void) {
         size_t n = strlen(e->d_name);
         int is_cue = n > 4 && strcasecmp(e->d_name + n - 4, ".cue") == 0;
         int is_bin = n > 4 && strcasecmp(e->d_name + n - 4, ".bin") == 0;
-        if (!is_cue && !is_bin) continue;
+        int is_chd = n > 4 && strcasecmp(e->d_name + n - 4, ".chd") == 0;
+        int is_img = n > 4 && strcasecmp(e->d_name + n - 4, ".img") == 0;
+        int is_ecm = n > 4 && strcasecmp(e->d_name + n - 4, ".ecm") == 0;
+        if (!is_cue && !is_bin && !is_chd && !is_img && !is_ecm) continue;
         char p[1400];
         snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
         struct stat st;
@@ -362,6 +369,7 @@ static void conflict_finish(const char *res, int proceed) {
     if (proceed && conflict_then_play) start_game(0);
 }
 
+#ifndef DW3_TARGET_ANDROID
 /* Minimal SHA-1 for pre-launch disc verification on Android (matches psxstack/runtime/disc.c). */
 static void sha1_block(uint32_t h[5], const uint8_t b[64]) {
     uint32_t w[80];
@@ -450,13 +458,72 @@ static int disc_stamp_matches(const char *bin_path, const struct stat *st) {
     fclose(f);
     return ok;
 }
+#endif
 
 /* Pre-launch disc check on Android: dw3_game_main() runs in-process and port_fatal("disc: ...") calls exit(1).
  * Catching missing/unverified discs here lets Android open S_DISC ("CHECK YOUR DISC") instead of closing the app. */
+static void unecm_progress_android(int pct, void *user) {
+    (void)user;
+    char stg[64];
+    snprintf(stg, sizeof(stg), "DECOMPRESSING ECM (%d%%)", pct);
+    busy(stg);
+    plat_poll(&(Ev){0}, 0);
+}
+
+static int maybe_unecm_android(void) {
+    if (!unecm_is_ecm_file(disc_path)) return 0;
+    char out_bin[1200], gdir[700];
+    snprintf(gdir, sizeof(gdir), "%s/game/", game_dir);
+    if (strncmp(disc_path, gdir, strlen(gdir)) == 0) {
+        size_t n = strlen(disc_path);
+        if (n > 8 && strcasecmp(disc_path + n - 8, ".bin.ecm") == 0) {
+            snprintf(out_bin, sizeof(out_bin), "%.*s", (int)(n - 4), disc_path);
+        } else if (n > 4 && strcasecmp(disc_path + n - 4, ".ecm") == 0) {
+            snprintf(out_bin, sizeof(out_bin), "%.*s.bin", (int)(n - 4), disc_path);
+        } else {
+            snprintf(out_bin, sizeof(out_bin), "%.1190s.bin", disc_path);
+        }
+    } else {
+        const char *base = strrchr(disc_path, '/');
+        base = base ? base + 1 : disc_path;
+        size_t bl = strlen(base);
+        if (bl > 8 && strcasecmp(base + bl - 8, ".bin.ecm") == 0) {
+            snprintf(out_bin, sizeof(out_bin), "%s/game/%.*s", game_dir, (int)(bl - 4), base);
+        } else if (bl > 4 && strcasecmp(base + bl - 4, ".ecm") == 0) {
+            snprintf(out_bin, sizeof(out_bin), "%s/game/%.*s.bin", game_dir, (int)(bl - 4), base);
+        } else {
+            snprintf(out_bin, sizeof(out_bin), "%s/game/%.400s.bin", game_dir, base);
+        }
+    }
+    busy("DECOMPRESSING ECM (0%)");
+    char uerr[160] = "";
+    if (unecm_decompress(disc_path, out_bin, unecm_progress_android, NULL, uerr, sizeof(uerr)) != 0) {
+        snprintf(last_err, sizeof(last_err), "unecm: %.140s", uerr);
+        return -1;
+    }
+    snprintf(disc_path, sizeof(disc_path), "%s", out_bin);
+    cfg_save(&c);
+    return 0;
+}
+
 static int disc_check_android(const char *path) {
+    last_err[0] = 0;
+#ifdef DW3_TARGET_ANDROID
+    busy("VERIFYING THE DISC");
+    int r = port_disc_verify(path, last_err, sizeof(last_err));
+    if (r == PORT_DISC_OK) return DISC_OK;
+    if (r == PORT_DISC_BAD_ARCHIVE) return DISC_BAD_ARCHIVE;
+    if (r == PORT_DISC_BAD_PBP) return DISC_BAD_PBP;
+    if (r == PORT_DISC_BAD_ISO2048) return DISC_BAD_ISO2048;
+    if (r == PORT_DISC_NEEDS_UNECM) {
+        snprintf(last_err, sizeof(last_err), "ECM disc: select the .ecm file directly to decompress");
+        return DISC_BAD_FILE;
+    }
+    if (r == PORT_DISC_BAD_FILE) return DISC_BAD_FILE;
+    return DISC_BAD_IMAGE;
+#else
     char bin[1400];
     size_t pl = strlen(path);
-    last_err[0] = 0;
     if (pl > 4 && strcasecmp(path + pl - 4, ".cue") == 0) {
         FILE *f = fopen(path, "rb");
         if (!f) { snprintf(last_err, sizeof(last_err), "cannot open %s", path); return DISC_BAD_FILE; }
@@ -492,6 +559,17 @@ static int disc_check_android(const char *path) {
         snprintf(last_err, sizeof(last_err), "cannot open %.200s", bin);
         return DISC_BAD_FILE;
     }
+    {
+        FILE *mf = fopen(bin, "rb");
+        uint8_t m[8] = {0};
+        size_t mr = mf ? fread(m, 1, 8, mf) : 0;
+        if (mf) fclose(mf);
+        if ((mr >= 4 && m[0] == 'P' && m[1] == 'K' && m[2] == 3 && m[3] == 4) ||
+            (mr >= 6 && m[0] == '7' && m[1] == 'z' && m[2] == 0xBC && m[3] == 0xAF && m[4] == 0x27 && m[5] == 0x1C) ||
+            (mr >= 4 && memcmp(m, "Rar!", 4) == 0)) return DISC_BAD_ARCHIVE;
+        if (mr >= 4 && memcmp(m, "\0PBP", 4) == 0) return DISC_BAD_PBP;
+    }
+    if (st.st_size >= 100LL * 1024 * 1024 && (st.st_size % 2352) != 0 && (st.st_size % 2048) == 0) return DISC_BAD_ISO2048;
     if (st.st_size < 100LL * 1024 * 1024 || (st.st_size % 2352) != 0) return DISC_BAD_IMAGE;
     if (disc_stamp_matches(bin, &st)) return DISC_OK;
     busy("VERIFYING THE DISC");
@@ -504,12 +582,20 @@ static int disc_check_android(const char *path) {
         return DISC_OK;
     }
     return DISC_BAD_IMAGE;
+#endif
 }
 
 static void start_game(int sync) {
     if (!disc_path[0]) {
         pick_disc_android();
         if (!disc_path[0]) return;
+    }
+    if (maybe_unecm_android() != 0) {
+        disc_bad = DISC_BAD_FILE;
+        return_screen = screen;
+        return_sel = sel;
+        go(S_DISC, 0, +1);
+        return;
     }
     disc_bad = disc_check_android(disc_path);
     if (disc_bad != DISC_OK) {
@@ -1143,16 +1229,33 @@ static void draw_error(void) {
 }
 
 static void draw_disc(void) {
-    const int img = disc_bad != DISC_BAD_FILE;
+    const int img = disc_bad == DISC_BAD_IMAGE;
+    const char *title = disc_bad == DISC_BAD_ARCHIVE ? "COMPRESSED ARCHIVE - EXTRACT FIRST"
+                      : disc_bad == DISC_BAD_PBP     ? "PSP EBOOT (.PBP) IS NOT SUPPORTED"
+                      : disc_bad == DISC_BAD_ISO2048 ? "2048-BYTE .ISO IS MISSING AUDIO/FMV"
+                      : img                          ? "NOT THE VERIFIED DISC IMAGE"
+                                                     : "THE DISC FILE COULD NOT BE READ";
     header_touch("CHECK YOUR DISC", 1);
     rrect(36, 86, W - 72, 232, 12, C_PANEL, 256);
     rrect_line(36, 86, W - 72, 232, 12, C_GOLD);
-    text(56, 102, S(img ? "NOT THE VERIFIED DISC IMAGE" : "THE DISC FILE COULD NOT BE READ"), 19, C_GOLD);
-    if (img) {
+    text(56, 102, S(title), 19, C_GOLD);
+    if (disc_bad == DISC_BAD_ARCHIVE) {
+        text(56, 142, S("Extract the .zip / .7z / .rar file first."), 14, C_TEXT);
+        text(56, 168, S("Then select the .bin, .cue or .chd image inside."), 14, C_TEXT);
+        text(56, 212, S("Choose that image and press PLAY again."), 14, C_CYAN);
+    } else if (disc_bad == DISC_BAD_PBP) {
+        text(56, 142, S("PBP images alter headers and cannot pass verification."), 14, C_TEXT);
+        text(56, 168, S("Use a .bin + .cue or .chd dump of DW2003 (Europe)."), 14, C_TEXT);
+        text(56, 212, S("Choose that image and press PLAY again."), 14, C_CYAN);
+    } else if (disc_bad == DISC_BAD_ISO2048) {
+        text(56, 142, S("PS1 XA audio and FMVs require 2352-byte raw sectors."), 14, C_TEXT);
+        text(56, 168, S("Use a .bin + .cue or .chd dump of DW2003 (Europe)."), 14, C_TEXT);
+        text(56, 212, S("Choose that image and press PLAY again."), 14, C_CYAN);
+    } else if (img) {
         text(56, 138, S("Nothing broke: the game checks your disc before it starts."), 14, C_TEXT);
         text(56, 162, S("It plays one exact image: the Redump dump of"), 14, C_TEXT);
-        text(56, 186, S("Digimon World 2003 (Europe), SLES-03936, as .bin + .cue."), 14, C_TEXT);
-        text(56, 210, S("Patched or differently ripped images don't pass."), 14, C_TEXT);
+        text(56, 186, S("Digimon World 2003 (Europe), SLES-03936 (.bin/.cue or .chd)."), 14, C_TEXT);
+        text(56, 210, S("NTSC/USA, patched or differently ripped images don't pass."), 14, C_TEXT);
         text(56, 244, S("Choose that image and press PLAY again."), 14, C_CYAN);
     } else {
         text(56, 146, S("It may have been moved or renamed, or its drive unplugged."), 14, C_TEXT);

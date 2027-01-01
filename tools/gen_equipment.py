@@ -484,43 +484,43 @@ def all_dominated(its):
 def write_md(rows, its, c, effects):
     OUT.mkdir(parents=True, exist_ok=True)
     tx = texts()
-    lines = ["# Variações de equipamento, aplicadas", "",
-             "Sem IDs livres: cada variação é um item de loja convertido no lugar (mesmo ID, ícone, slot, quem usa, carisma, "
-             "preço e receita da forja). Por tier de loja, um de cada arquétipo: **Speed** (arma de uma mão: troca poder por "
-             "Boost), **Elemental** (cabeça: troca defesa pelas resistências de uma família, que viram afinidade) e **Tank** "
-             "(corpo ou escudo: acima da melhor defesa do tier, com Espírito, pago em Boost).", "",
-             f"Orçamento: cada stat vale, em pontos de Power: Guard {c['DEF_EQUIP_W_GUARD'] / 100}, Spirit "
+    lines = ["# Equipment variants, applied", "",
+             "No free IDs: each variant is a shop item converted in place (same ID, icon, slot, equip mask, charisma, "
+             "price, and forge recipe). Per shop tier, one of each archetype: **Speed** (one-handed weapon: trades power for "
+             "Boost), **Elemental** (head: trades defense for a family's resistances, which turn into affinity), and **Tank** "
+             "(body or shield: above the tier's best defense, with Spirit, paid in Boost).", "",
+             f"Budget: each stat is worth, in Power points: Guard {c['DEF_EQUIP_W_GUARD'] / 100}, Spirit "
              f"{c['DEF_EQUIP_W_SPIRIT'] / 100}, Wisdom {c['DEF_EQUIP_W_WISDOM'] / 100}, Boost {c['DEF_EQUIP_W_BOOST'] / 100}, "
-             f"precisão/evasão {c['DEF_EQUIP_W_HIT'] / 100}, resistência {c['DEF_EQUIP_W_ELEMENT'] / 100} (Trevas o dobro). "
-             "O orçamento de uma variação é a maior pontuação entre os itens comuns do tier no mesmo slot que dividem um "
-             "usuário com ela; B é a maior defesa/poder deles. Speed: poder B menos "
-             f"{c['DEF_EQUIP_SPEED_COST']}%, Boost completa o orçamento. Elemental: defesa B menos {c['DEF_EQUIP_ELEM_COST']}%, "
-             f"a família completa (máx. {c['DEF_EQUIP_ELEM_MAX']} por elemento). Tank: defesa B mais {c['DEF_EQUIP_TANK_GUARD']}%, "
-             f"Espírito {c['DEF_EQUIP_TANK_SPIRIT']}% de B, Boost negativo volta ao orçamento.", "",
-             f"Escolha: estritamente dominado no tier primeiro (entre as armas e armaduras de loja: "
-             f"{', '.join(sorted({its[i]['name'] for i in all_dominated(its)}))}), depois o traço (um item que "
-             "já puxa para o arquétipo antes, um com bônus positivo de Power..Charisma de outro arquétipo por último: o "
-             "Kung Fu Cap de velocidade e o Headband de Espírito ficam), depois a redundância (r: o pior caso, entre quem pode "
-             "usar, da melhor alternativa do mesmo slot no tier sobre este; r >= 1: ninguém perde uma opção comum), depois o "
-             "mais barato. Fora: itens com efeito por ID no FIGHTSTG, com tipo forte, e os de conjunto (a loja 18 inteira).",
-             "", "Calibração do Speed: na regra definitiva o jogador abre e o primeiro turno do inimigo vem depois do atraso "
-             "inteiro dele, 1000 * raiz(Boost do jogador / Boost do inimigo), entre 707 e 1414; o nosso próximo é o inverso. "
-             "Então quem tem mais Boost que o inimigo age duas vezes antes do primeiro turno dele, e no longo prazo faz "
-             "Boost / Boost do inimigo ações por ação dele (até 2). O Boost dos Speed fica em 15% a 25% do Boost esperado de "
-             "um rookie no nível em que a loja aparece (tabelas de level-up: cerca de 65 no nível 3, 150 no 15, 260 no 35, "
-             "325 no 50), o bastante para virar uma luta equilibrada; a medição é do script do lab (equip_ingame.py).", "",
-             "| tier | lojas (mapas) | arquétipo | ID | item | quem usa | antes | depois | nome novo | r | orçamento |",
+             f"accuracy/evasion {c['DEF_EQUIP_W_HIT'] / 100}, resistance {c['DEF_EQUIP_W_ELEMENT'] / 100} (Dark counts double). "
+             "A variant's budget is the highest score among common items in the tier for the same slot sharing a "
+             "user with it; B is their highest defense/power. Speed: power B minus "
+             f"{c['DEF_EQUIP_SPEED_COST']}%, Boost fills the budget. Elemental: defense B minus {c['DEF_EQUIP_ELEM_COST']}%, "
+             f"the family fills it (max. {c['DEF_EQUIP_ELEM_MAX']} per element). Tank: defense B plus {c['DEF_EQUIP_TANK_GUARD']}%, "
+             f"Spirit {c['DEF_EQUIP_TANK_SPIRIT']}% of B, negative Boost returns to the budget.", "",
+             f"Selection: strictly dominated in the tier first (among shop weapons and armor: "
+             f"{', '.join(sorted({its[i]['name'] for i in all_dominated(its)}))}), then trait (an item that "
+             "already leans toward the archetype first; one with a positive Power..Charisma bonus from another archetype last: the "
+             "speed Kung Fu Cap and the Spirit Headband stay), then redundancy (r: worst case, across users, "
+             "of the best alternative in the same slot and tier over this one; r >= 1: nobody loses a common option), then "
+             "cheapest. Excluded: items with per-ID effects in FIGHTSTG, strong-type items, and set pieces (all of shop 18).",
+             "", "Speed calibration: under the definitive rule the player opens and the enemy's first turn comes after its full "
+             "delay, 1000 * sqrt(player Boost / enemy Boost), between 707 and 1414; our next turn is the inverse. "
+             "So a higher-Boost unit acts twice before the enemy's first turn, and over time takes "
+             "player Boost / enemy Boost actions per enemy action (up to 2). Speed Boost lands at 15% to 25% of the expected Boost of "
+             "a rookie at the level where the shop appears (level-up tables: roughly 65 at level 3, 150 at 15, 260 at 35, "
+             "325 at 50), enough to swing an even fight; measured by the lab script (equip_ingame.py).", "",
+             "| tier | shops (maps) | archetype | ID | item | users | before | after | new name | r | budget |",
              "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for v in rows:
         b = v["base"]
         after = variant_vec(b, v, effects)
         towns = " ".join(hex(m) for m in v["towns"])
-        who = "todos" if b["members"] == 0xFF else " ".join(n for k, n in enumerate(ROOKIES) if (b["members"] >> k) & 1)
+        who = "all" if b["members"] == 0xFF else " ".join(n for k, n in enumerate(ROOKIES) if (b["members"] >> k) & 1)
         lines.append(f"| {v['rank'] + 1 if v['rank'] >= 0 else 'acc'} | {' '.join(map(str, v['shops']))} ({towns}) | {KIND_PT[v['kind']]} | {b['id']} | "
                      f"{b['name']} ({b['price']}) | {who} | {describe(b['vec'])} | {describe(after)} | "
-                     f"{tx.get(('ITMNAM', b['id']), '?')} | {v['redundancy']:.2f}{' dominado' if v['dominated'] else ''} | "
+                     f"{tx.get(('ITMNAM', b['id']), '?')} | {v['redundancy']:.2f}{' dominated' if v['dominated'] else ''} | "
                      f"{score(c, after) / 100:.1f} / {v['budget'] / 100:.1f} |")
-    lines += ["", "Descrições (ITMINF):", ""]
+    lines += ["", "Descriptions (ITMINF):", ""]
     for v in sorted(rows, key=lambda v: v["base"]["id"]):
         i = v["base"]["id"]
         lines.append(f"- {i} {tx.get(('ITMNAM', i), '?')}: {tx.get(('ITMINF', i), '?')}")

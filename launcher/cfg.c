@@ -1040,9 +1040,17 @@ int cfg_mp_server_edit_event(Cfg *c, int code, const char *text) {
     return 1;
 }
 
+static int is_disc_ext(const char *name) {
+    size_t n = strlen(name);
+    if (n <= 4) return 0;
+    const char *ext = name + n - 4;
+    return !strcasecmp(ext, ".cue") || !strcasecmp(ext, ".bin") || !strcasecmp(ext, ".chd") ||
+           !strcasecmp(ext, ".img") || !strcasecmp(ext, ".ecm");
+}
+
 void find_disc(void) {
-    static const char *names[] = {"dw2003.cue", "dw2003.bin", "dw3.cue", "dw3.bin", "Digimon World 2003.cue",
-                                  "Digimon World 2003.bin"};
+    static const char *names[] = {"dw2003.cue", "dw2003.bin", "dw2003.chd", "dw3.cue", "dw3.bin", "dw3.chd",
+                                  "Digimon World 2003.cue", "Digimon World 2003.bin", "Digimon World 2003.chd"};
     static const char *subdirs[] = {"game", ".", "iso"};
     char dir[600], p[1200];
     disc_path[0] = 0;
@@ -1063,8 +1071,7 @@ void find_disc(void) {
     struct dirent *e;
     char best[512] = "";
     while ((e = readdir(d))) {
-        size_t n = strlen(e->d_name);
-        if (n > 4 && (!strcasecmp(e->d_name + n - 4, ".cue") || !strcasecmp(e->d_name + n - 4, ".bin")) &&
+        if (is_disc_ext(e->d_name) &&
             (!best[0] || strcmp(e->d_name, best) < 0)) {
             snprintf(best, sizeof(best), "%s", e->d_name);
         }
@@ -1082,8 +1089,8 @@ int browse_disc(void) {
     return 0;
 #else
     const char *cmds[] = {
-        "zenity --file-selection --title='Select Digimon World 3 (.cue / .bin)' --file-filter='*.cue *.bin' 2>/dev/null",
-        "kdialog --getopenfilename . '*.cue *.bin|PS1 Disc Image' 2>/dev/null",
+        "zenity --file-selection --title='Select Digimon World 3 (.cue / .bin / .chd)' --file-filter='*.cue *.bin *.chd *.img *.ecm' 2>/dev/null",
+        "kdialog --getopenfilename . '*.cue *.bin *.chd *.img *.ecm|PS1 Disc Image' 2>/dev/null",
     };
     for (unsigned i = 0; i < 2; i++) {
         FILE *fp = popen(cmds[i], "r");
@@ -1131,8 +1138,7 @@ int browse_read(const char *dir, BrowseItem *out, int max_items) {
             out[n].is_dir = 1;
             n++;
         } else if (S_ISREG(st.st_mode)) {
-            size_t len = strlen(e->d_name);
-            if (len > 4 && (!strcasecmp(e->d_name + len - 4, ".cue") || !strcasecmp(e->d_name + len - 4, ".bin"))) {
+            if (is_disc_ext(e->d_name)) {
                 snprintf(out[n].name, sizeof(out[n].name), "%s", e->d_name);
                 out[n].is_dir = 0;
                 n++;

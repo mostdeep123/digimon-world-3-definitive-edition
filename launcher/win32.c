@@ -57,11 +57,11 @@ int w32_pick_disc(const char *start_dir, char *out, size_t n) {
     memset(&ofn, 0, sizeof(ofn));
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = GetActiveWindow();
-    ofn.lpstrFilter = L"PS1 disc image (*.cue, *.bin)\0*.cue;*.bin\0All files\0*.*\0";
+    ofn.lpstrFilter = L"PS1 disc image (*.cue, *.bin, *.chd, *.img, *.ecm)\0*.cue;*.bin;*.chd;*.img;*.ecm\0All files\0*.*\0";
     ofn.lpstrFile = file;
     ofn.nMaxFile = (DWORD)(sizeof(file) / sizeof(file[0]));
     ofn.lpstrInitialDir = dir;
-    ofn.lpstrTitle = L"Select Digimon World 3 (.cue / .bin)";
+    ofn.lpstrTitle = L"Select Digimon World 3 (.cue / .bin / .chd)";
     ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
     BOOL ok = GetOpenFileNameW(&ofn);
     free(dir);

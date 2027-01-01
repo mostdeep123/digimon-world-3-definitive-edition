@@ -1277,13 +1277,13 @@ static const DefNpcArc npc_arcs[] = {
     { 2, 0x200, 47, 12, 12, 2 },   /* Masato — Stage 2 (prog 12: TALK00 666) */
     { 2, 0x200, 47, 14, 14, 3 },   /* Masato — Stage 3 (prog 14: TALK00 667, Q242) */
     { 2, 0x200, 47, 24, 26, 4 },   /* Masato — Stage 4 (prog 24..26: TALK00 670) */
-    { 2, 0x200, 47, 27, 37, 5 },   /* Masato — Stage 5 (prog 27..37: TALK00 671, ponte Q205) */
+    { 2, 0x200, 47, 27, 37, 5 },   /* Masato — Stage 5 (prog 27..37: TALK00 671, bridge Q205) */
     { 2, 0x200, 47, 38, 38, 6 },   /* Masato — Stage 6 Finale (prog 38: TALK00 672) */
     { 3, 0x200, 365, 0, 4, 0 },    /* Agumon Coach — Stage 0 (prog 4: TALK00 21, Q202) */
     { 3, 0x200, 365, 5, 10, 1 },   /* Agumon Coach — Stage 1 (prog 5..10: TALK00 602) */
     { 3, 0x200, 365, 12, 12, 2 },  /* Agumon Coach — Stage 2 (prog 12: TALK00 603) */
     { 3, 0x200, 365, 14, 14, 3 },  /* Agumon Coach — Stage 3 (prog 14: TALK00 604, Q243) */
-    { 3, 0x200, 365, 24, 26, 4 },  /* Agumon Coach — Stage 4 (prog 24..26: TALK00 607, eco Q200) */
+    { 3, 0x200, 365, 24, 26, 4 },  /* Agumon Coach — Stage 4 (prog 24..26: TALK00 607, echo Q200) */
     { 3, 0x200, 365, 27, 37, 5 },  /* Agumon Coach — Stage 5 (prog 27..37: TALK00 608) */
     { 3, 0x200, 365, 38, 38, 6 },  /* Agumon Coach — Stage 6 Finale (prog 38: TALK00 609) */
     { 4, 0x201, 57, 0, 4, 0 },     /* Grandpa Jake — Stage 0 (prog 4: TALK00 22, Q203) */
@@ -1299,7 +1299,7 @@ static const DefNpcArc npc_arcs[] = {
     { 5, 0x201, 51, 38, 38, 4 },   /* Maniac Jack — Stage 4 Finale (prog 38: TALK00 718) */
     { 6, 0x203, 45, 0, 3, 0 },     /* Newbie Shiro — Stage 0 (prog 2: TALK00 17, Q205) */
     { 6, 0x203, 45, 4, 4, 1 },     /* Newbie Shiro — Stage 1 (prog 4: TALK00 329) */
-    { 6, 0x203, 45, 12, 12, 2 },   /* Newbie Shiro — Stage 2 (prog 12: TALK00 421, ponte Q201) */
+    { 6, 0x203, 45, 12, 12, 2 },   /* Newbie Shiro — Stage 2 (prog 12: TALK00 421, bridge Q201) */
     { 6, 0x203, 45, 14, 14, 3 },   /* Newbie Shiro — Stage 3 (prog 14: TALK00 423, Q262) */
     { 6, 0x203, 45, 27, 37, 4 },   /* Newbie Shiro — Stage 4 (prog 27..37: TALK00 427) */
     { 6, 0x203, 45, 38, 38, 5 },   /* Newbie Shiro — Stage 5 Finale (prog 38: TALK00 428) */
@@ -1311,96 +1311,96 @@ static const DefNpcArc npc_arcs[] = {
     { 8, 0x203, 52, 0, 3, 0 },     /* Digimon Fan Mary — Stage 0 (prog 2: TALK00 239, Q207) */
     { 8, 0x203, 52, 4, 4, 1 },     /* Digimon Fan Mary — Stage 1 (prog 4: TALK00 330) */
     { 8, 0x203, 52, 5, 10, 2 },    /* Digimon Fan Mary — Stage 2 Finale (prog 5..10: TALK00 431) */
-    { 27, 0x206, 50, 0, 4, 0 },    /* Yuka Preguiçosa — Stage 0 (prog 4: TALK05 1, Q244) */
-    { 27, 0x206, 50, 5, 10, 1 },   /* Yuka Preguiçosa — Stage 1 (prog 5..10: TALK05 399) */
-    { 27, 0x206, 50, 14, 14, 2 },  /* Yuka Preguiçosa — Stage 2 (prog 14: TALK05 401, Q245) */
-    { 27, 0x206, 50, 15, 18, 3 },  /* Yuka Preguiçosa — Stage 3 (prog 15..18: TALK05 402, ponte Q206) */
-    { 27, 0x206, 50, 24, 26, 4 },  /* Yuka Preguiçosa — Stage 4 (prog 24..26: TALK05 404) */
-    { 27, 0x206, 50, 38, 38, 5 },  /* Yuka Preguiçosa — Stage 5 Finale (prog 38: TALK05 406) */
+    { 27, 0x206, 50, 0, 4, 0 },    /* Lazy Yuka — Stage 0 (prog 4: TALK05 1, Q244) */
+    { 27, 0x206, 50, 5, 10, 1 },   /* Lazy Yuka — Stage 1 (prog 5..10: TALK05 399) */
+    { 27, 0x206, 50, 14, 14, 2 },  /* Lazy Yuka — Stage 2 (prog 14: TALK05 401, Q245) */
+    { 27, 0x206, 50, 15, 18, 3 },  /* Lazy Yuka — Stage 3 (prog 15..18: TALK05 402, bridge Q206) */
+    { 27, 0x206, 50, 24, 26, 4 },  /* Lazy Yuka — Stage 4 (prog 24..26: TALK05 404) */
+    { 27, 0x206, 50, 38, 38, 5 },  /* Lazy Yuka — Stage 5 Finale (prog 38: TALK05 406) */
     { 28, 0x203, 47, 0, 3, 0 },    /* Takashi Gamer — Stage 0 (prog 2: TALK00 16, Q246) */
     { 28, 0x203, 47, 4, 4, 1 },    /* Takashi Gamer — Stage 1 (prog 4: TALK00 327) */
-    { 28, 0x203, 47, 5, 10, 2 },   /* Takashi Gamer — Stage 2 (prog 5..10: TALK00 398, eco Q244) */
-    { 29, 0x203, 54, 12, 12, 0 },  /* Srta. Misha — Stage 0 (prog 12: TALK00 465, ponte Q268) */
-    { 29, 0x203, 54, 14, 14, 1 },  /* Srta. Misha — Stage 1 (prog 14: TALK00 467, Q247) */
-    { 29, 0x203, 54, 15, 18, 2 },  /* Srta. Misha — Stage 2 (prog 15..18: TALK00 468, Q248) */
-    { 29, 0x203, 54, 24, 26, 3 },  /* Srta. Misha — Stage 3 (prog 24..26: TALK00 470) */
-    { 29, 0x203, 54, 27, 37, 4 },  /* Srta. Misha — Stage 4 (prog 27..37: TALK00 471, eco Q245) */
-    { 29, 0x203, 54, 38, 38, 5 },  /* Srta. Misha — Stage 5 Finale (prog 38: TALK00 472) */
-    { 30, 0x203, 373, 14, 14, 0 }, /* Renamon Solitária — Stage 0 (prog 14: TALK00 58, Q249) */
-    { 30, 0x203, 373, 22, 22, 1 }, /* Renamon Solitária — Stage 1 (prog 22: TALK00 60) */
-    { 30, 0x203, 373, 27, 37, 2 }, /* Renamon Solitária — Stage 2 (prog 27..37: TALK00 62) */
-    { 30, 0x203, 373, 38, 38, 3 }, /* Renamon Solitária — Stage 3 Finale (prog 38: TALK00 63) */
-    { 31, 0x201, 58, 0, 4, 0 },    /* Vovó Beth — Stage 0 (prog 4: TALK00 23, Q264) */
-    { 31, 0x201, 58, 5, 10, 1 },   /* Vovó Beth — Stage 1 (prog 5..10: TALK00 653) */
-    { 31, 0x201, 58, 14, 14, 2 },  /* Vovó Beth — Stage 2 (prog 14: TALK00 655, eco Q260) */
-    { 31, 0x201, 58, 38, 38, 3 },  /* Vovó Beth — Stage 3 Finale (prog 38: TALK00 660) */
-    { 32, 0x201, 369, 0, 4, 0 },   /* Guilmon do Jack — Stage 0 (prog 4: TALK00 24, Q265) */
-    { 32, 0x201, 369, 5, 10, 1 },  /* Guilmon do Jack — Stage 1 (prog 5..10: TALK00 721, eco Q204) */
-    { 32, 0x201, 369, 12, 12, 2 }, /* Guilmon do Jack — Stage 2 (prog 12: TALK00 722, ponte Q202) */
-    { 32, 0x201, 369, 14, 14, 3 }, /* Guilmon do Jack — Stage 3 (prog 14: TALK00 723) */
-    { 32, 0x201, 369, 38, 38, 4 }, /* Guilmon do Jack — Stage 4 Finale (prog 38: TALK00 728, eco Q261) */
-    { 33, 0x203, 55, 12, 12, 0 },  /* Programador Tony — Stage 0 (prog 12: TALK00 476, Q266) */
-    { 33, 0x203, 55, 14, 14, 1 },  /* Programador Tony — Stage 1 (prog 14: TALK00 478) */
-    { 33, 0x203, 55, 15, 21, 2 },  /* Programador Tony — Stage 2 (prog 15..21: TALK00 479, Q267) */
-    { 33, 0x203, 55, 22, 22, 3 },  /* Programador Tony — Stage 3 (prog 22: TALK00 480) */
-    { 33, 0x203, 55, 24, 26, 4 },  /* Programador Tony — Stage 4 (prog 24..26: TALK00 481, ponte Q211) */
-    { 33, 0x203, 55, 38, 38, 5 },  /* Programador Tony — Stage 5 Finale (prog 38: TALK00 483) */
-    { 34, 0x20A, 56, 0, 4, 0 },    /* Freda Chata — Stage 0 (prog 4: TALK05 30, Q268) */
-    { 34, 0x20A, 56, 12, 12, 1 },  /* Freda Chata — Stage 1 (prog 12: TALK05 511) */
-    { 34, 0x20A, 56, 15, 21, 2 },  /* Freda Chata — Stage 2 (prog 15..21: TALK05 513) */
-    { 34, 0x20A, 56, 38, 38, 3 },  /* Freda Chata — Stage 3 Finale (prog 38: TALK05 517) */
+    { 28, 0x203, 47, 5, 10, 2 },   /* Takashi Gamer — Stage 2 (prog 5..10: TALK00 398, echo Q244) */
+    { 29, 0x203, 54, 12, 12, 0 },  /* Ms. Misha — Stage 0 (prog 12: TALK00 465, bridge Q268) */
+    { 29, 0x203, 54, 14, 14, 1 },  /* Ms. Misha — Stage 1 (prog 14: TALK00 467, Q247) */
+    { 29, 0x203, 54, 15, 18, 2 },  /* Ms. Misha — Stage 2 (prog 15..18: TALK00 468, Q248) */
+    { 29, 0x203, 54, 24, 26, 3 },  /* Ms. Misha — Stage 3 (prog 24..26: TALK00 470) */
+    { 29, 0x203, 54, 27, 37, 4 },  /* Ms. Misha — Stage 4 (prog 27..37: TALK00 471, echo Q245) */
+    { 29, 0x203, 54, 38, 38, 5 },  /* Ms. Misha — Stage 5 Finale (prog 38: TALK00 472) */
+    { 30, 0x203, 373, 14, 14, 0 }, /* Lonely Renamon — Stage 0 (prog 14: TALK00 58, Q249) */
+    { 30, 0x203, 373, 22, 22, 1 }, /* Lonely Renamon — Stage 1 (prog 22: TALK00 60) */
+    { 30, 0x203, 373, 27, 37, 2 }, /* Lonely Renamon — Stage 2 (prog 27..37: TALK00 62) */
+    { 30, 0x203, 373, 38, 38, 3 }, /* Lonely Renamon — Stage 3 Finale (prog 38: TALK00 63) */
+    { 31, 0x201, 58, 0, 4, 0 },    /* Grandma Beth — Stage 0 (prog 4: TALK00 23, Q264) */
+    { 31, 0x201, 58, 5, 10, 1 },   /* Grandma Beth — Stage 1 (prog 5..10: TALK00 653) */
+    { 31, 0x201, 58, 14, 14, 2 },  /* Grandma Beth — Stage 2 (prog 14: TALK00 655, echo Q260) */
+    { 31, 0x201, 58, 38, 38, 3 },  /* Grandma Beth — Stage 3 Finale (prog 38: TALK00 660) */
+    { 32, 0x201, 369, 0, 4, 0 },   /* Jack's Guilmon — Stage 0 (prog 4: TALK00 24, Q265) */
+    { 32, 0x201, 369, 5, 10, 1 },  /* Jack's Guilmon — Stage 1 (prog 5..10: TALK00 721, echo Q204) */
+    { 32, 0x201, 369, 12, 12, 2 }, /* Jack's Guilmon — Stage 2 (prog 12: TALK00 722, bridge Q202) */
+    { 32, 0x201, 369, 14, 14, 3 }, /* Jack's Guilmon — Stage 3 (prog 14: TALK00 723) */
+    { 32, 0x201, 369, 38, 38, 4 }, /* Jack's Guilmon — Stage 4 Finale (prog 38: TALK00 728, echo Q261) */
+    { 33, 0x203, 55, 12, 12, 0 },  /* Programmer Tony — Stage 0 (prog 12: TALK00 476, Q266) */
+    { 33, 0x203, 55, 14, 14, 1 },  /* Programmer Tony — Stage 1 (prog 14: TALK00 478) */
+    { 33, 0x203, 55, 15, 21, 2 },  /* Programmer Tony — Stage 2 (prog 15..21: TALK00 479, Q267) */
+    { 33, 0x203, 55, 22, 22, 3 },  /* Programmer Tony — Stage 3 (prog 22: TALK00 480) */
+    { 33, 0x203, 55, 24, 26, 4 },  /* Programmer Tony — Stage 4 (prog 24..26: TALK00 481, bridge Q211) */
+    { 33, 0x203, 55, 38, 38, 5 },  /* Programmer Tony — Stage 5 Finale (prog 38: TALK00 483) */
+    { 34, 0x20A, 56, 0, 4, 0 },    /* Annoying Freda — Stage 0 (prog 4: TALK05 30, Q268) */
+    { 34, 0x20A, 56, 12, 12, 1 },  /* Annoying Freda — Stage 1 (prog 12: TALK05 511) */
+    { 34, 0x20A, 56, 15, 21, 2 },  /* Annoying Freda — Stage 2 (prog 15..21: TALK05 513) */
+    { 34, 0x20A, 56, 38, 38, 3 },  /* Annoying Freda — Stage 3 Finale (prog 38: TALK05 517) */
     /* Seiryu City: wstag420/425/430 progress ranges */
     { 9, 0x22E, 46, 0, 4, 0 },     /* Crybaby Maria — Stage 0 (prog 4: TALK01 10, Q208) */
     { 9, 0x22E, 46, 5, 10, 1 },    /* Crybaby Maria — Stage 1 (prog 5..10: TALK01 16) */
-    { 9, 0x22E, 46, 12, 12, 2 },   /* Crybaby Maria — Stage 2 (prog 12: TALK01 21, eco Q209) */
+    { 9, 0x22E, 46, 12, 12, 2 },   /* Crybaby Maria — Stage 2 (prog 12: TALK01 21, echo Q209) */
     { 9, 0x22E, 46, 14, 14, 3 },   /* Crybaby Maria — Stage 3 (prog 14: TALK01 26, Q283) */
     { 9, 0x22E, 46, 20, 22, 4 },   /* Crybaby Maria — Stage 4 (prog 20..22: TALK01 36) */
     { 9, 0x22E, 46, 24, 26, 5 },   /* Crybaby Maria — Stage 5 (prog 24..26: TALK01 41) */
     { 9, 0x22E, 46, 38, 38, 6 },   /* Crybaby Maria — Stage 6 Finale (prog 38: TALK01 51) */
     { 10, 0x22F, 46, 0, 4, 0 },    /* Charming Elle — Stage 0 (prog 4: TALK01 65, Q209) */
-    { 10, 0x22F, 46, 5, 10, 1 },   /* Charming Elle — Stage 1 (prog 5..10: TALK01 66, eco Q208) */
+    { 10, 0x22F, 46, 5, 10, 1 },   /* Charming Elle — Stage 1 (prog 5..10: TALK01 66, echo Q208) */
     { 10, 0x22F, 46, 12, 12, 2 },  /* Charming Elle — Stage 2 (prog 12: TALK01 67) */
-    { 10, 0x22F, 46, 20, 22, 3 },  /* Charming Elle — Stage 3 (prog 20..22: TALK01 70, eco Q283) */
+    { 10, 0x22F, 46, 20, 22, 3 },  /* Charming Elle — Stage 3 (prog 20..22: TALK01 70, echo Q283) */
     { 10, 0x22F, 46, 27, 37, 4 },  /* Charming Elle — Stage 4 (prog 27..37: TALK01 72) */
     { 10, 0x22F, 46, 38, 38, 5 },  /* Charming Elle — Stage 5 Finale (prog 38: TALK01 73) */
     { 11, 0x22E, 50, 0, 4, 0 },    /* Sarah — Stage 0 (prog 4: TALK01 11, Q210) */
     { 11, 0x22E, 50, 5, 10, 1 },   /* Sarah — Stage 1 (prog 5..10: TALK01 17) */
-    { 11, 0x22E, 50, 15, 18, 2 },  /* Sarah — Stage 2 (prog 15..18: TALK01 32, ponte Q217) */
+    { 11, 0x22E, 50, 15, 18, 2 },  /* Sarah — Stage 2 (prog 15..18: TALK01 32, bridge Q217) */
     { 11, 0x22E, 50, 24, 26, 3 },  /* Sarah — Stage 3 (prog 24..26: TALK01 42) */
     { 11, 0x22E, 50, 27, 37, 4 },  /* Sarah — Stage 4 (prog 27..37: TALK01 47) */
     { 11, 0x22E, 50, 38, 38, 5 },  /* Sarah — Stage 5 Finale (prog 38: TALK01 52) */
     { 12, 0x230, 53, 0, 4, 0 },    /* Manager Sasaki — Stage 0 (prog 4: TALK01 77, Q211) */
     { 12, 0x230, 53, 5, 10, 1 },   /* Manager Sasaki — Stage 1 (prog 5..10: TALK01 81) */
-    { 12, 0x230, 53, 12, 12, 2 },  /* Manager Sasaki — Stage 2 (prog 12: TALK01 84, eco Q212) */
+    { 12, 0x230, 53, 12, 12, 2 },  /* Manager Sasaki — Stage 2 (prog 12: TALK01 84, echo Q212) */
     { 12, 0x230, 53, 15, 18, 3 },  /* Manager Sasaki — Stage 3 (prog 15..18: TALK01 90, Q284) */
     { 12, 0x230, 53, 20, 22, 4 },  /* Manager Sasaki — Stage 4 (prog 20..22: TALK01 93) */
     { 12, 0x230, 53, 24, 26, 5 },  /* Manager Sasaki — Stage 5 (prog 24..26: TALK01 96) */
     { 12, 0x230, 53, 38, 38, 6 },  /* Manager Sasaki — Stage 6 Finale (prog 38: TALK01 102) */
     { 13, 0x230, 54, 0, 4, 0 },    /* Ms. Olivia — Stage 0 (prog 4: TALK01 78, Q212) */
     { 13, 0x230, 54, 5, 10, 1 },   /* Ms. Olivia — Stage 1 (prog 5..10: TALK01 82) */
-    { 13, 0x230, 54, 12, 12, 2 },  /* Ms. Olivia — Stage 2 (prog 12: TALK01 85, eco Q211) */
+    { 13, 0x230, 54, 12, 12, 2 },  /* Ms. Olivia — Stage 2 (prog 12: TALK01 85, echo Q211) */
     { 13, 0x230, 54, 15, 18, 3 },  /* Ms. Olivia — Stage 3 (prog 15..18: TALK01 91) */
-    { 13, 0x230, 54, 20, 22, 4 },  /* Ms. Olivia — Stage 4 (prog 20..22: TALK01 94, eco Q284) */
+    { 13, 0x230, 54, 20, 22, 4 },  /* Ms. Olivia — Stage 4 (prog 20..22: TALK01 94, echo Q284) */
     { 13, 0x230, 54, 24, 26, 5 },  /* Ms. Olivia — Stage 5 (prog 24..26: TALK01 97) */
     { 13, 0x230, 54, 38, 38, 6 },  /* Ms. Olivia — Stage 6 Finale (prog 38: TALK01 103) */
     { 14, 0x22E, 365, 0, 4, 0 },   /* Seiryu Agumon — Stage 0 (prog 4: TALK01 12, Q213) */
     { 14, 0x22E, 365, 5, 10, 1 },  /* Seiryu Agumon — Stage 1 (prog 5..10: TALK01 15) */
-    { 14, 0x22E, 365, 14, 14, 2 }, /* Seiryu Agumon — Stage 2 (prog 14: TALK01 25, eco Q281) */
+    { 14, 0x22E, 365, 14, 14, 2 }, /* Seiryu Agumon — Stage 2 (prog 14: TALK01 25, echo Q281) */
     { 14, 0x22E, 365, 20, 22, 3 }, /* Seiryu Agumon — Stage 3 (prog 20..22: TALK01 35) */
     { 14, 0x22E, 365, 38, 38, 4 }, /* Seiryu Agumon — Stage 4 Finale (prog 38: TALK01 50) */
-    { 35, 0x230, 45, 0, 4, 0 },    /* Tom Repetitivo — Stage 0 (prog 4: TALK01 79, Q280) */
-    { 35, 0x230, 45, 12, 12, 1 },  /* Tom Repetitivo — Stage 1 (prog 12: TALK01 83) */
-    { 35, 0x230, 45, 15, 18, 2 },  /* Tom Repetitivo — Stage 2 (prog 15..18: TALK01 89, ponte Q214) */
-    { 35, 0x230, 45, 22, 22, 3 },  /* Tom Repetitivo — Stage 3 (prog 22: TALK01 92, eco Q211) */
-    { 35, 0x230, 45, 24, 26, 4 },  /* Tom Repetitivo — Stage 4 (prog 24..26: TALK01 95) */
-    { 35, 0x230, 45, 38, 38, 5 },  /* Tom Repetitivo — Stage 5 Finale (prog 38: TALK01 101) */
-    { 36, 0x22E, 369, 0, 4, 0 },   /* Guilmon da Pizza — Stage 0 (prog 4: TALK01 13, Q281) */
-    { 36, 0x22E, 369, 14, 14, 1 }, /* Guilmon da Pizza — Stage 1 (prog 14: TALK01 29, eco Q213) */
-    { 36, 0x22E, 369, 20, 22, 2 }, /* Guilmon da Pizza — Stage 2 (prog 20..22: TALK01 39) */
-    { 36, 0x22E, 369, 24, 26, 3 }, /* Guilmon da Pizza — Stage 3 (prog 24..26: TALK01 44) */
-    { 36, 0x22E, 369, 38, 38, 4 }, /* Guilmon da Pizza — Stage 4 Finale (prog 38: TALK01 54) */
+    { 35, 0x230, 45, 0, 4, 0 },    /* Repetitive Tom — Stage 0 (prog 4: TALK01 79, Q280) */
+    { 35, 0x230, 45, 12, 12, 1 },  /* Repetitive Tom — Stage 1 (prog 12: TALK01 83) */
+    { 35, 0x230, 45, 15, 18, 2 },  /* Repetitive Tom — Stage 2 (prog 15..18: TALK01 89, bridge Q214) */
+    { 35, 0x230, 45, 22, 22, 3 },  /* Repetitive Tom — Stage 3 (prog 22: TALK01 92, echo Q211) */
+    { 35, 0x230, 45, 24, 26, 4 },  /* Repetitive Tom — Stage 4 (prog 24..26: TALK01 95) */
+    { 35, 0x230, 45, 38, 38, 5 },  /* Repetitive Tom — Stage 5 Finale (prog 38: TALK01 101) */
+    { 36, 0x22E, 369, 0, 4, 0 },   /* Pizza Guilmon — Stage 0 (prog 4: TALK01 13, Q281) */
+    { 36, 0x22E, 369, 14, 14, 1 }, /* Pizza Guilmon — Stage 1 (prog 14: TALK01 29, echo Q213) */
+    { 36, 0x22E, 369, 20, 22, 2 }, /* Pizza Guilmon — Stage 2 (prog 20..22: TALK01 39) */
+    { 36, 0x22E, 369, 24, 26, 3 }, /* Pizza Guilmon — Stage 3 (prog 24..26: TALK01 44) */
+    { 36, 0x22E, 369, 38, 38, 4 }, /* Pizza Guilmon — Stage 4 Finale (prog 38: TALK01 54) */
     { 37, 0x22E, 47, 4, 23, 0 },   /* Tamer Chris — Stage 0 (prog 4..23: TALK01 213, Q282) */
-    { 37, 0x22E, 47, 24, 37, 1 },  /* Tamer Chris — Stage 1 (prog 24..37: TALK01 214, ponte Q205) */
+    { 37, 0x22E, 47, 24, 37, 1 },  /* Tamer Chris — Stage 1 (prog 24..37: TALK01 214, bridge Q205) */
     { 37, 0x22E, 47, 38, 38, 2 },  /* Tamer Chris — Stage 2 Finale (prog 38: TALK01 215) */
     /* Suzaku City: wstag500/505/520 progress ranges */
     { 15, 0x23E, 50, 10, 10, 0 },  /* Lena — Stage 0 (prog 10: TALK01 112, Q214) */
@@ -1425,7 +1425,7 @@ static const DefNpcArc npc_arcs[] = {
     { 17, 0x240, 65, 38, 38, 5 },  /* Suzaku Renamon — Stage 5 Finale (prog 38: TALK01 168) */
     { 18, 0x240, 66, 14, 14, 0 },  /* Suzaku Patamon — Stage 0 (prog 14: TALK01 151, Q217) */
     { 18, 0x240, 66, 15, 18, 1 },  /* Suzaku Patamon — Stage 1 (prog 15..18: TALK01 154) */
-    { 18, 0x240, 66, 20, 22, 2 },  /* Suzaku Patamon — Stage 2 (prog 20..22: TALK01 157, ponte Q210) */
+    { 18, 0x240, 66, 20, 22, 2 },  /* Suzaku Patamon — Stage 2 (prog 20..22: TALK01 157, bridge Q210) */
     { 18, 0x240, 66, 24, 24, 3 },  /* Suzaku Patamon — Stage 3 (prog 24: TALK01 160) */
     { 18, 0x240, 66, 25, 26, 4 },  /* Suzaku Patamon — Stage 4 (prog 25..26: TALK01 163, Q303) */
     { 18, 0x240, 66, 27, 37, 5 },  /* Suzaku Patamon — Stage 5 (prog 27..37: TALK01 166) */
@@ -1435,10 +1435,10 @@ static const DefNpcArc npc_arcs[] = {
     { 38, 0x23F, 54, 14, 14, 2 },  /* Teacher Ayumi — Stage 2 (prog 14: TALK01 135, Q305) */
     { 38, 0x23F, 54, 20, 22, 3 },  /* Teacher Ayumi — Stage 3 (prog 20..22: TALK01 137) */
     { 38, 0x23F, 54, 25, 26, 4 },  /* Teacher Ayumi — Stage 4 (prog 25..26: TALK01 139) */
-    { 38, 0x23F, 54, 27, 37, 5 },  /* Teacher Ayumi — Stage 5 (prog 27..37: TALK01 140, ponte Q226) */
+    { 38, 0x23F, 54, 27, 37, 5 },  /* Teacher Ayumi — Stage 5 (prog 27..37: TALK01 140, bridge Q226) */
     { 38, 0x23F, 54, 38, 38, 6 },  /* Teacher Ayumi — Stage 6 Finale (prog 38: TALK01 141) */
     { 39, 0x240, 141, 12, 12, 0 }, /* Suzaku Leader — Stage 0 (prog 12: TALK01 149, Q306) */
-    { 39, 0x240, 141, 14, 14, 1 }, /* Suzaku Leader — Stage 1 (prog 14: TALK01 152, eco Q214) */
+    { 39, 0x240, 141, 14, 14, 1 }, /* Suzaku Leader — Stage 1 (prog 14: TALK01 152, echo Q214) */
     { 39, 0x240, 141, 20, 22, 2 }, /* Suzaku Leader — Stage 2 (prog 20..22: TALK01 158) */
     { 39, 0x240, 141, 24, 24, 3 }, /* Suzaku Leader — Stage 3 (prog 24: TALK01 161) */
     { 39, 0x240, 141, 38, 38, 4 }, /* Suzaku Leader — Stage 4 Finale (prog 38: TALK01 170) */
@@ -1448,30 +1448,30 @@ static const DefNpcArc npc_arcs[] = {
     /* Byakko City: wstag660/675 progress ranges */
     { 19, 0x25D, 54, 24, 26, 0 },  /* Maya — Stage 0 (prog 24..26: TALK01 327, Q218) */
     { 19, 0x25D, 54, 27, 37, 1 },  /* Maya — Stage 1 (prog 27..37: TALK01 328) */
-    { 19, 0x25D, 54, 38, 38, 2 },  /* Maya — Stage 2 (prog 38: TALK01 329, eco Q219) */
+    { 19, 0x25D, 54, 38, 38, 2 },  /* Maya — Stage 2 (prog 38: TALK01 329, echo Q219) */
     { 20, 0x25D, 58, 24, 26, 0 },  /* Grandma Plum — Stage 0 (prog 24..26: TALK01 332, Q219) */
     { 20, 0x25D, 58, 27, 37, 1 },  /* Grandma Plum — Stage 1 (prog 27..37: TALK01 333) */
-    { 20, 0x25D, 58, 38, 38, 2 },  /* Grandma Plum — Stage 2 (prog 38: TALK01 334, eco Q218) */
+    { 20, 0x25D, 58, 38, 38, 2 },  /* Grandma Plum — Stage 2 (prog 38: TALK01 334, echo Q218) */
     { 21, 0x25E, 47, 24, 26, 0 },  /* Student Tony — Stage 0 (prog 24..26: TALK01 189, Q226) */
     { 21, 0x25E, 47, 27, 37, 1 },  /* Student Tony — Stage 1 (prog 27..37: TALK01 194) */
-    { 21, 0x25E, 47, 38, 38, 2 },  /* Student Tony — Stage 2 (prog 38: TALK01 199, eco Q227) */
+    { 21, 0x25E, 47, 38, 38, 2 },  /* Student Tony — Stage 2 (prog 38: TALK01 199, echo Q227) */
     { 22, 0x25E, 48, 24, 26, 0 },  /* Class Pres Aiko — Stage 0 (prog 24..26: TALK01 190, Q227) */
     { 22, 0x25E, 48, 27, 37, 1 },  /* Class Pres Aiko — Stage 1 (prog 27..37: TALK01 195) */
-    { 22, 0x25E, 48, 38, 38, 2 },  /* Class Pres Aiko — Stage 2 (prog 38: TALK01 200, eco Q226) */
-    { 22, 0x25E, 48, 43, 999, 3 }, /* Class Pres Aiko — Stage 3 Post-Game (prog 43+: TALK01 210, ponte Q304) */
-    { 41, 0x25D, 45, 24, 26, 0 },  /* Ryan Energético — Stage 0 (prog 24..26: TALK01 341, Q320) */
-    { 41, 0x25D, 45, 27, 37, 1 },  /* Ryan Energético — Stage 1 (prog 27..37: TALK01 337) */
-    { 41, 0x25D, 45, 38, 38, 2 },  /* Ryan Energético — Stage 2 (prog 38: TALK01 338) */
-    { 42, 0x25E, 32, 24, 26, 0 },  /* Operador Remy — Stage 0 (prog 24..26: TALK01 187, Q321) */
-    { 42, 0x25E, 32, 27, 37, 1 },  /* Operador Remy — Stage 1 (prog 27..37: TALK01 192) */
-    { 42, 0x25E, 32, 38, 38, 2 },  /* Operador Remy — Stage 2 (prog 38: TALK01 197, eco Q322) */
-    { 43, 0x25E, 37, 24, 26, 0 },  /* Guarda Max — Stage 0 (prog 24..26: TALK01 188, Q322) */
-    { 43, 0x25E, 37, 27, 37, 1 },  /* Guarda Max — Stage 1 (prog 27..37: TALK01 193) */
-    { 43, 0x25E, 37, 38, 38, 2 },  /* Guarda Max — Stage 2 (prog 38: TALK01 198, eco Q321) */
-    { 44, 0x25E, 70, 15, 15, 0 },  /* Cidadão Apostador — Stage 0 (prog 15: TALK01 344, Q323) */
-    { 45, 0x25E, 69, 15, 15, 0 },  /* Cidadão Olheiro — Stage 0 (prog 15: TALK01 343, ponte Q215) */
-    { 46, 0x25E, 122, 24, 26, 0 }, /* Líder Byakko — Stage 0 (prog 24..26: TALK01 186, eco Q323) */
-    { 46, 0x25E, 122, 38, 38, 1 }, /* Líder Byakko — Stage 1 (prog 38: TALK01 196, ponte Q340) */
+    { 22, 0x25E, 48, 38, 38, 2 },  /* Class Pres Aiko — Stage 2 (prog 38: TALK01 200, echo Q226) */
+    { 22, 0x25E, 48, 43, 999, 3 }, /* Class Pres Aiko — Stage 3 Post-Game (prog 43+: TALK01 210, bridge Q304) */
+    { 41, 0x25D, 45, 24, 26, 0 },  /* Energetic Ryan — Stage 0 (prog 24..26: TALK01 341, Q320) */
+    { 41, 0x25D, 45, 27, 37, 1 },  /* Energetic Ryan — Stage 1 (prog 27..37: TALK01 337) */
+    { 41, 0x25D, 45, 38, 38, 2 },  /* Energetic Ryan — Stage 2 (prog 38: TALK01 338) */
+    { 42, 0x25E, 32, 24, 26, 0 },  /* Operator Remy — Stage 0 (prog 24..26: TALK01 187, Q321) */
+    { 42, 0x25E, 32, 27, 37, 1 },  /* Operator Remy — Stage 1 (prog 27..37: TALK01 192) */
+    { 42, 0x25E, 32, 38, 38, 2 },  /* Operator Remy — Stage 2 (prog 38: TALK01 197, echo Q322) */
+    { 43, 0x25E, 37, 24, 26, 0 },  /* Guard Max — Stage 0 (prog 24..26: TALK01 188, Q322) */
+    { 43, 0x25E, 37, 27, 37, 1 },  /* Guard Max — Stage 1 (prog 27..37: TALK01 193) */
+    { 43, 0x25E, 37, 38, 38, 2 },  /* Guard Max — Stage 2 (prog 38: TALK01 198, echo Q321) */
+    { 44, 0x25E, 70, 15, 15, 0 },  /* Gambler Citizen — Stage 0 (prog 15: TALK01 344, Q323) */
+    { 45, 0x25E, 69, 15, 15, 0 },  /* Scout Citizen — Stage 0 (prog 15: TALK01 343, bridge Q215) */
+    { 46, 0x25E, 122, 24, 26, 0 }, /* Byakko Leader — Stage 0 (prog 24..26: TALK01 186, echo Q323) */
+    { 46, 0x25E, 122, 38, 38, 1 }, /* Byakko Leader — Stage 1 (prog 38: TALK01 196, bridge Q340) */
     /* Genbu City, 0x26F: wstag760 progress ranges */
     { 23, 0x26F, 37, 30, 30, 0 },  /* Genbu Gate Guard — Stage 0 (prog 30: TALK01 247, Q229) */
     { 23, 0x26F, 37, 31, 31, 1 },  /* Genbu Gate Guard — Stage 1 (prog 31: TALK01 248) */
@@ -1482,7 +1482,7 @@ static const DefNpcArc npc_arcs[] = {
     { 24, 0x26F, 39, 38, 38, 1 },  /* Genbu Veteran Guard — Stage 1 (prog 38: TALK01 262) */
     { 24, 0x26F, 39, 43, 999, 2 }, /* Genbu Veteran Guard — Stage 2 Post-Game (prog 43+: TALK01 264) */
     { 47, 0x26F, 38, 30, 30, 0 },  /* Genbu Patrol Guard — Stage 0 (prog 30: TALK01 253, Q340) */
-    { 47, 0x26F, 38, 31, 31, 1 },  /* Genbu Patrol Guard — Stage 1 (prog 31: TALK01 254, ponte Q322) */
+    { 47, 0x26F, 38, 31, 31, 1 },  /* Genbu Patrol Guard — Stage 1 (prog 31: TALK01 254, bridge Q322) */
     { 47, 0x26F, 38, 33, 37, 2 },  /* Genbu Patrol Guard — Stage 2 (prog 33..37: TALK01 255) */
     { 47, 0x26F, 38, 38, 38, 3 },  /* Genbu Patrol Guard — Stage 3 (prog 38: TALK01 256) */
     { 47, 0x26F, 38, 43, 999, 4 }, /* Genbu Patrol Guard — Stage 4 Post-Game (prog 43+: TALK01 258) */
@@ -1502,77 +1502,77 @@ static const DefNpcArc npc_arcs[] = {
     { 50, 0x275, 254, 43, 999, 1 },/* Dr. Osomatsu — Stage 1 Post-Game (prog 43+: TALK03 88) */
     /* El Dorado (Asuka, 0x213: wstag280, TALK00) — npc_id 51..56 */
     { 51, 0x213, 45, 4, 38, 0 },   /* Item Freak Ken — Stage 0 (prog 4..38: TALK00 138, Q360) */
-    { 52, 0x213, 46, 4, 4, 0 },    /* Kimmy Boa Moça — Stage 0 (prog 4: TALK00 1129, Q361) */
-    { 52, 0x213, 46, 5, 10, 1 },   /* Kimmy Boa Moça — Stage 1 (prog 5..10: TALK00 1130) */
-    { 52, 0x213, 46, 12, 12, 2 },  /* Kimmy Boa Moça — Stage 2 (prog 12: TALK00 1131) */
-    { 52, 0x213, 46, 14, 14, 3 },  /* Kimmy Boa Moça — Stage 3 (prog 14: TALK00 1132, Q362) */
-    { 52, 0x213, 46, 15, 18, 4 },  /* Kimmy Boa Moça — Stage 4 (prog 15..18: TALK00 1133) */
-    { 52, 0x213, 46, 22, 22, 5 },  /* Kimmy Boa Moça — Stage 5 (prog 22: TALK00 1134) */
-    { 52, 0x213, 46, 24, 26, 6 },  /* Kimmy Boa Moça — Stage 6 (prog 24..26: TALK00 1135, ponte Q247) */
-    { 52, 0x213, 46, 27, 37, 7 },  /* Kimmy Boa Moça — Stage 7 (prog 27..37: TALK00 1136) */
-    { 52, 0x213, 46, 38, 38, 8 },  /* Kimmy Boa Moça — Stage 8 Finale (prog 38: TALK00 1137) */
+    { 52, 0x213, 46, 4, 4, 0 },    /* Kind Girl Kimmy — Stage 0 (prog 4: TALK00 1129, Q361) */
+    { 52, 0x213, 46, 5, 10, 1 },   /* Kind Girl Kimmy — Stage 1 (prog 5..10: TALK00 1130) */
+    { 52, 0x213, 46, 12, 12, 2 },  /* Kind Girl Kimmy — Stage 2 (prog 12: TALK00 1131) */
+    { 52, 0x213, 46, 14, 14, 3 },  /* Kind Girl Kimmy — Stage 3 (prog 14: TALK00 1132, Q362) */
+    { 52, 0x213, 46, 15, 18, 4 },  /* Kind Girl Kimmy — Stage 4 (prog 15..18: TALK00 1133) */
+    { 52, 0x213, 46, 22, 22, 5 },  /* Kind Girl Kimmy — Stage 5 (prog 22: TALK00 1134) */
+    { 52, 0x213, 46, 24, 26, 6 },  /* Kind Girl Kimmy — Stage 6 (prog 24..26: TALK00 1135, bridge Q247) */
+    { 52, 0x213, 46, 27, 37, 7 },  /* Kind Girl Kimmy — Stage 7 (prog 27..37: TALK00 1136) */
+    { 52, 0x213, 46, 38, 38, 8 },  /* Kind Girl Kimmy — Stage 8 Finale (prog 38: TALK00 1137) */
     { 53, 0x213, 51, 4, 4, 0 },    /* Hiroshi Gamer — Stage 0 (prog 4: TALK00 1140, Q363) */
-    { 53, 0x213, 51, 5, 10, 1 },   /* Hiroshi Gamer — Stage 1 (prog 5..10: TALK00 1141, ponte Q246) */
-    { 53, 0x213, 51, 12, 12, 2 },  /* Hiroshi Gamer — Stage 2 (prog 12: TALK00 1142, ponte Q211) */
+    { 53, 0x213, 51, 5, 10, 1 },   /* Hiroshi Gamer — Stage 1 (prog 5..10: TALK00 1141, bridge Q246) */
+    { 53, 0x213, 51, 12, 12, 2 },  /* Hiroshi Gamer — Stage 2 (prog 12: TALK00 1142, bridge Q211) */
     { 53, 0x213, 51, 14, 14, 3 },  /* Hiroshi Gamer — Stage 3 (prog 14: TALK00 1143) */
-    { 53, 0x213, 51, 15, 18, 4 },  /* Hiroshi Gamer — Stage 4 (prog 15..18: TALK00 1144, ponte Q212) */
+    { 53, 0x213, 51, 15, 18, 4 },  /* Hiroshi Gamer — Stage 4 (prog 15..18: TALK00 1144, bridge Q212) */
     { 53, 0x213, 51, 22, 22, 5 },  /* Hiroshi Gamer — Stage 5 (prog 22: TALK00 1145, Q364) */
     { 53, 0x213, 51, 24, 26, 6 },  /* Hiroshi Gamer — Stage 6 (prog 24..26: TALK00 1146) */
-    { 53, 0x213, 51, 27, 37, 7 },  /* Hiroshi Gamer — Stage 7 (prog 27..37: TALK00 1147, ponte Q248) */
+    { 53, 0x213, 51, 27, 37, 7 },  /* Hiroshi Gamer — Stage 7 (prog 27..37: TALK00 1147, bridge Q248) */
     { 53, 0x213, 51, 38, 38, 8 },  /* Hiroshi Gamer — Stage 8 Finale (prog 38: TALK00 1148) */
-    { 54, 0x213, 55, 4, 4, 0 },    /* Programador Eddy — Stage 0 (prog 4: TALK00 1118, Q365) */
-    { 54, 0x213, 55, 5, 10, 1 },   /* Programador Eddy — Stage 1 (prog 5..10: TALK00 1119, ponte Q204) */
-    { 54, 0x213, 55, 12, 12, 2 },  /* Programador Eddy — Stage 2 (prog 12: TALK00 1120) */
-    { 54, 0x213, 55, 14, 14, 3 },  /* Programador Eddy — Stage 3 (prog 14: TALK00 1121, ponte Q266) */
-    { 54, 0x213, 55, 15, 18, 4 },  /* Programador Eddy — Stage 4 (prog 15..18: TALK00 1122) */
-    { 54, 0x213, 55, 22, 22, 5 },  /* Programador Eddy — Stage 5 (prog 22: TALK00 1123, ponte Q267) */
-    { 54, 0x213, 55, 24, 26, 6 },  /* Programador Eddy — Stage 6 (prog 24..26: TALK00 1124, ponte Q388) */
-    { 54, 0x213, 55, 27, 37, 7 },  /* Programador Eddy — Stage 7 (prog 27..37: TALK00 1125) */
-    { 54, 0x213, 55, 38, 38, 8 },  /* Programador Eddy — Stage 8 Finale (prog 38: TALK00 1127) */
+    { 54, 0x213, 55, 4, 4, 0 },    /* Programmer Eddy — Stage 0 (prog 4: TALK00 1118, Q365) */
+    { 54, 0x213, 55, 5, 10, 1 },   /* Programmer Eddy — Stage 1 (prog 5..10: TALK00 1119, bridge Q204) */
+    { 54, 0x213, 55, 12, 12, 2 },  /* Programmer Eddy — Stage 2 (prog 12: TALK00 1120) */
+    { 54, 0x213, 55, 14, 14, 3 },  /* Programmer Eddy — Stage 3 (prog 14: TALK00 1121, bridge Q266) */
+    { 54, 0x213, 55, 15, 18, 4 },  /* Programmer Eddy — Stage 4 (prog 15..18: TALK00 1122) */
+    { 54, 0x213, 55, 22, 22, 5 },  /* Programmer Eddy — Stage 5 (prog 22: TALK00 1123, bridge Q267) */
+    { 54, 0x213, 55, 24, 26, 6 },  /* Programmer Eddy — Stage 6 (prog 24..26: TALK00 1124, bridge Q388) */
+    { 54, 0x213, 55, 27, 37, 7 },  /* Programmer Eddy — Stage 7 (prog 27..37: TALK00 1125) */
+    { 54, 0x213, 55, 38, 38, 8 },  /* Programmer Eddy — Stage 8 Finale (prog 38: TALK00 1127) */
     { 55, 0x213, 267, 4, 38, 0 },  /* Ponchomon — Stage 0 (prog 4..38: TALK00 50, Q366) */
-    { 56, 0x213, 280, 4, 38, 0 },  /* Rapper Mike — Stage 0 (prog 4..38: TALK00 163, Q367; eco 164 pós-ID) */
+    { 56, 0x213, 280, 4, 38, 0 },  /* Rapper Mike — Stage 0 (prog 4..38: TALK00 163, Q367; post-ID echo 164) */
     /* El Dorado (Amaterasu, 0x282: wstag281, TALK03) — npc_id 57..58 */
-    { 57, 0x282, 56, 38, 38, 0 },  /* Diana Amante de Anéis — Stage 0 Finale (prog 38: TALK03 151, Q368) */
-    { 58, 0x282, 46, 38, 38, 0 },  /* Maria Honesta — Stage 0 Finale (prog 38: TALK03 143, Q369) */
+    { 57, 0x282, 56, 38, 38, 0 },  /* Ring-Lover Diana — Stage 0 Finale (prog 38: TALK03 151, Q368) */
+    { 58, 0x282, 46, 38, 38, 0 },  /* Honest Maria — Stage 0 Finale (prog 38: TALK03 143, Q369) */
     /* Divermon's Lake & Duel Island (Asuka 0x227/0x228 TALK06 + Amaterasu 0x297 TALK04) */
-    { 59, 0x227, 75, 10, 999, 0 },  /* Divermon do Lago — Stage 0 (TALK06 698, Q373) */
-    { 60, 0x228, 96, 10, 999, 0 },  /* Divermon Recepcionista — Stage 0 (TALK06 568, Q374) */
-    { 61, 0x228, 97, 10, 999, 0 },  /* Etemon Folder dos Deuses — Stage 0 (TALK06 477, Q375) */
+    { 59, 0x227, 75, 10, 999, 0 },  /* Lake Divermon — Stage 0 (TALK06 698, Q373) */
+    { 60, 0x228, 96, 10, 999, 0 },  /* Receptionist Divermon — Stage 0 (TALK06 568, Q374) */
+    { 61, 0x228, 97, 10, 999, 0 },  /* God-Folder Etemon — Stage 0 (TALK06 477, Q375) */
     { 62, 0x228, 99, 10, 999, 0 },  /* KingDivermon — Stage 0 (TALK06 794, Q376) */
-    { 63, 0x228, 100, 10, 999, 0 }, /* Armormon — Stage 0 (TALK06 712, ponte Q202) */
-    { 64, 0x297, 91, 32, 999, 0 },  /* Último Divermon Amaterasu — Stage 0 (TALK04 843, Q377) */
+    { 63, 0x228, 100, 10, 999, 0 }, /* Armormon — Stage 0 (TALK06 712, bridge Q202) */
+    { 64, 0x297, 91, 32, 999, 0 },  /* Last Divermon Amaterasu — Stage 0 (TALK04 843, Q377) */
     { 65, 0x297, 192, 32, 999, 0 }, /* KingEtemon Amaterasu — Stage 0 (TALK04 825, Q378) */
-    { 66, 0x297, 297, 32, 999, 0 }, /* Etemon do Mic Amaterasu — Stage 0 (TALK04 818, Q379) */
+    { 66, 0x297, 297, 32, 999, 0 }, /* Mic Etemon Amaterasu — Stage 0 (TALK04 818, Q379) */
     /* Mirage Hall / Room (Asuka): wstag650/655 (TALK02) */
-    { 67, 0x25B, 32, 15, 15, 0 },  /* Operador Remy — Stage 0 (prog 15: TALK02 39, Q386) */
-    { 67, 0x25B, 32, 16, 16, 1 },  /* Operador Remy — Stage 1 (prog 16: TALK02 351) */
-    { 67, 0x25B, 32, 17, 18, 2 },  /* Operador Remy — Stage 2 (prog 17..18: TALK02 352) */
-    { 67, 0x25B, 32, 20, 22, 3 },  /* Operador Remy — Stage 3 (prog 20..22: TALK02 353) */
-    { 68, 0x25B, 48, 15, 15, 0 },  /* Aiko Representante — Stage 0 (prog 15: TALK02 40, Q387) */
-    { 68, 0x25B, 48, 16, 16, 1 },  /* Aiko Representante — Stage 1 (prog 16: TALK02 348) */
-    { 68, 0x25B, 48, 17, 18, 2 },  /* Aiko Representante — Stage 2 (prog 17..18: TALK02 349) */
-    { 68, 0x25B, 48, 20, 22, 3 },  /* Aiko Representante — Stage 3 (prog 20..22: TALK02 350) */
+    { 67, 0x25B, 32, 15, 15, 0 },  /* Operator Remy — Stage 0 (prog 15: TALK02 39, Q386) */
+    { 67, 0x25B, 32, 16, 16, 1 },  /* Operator Remy — Stage 1 (prog 16: TALK02 351) */
+    { 67, 0x25B, 32, 17, 18, 2 },  /* Operator Remy — Stage 2 (prog 17..18: TALK02 352) */
+    { 67, 0x25B, 32, 20, 22, 3 },  /* Operator Remy — Stage 3 (prog 20..22: TALK02 353) */
+    { 68, 0x25B, 48, 15, 15, 0 },  /* Class Rep Aiko — Stage 0 (prog 15: TALK02 40, Q387) */
+    { 68, 0x25B, 48, 16, 16, 1 },  /* Class Rep Aiko — Stage 1 (prog 16: TALK02 348) */
+    { 68, 0x25B, 48, 17, 18, 2 },  /* Class Rep Aiko — Stage 2 (prog 17..18: TALK02 349) */
+    { 68, 0x25B, 48, 20, 22, 3 },  /* Class Rep Aiko — Stage 3 (prog 20..22: TALK02 350) */
     { 69, 0x25B, 51, 4, 23, 0 },   /* Tamer Nakano — Stage 0 (prog 4..23: TALK02 205, Q388) */
-    { 69, 0x25B, 51, 24, 37, 1 },  /* Tamer Nakano — Stage 1 (prog 24..37: TALK02 206, ponte @divermon-lake) */
+    { 69, 0x25B, 51, 24, 37, 1 },  /* Tamer Nakano — Stage 1 (prog 24..37: TALK02 206, bridge @divermon-lake) */
     { 69, 0x25B, 51, 38, 38, 2 },  /* Tamer Nakano — Stage 2 (prog 38: TALK02 207) */
-    { 70, 0x25C, 122, 15, 15, 0 }, /* Líder Byakko — Stage 0 (prog 15: TALK02 25, ponte Q323) */
-    { 70, 0x25C, 122, 17, 18, 1 }, /* Líder Byakko — Stage 1 (prog 17..18: TALK02 354, Q389) */
-    { 70, 0x25C, 122, 20, 22, 2 }, /* Líder Byakko — Stage 2 (prog 20..22: TALK02 356) */
+    { 70, 0x25C, 122, 15, 15, 0 }, /* Byakko Leader — Stage 0 (prog 15: TALK02 25, bridge Q323) */
+    { 70, 0x25C, 122, 17, 18, 1 }, /* Byakko Leader — Stage 1 (prog 17..18: TALK02 354, Q389) */
+    { 70, 0x25C, 122, 20, 22, 2 }, /* Byakko Leader — Stage 2 (prog 20..22: TALK02 356) */
     /* Mirage Tower / Hall / Room (Amaterasu): wstag646/651/656 (TALK07) */
     { 71, 0x2C3, 49, 27, 37, 0 },  /* Tamer Heinrich — Stage 0 (prog 27..37: TALK07 478, Q390) */
     { 71, 0x2C3, 49, 38, 38, 1 },  /* Tamer Heinrich — Stage 1 (prog 38: TALK07 19) */
-    { 72, 0x2C4, 37, 27, 37, 0 },  /* Guarda Banch — Stage 0 (prog 27..37: TALK07 328, Q391) */
-    { 72, 0x2C4, 37, 38, 38, 1 },  /* Guarda Banch — Stage 1 (prog 38: TALK07 31) */
-    { 72, 0x2C4, 37, 43, 999, 2 }, /* Guarda Banch — Stage 2 Post-Game (prog 43+: TALK07 337, ponte Q340) */
-    { 73, 0x2C4, 46, 27, 36, 0 },  /* Tina da Resistência — Stage 0 (prog 27..36: TALK07 323, Q392) */
-    { 73, 0x2C4, 46, 37, 37, 1 },  /* Tina da Resistência — Stage 1 (prog 37: TALK07 324) */
-    { 73, 0x2C4, 46, 38, 38, 2 },  /* Tina da Resistência — Stage 2 (prog 38: TALK07 325) */
+    { 72, 0x2C4, 37, 27, 37, 0 },  /* Guard Banch — Stage 0 (prog 27..37: TALK07 328, Q391) */
+    { 72, 0x2C4, 37, 38, 38, 1 },  /* Guard Banch — Stage 1 (prog 38: TALK07 31) */
+    { 72, 0x2C4, 37, 43, 999, 2 }, /* Guard Banch — Stage 2 Post-Game (prog 43+: TALK07 337, bridge Q340) */
+    { 73, 0x2C4, 46, 27, 36, 0 },  /* Resistance Tina — Stage 0 (prog 27..36: TALK07 323, Q392) */
+    { 73, 0x2C4, 46, 37, 37, 1 },  /* Resistance Tina — Stage 1 (prog 37: TALK07 324) */
+    { 73, 0x2C4, 46, 38, 38, 2 },  /* Resistance Tina — Stage 2 (prog 38: TALK07 325) */
     { 74, 0x2C4, 47, 27, 37, 0 },  /* Tamer Takuya — Stage 0 (prog 27..37: TALK07 298, Q393) */
     { 74, 0x2C4, 47, 38, 38, 1 },  /* Tamer Takuya — Stage 1 (prog 38: TALK07 23) */
     { 75, 0x2C4, 55, 27, 37, 0 },  /* Tamer Murdock — Stage 0 (prog 27..37: TALK07 309, Q394) */
     { 75, 0x2C4, 55, 38, 38, 1 },  /* Tamer Murdock — Stage 1 (prog 38: TALK07 27) */
-    { 76, 0x2C5, 45, 27, 36, 0 },  /* Kenny Corajoso — Stage 0 (prog 27..36: TALK07 339, Q395) */
-    { 76, 0x2C5, 45, 37, 38, 1 },  /* Kenny Corajoso — Stage 1 (prog 37..38: TALK07 340) */
+    { 76, 0x2C5, 45, 27, 36, 0 },  /* Brave Kenny — Stage 0 (prog 27..36: TALK07 339, Q395) */
+    { 76, 0x2C5, 45, 37, 38, 1 },  /* Brave Kenny — Stage 1 (prog 37..38: TALK07 340) */
 };
 
 /* The Definitive Edition's NPC mini-arcs are the normal story's; the post-game (0x2D) keeps them off. Their

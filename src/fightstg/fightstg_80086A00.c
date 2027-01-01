@@ -727,12 +727,20 @@ void fightstg_slots_remove(FightstgSlots *obj, s32 id) {
     s32 i = fightstg_slots_find(obj, id);
 
     if (i != -1) {
+#ifdef PC_PORT
+        if (data->models[i] != NULL) {
+            data->ending[i] = data->models[i];
+            data->models[i] = NULL;
+            data->ending[i]->base.set_state(data->ending[i], OBJECT_STATE_END);
+        }
+#else
         data->ending[i] = data->models[i];
         data->models[i] = NULL;
 #ifdef PC_PORT
         def_recolor_model_removed(data->ending[i]);
 #endif
         data->ending[i]->base.set_state(data->ending[i], OBJECT_STATE_END);
+#endif
         obj->slots[i].in_use = 0;
     }
 }
@@ -785,8 +793,18 @@ FightstgModelParams *fightstg_slots_get_params(FightstgSlots *obj, s32 id) {
 
 /* Gives the slot `id` the ID `new_id`, ending the slot that had it. */
 void fightstg_slots_set_id(FightstgSlots *obj, s32 id, s32 new_id) {
+#ifdef PC_PORT
+    s32 i;
+
+    fightstg_slots_remove(obj, new_id);
+    i = fightstg_slots_find(obj, id);
+    if (i != -1) {
+        obj->slots[i].id = new_id;
+    }
+#else
     fightstg_slots_remove(obj, new_id);
     obj->slots[fightstg_slots_find(obj, id)].id = new_id;
+#endif
 }
 
 s32 fightstg_slots_get_model_id(FightstgSlots *obj, s32 id) {

@@ -1564,7 +1564,11 @@ void wfightmn_blast(WfightmnMain *obj, WfightmnMainData *data) {
         break;
     case 2:
         models = (FightstgSlots *)heap_objects.find(0x14, -1, -1);
+#ifdef PC_PORT
+        if (models != NULL && models->get_params(models, 0) != NULL && models->get_params(models, 0)->anim == 0xD) {
+#else
         if (models->get_params(models, 0)->anim == 0xD) {
+#endif
             m = &fightstg_battle.state.members[0][fightstg_battle.state.current[0]];
             m->hp = m->max_hp;
             if (m->status & 4) {
@@ -1881,7 +1885,13 @@ void wfightmn_knockout(WfightmnMain *obj, WfightmnMainData *data) {
                     obj->msg_args[1] = gfx_module.funcs.get_time();
                     obj->msg_args[2] = 100;
                     models = (FightstgSlots *)heap_objects.find(0x14, -1, -1);
+#ifdef PC_PORT
+                    if (models != NULL && models->get_params(models, 0) != NULL) {
+                        models->get_params(models, 0)->anim = 0xD;
+                    }
+#else
                     models->get_params(models, 0)->anim = 0xD;
+#endif
 #ifdef PC_PORT
                     if (port_mod_battle_menu != 0) {
                         fightstg_notice_push_entry(0x7F, 0x52, 95);

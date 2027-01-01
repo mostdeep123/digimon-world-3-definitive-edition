@@ -90,16 +90,16 @@ def render(rows):
 def write_md(rows, its, where):
     OUT.mkdir(parents=True, exist_ok=True)
     c = constants()
-    lines = ["# Preços definitivos, aplicados", "",
-             f"Regra: arma, armadura ou acessório vendido em loja com preço de compra a partir de {c['DEF_PRICE_KNEE']} custa "
-             f"{c['DEF_PRICE_DRAIN_PCT']}% e revende por {c['DEF_SELL_BASE']} + {c['DEF_SELL_ABOVE_PCT']}% do que o preço antigo "
-             "passava disso (nunca mais que metade do novo), arredondado a 100. O resto fica como no jogo (revenda = metade).",
-             "", "| ID | item | lojas | compra | venda | compra nova | venda nova |", "| --- | --- | --- | --- | --- | --- | --- |"]
+    lines = ["# Definitive prices, applied", "",
+             f"Rule: shop-sold weapon, armor, or accessory priced at or above {c['DEF_PRICE_KNEE']} costs "
+             f"{c['DEF_PRICE_DRAIN_PCT']}% and resells for {c['DEF_SELL_BASE']} + {c['DEF_SELL_ABOVE_PCT']}% of the amount above "
+             "that knee (never more than half the new price), rounded to 100. Everything else stays vanilla (resell = half).",
+             "", "| ID | item | shops | buy | sell | new buy | new sell |", "| --- | --- | --- | --- | --- | --- | --- |"]
     for i, it, w, (buy, sell) in rows:
         lines.append(f"| {i} | {it['name']} | {' '.join(map(str, sorted(set(w))))} | {it['price']} | {it['sell']} | {buy} | {sell} |")
     found = [(i, it) for i, it in its.items() if it["cat"] in EQUIP and i not in where and it["sell"]]
-    lines += ["", f"Equipamentos que nenhuma loja vende (achados, prêmios): {len(found)}, revenda até "
-              f"{max(it['sell'] for _, it in found)}, sem mudança."]
+    lines += ["", f"Equipment not sold in any shop (finds, rewards): {len(found)}, resell up to "
+              f"{max(it['sell'] for _, it in found)}, unchanged."]
     (OUT / "precos.md").write_text("\n".join(lines) + "\n")
 
 

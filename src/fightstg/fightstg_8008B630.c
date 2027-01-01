@@ -763,9 +763,22 @@ void fightstg_defeat_camera_update(FightstgDefeatCamera *obj, FightstgScript **d
         fightstg_camera_setting.eye[2] -= z;
         fightstg_camera_setting.trans[2] = z;
         stage = (FightstgStage *)heap_objects.find(0x15, -1, -1);
+#ifdef PC_PORT
+        if (stage != NULL) {
+            stage->change(stage, 0x17, 30, 30);
+        }
+        slots = (FightstgSlots *)heap_objects.find(0x14, -1, -1);
+        if (slots != NULL) {
+            FightstgModelParams *params = slots->get_params(slots, 0x10);
+            if (params != NULL) {
+                params->layers[0].shown = 0;
+            }
+        }
+#else
         stage->change(stage, 0x17, 30, 30);
         slots = (FightstgSlots *)heap_objects.find(0x14, -1, -1);
         slots->get_params(slots, 0x10)->layers[0].shown = 0;
+#endif
         fightstg_battle.set_speed(2);
         *data = fightstg_script_create();
         (*data)->script = 3;
