@@ -23,6 +23,12 @@
 #include "dw3_mp_protocol.h"
 
 #define MULTIPLAYER_DEBUG_KIMERAMON_MARKER 0x424B4D31 /* "BKM1" in an unused GamestateDigimon word */
+#define MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_MARKER 0x42495031 /* "BIP1" */
+#define MULTIPLAYER_DEBUG_KIMERAMON_ROSTER_MARKER 0xBEEF
+#define MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ROSTER_MARKER 0xBEF0
+#if defined(_WIN32) || defined(__ANDROID__)
+#define MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED
+#endif
 #include "dw3_mp_transport.h"
 
 extern FieldstgActor *fieldstg_actor_create(s32 id, s32 type, s32 vram, FieldstgPlacedActor *placed);
@@ -100,6 +106,7 @@ static int multiplayer_battle_setup;
 static int multiplayer_battle_active;
 static int multiplayer_battle_suspended;
 static int multiplayer_battle_peer_disconnected;
+static int multiplayer_field_peer_disconnect_cleanup_pending;
 static int multiplayer_battle_disconnect_deferred;
 static int multiplayer_battle_abort_pending;
 static int multiplayer_battle_disconnect_expired;
@@ -259,6 +266,14 @@ static int multiplayer_debug_kimeramon_party_index = -1;
 static int multiplayer_debug_kimeramon_name_id = -1;
 static int multiplayer_debug_kimeramon_camera_species;
 static RecordsDigimon multiplayer_debug_kimeramon_player_record;
+#endif
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+static int multiplayer_debug_bk_imperialdramon_pm_active;
+static int multiplayer_debug_bk_imperialdramon_pm_battle_slot = -1;
+static int multiplayer_debug_bk_imperialdramon_pm_party_index = -1;
+static int multiplayer_debug_bk_imperialdramon_pm_name_id = -1;
+static int multiplayer_debug_bk_imperialdramon_pm_camera_species;
+static RecordsDigimon multiplayer_debug_bk_imperialdramon_pm_player_record;
 #endif
 static int multiplayer_role_defender = 1;
 static int multiplayer_role_known = 1;
@@ -1458,12 +1473,18 @@ static void multiplayer_battle_begin_setup(uint32_t battle_id, s32 contact_map,
 
 int def_multiplayer_battle_debug_prepare_digilab(void) {
 #if defined(_WIN32)
-    static const unsigned char name[] = {
+    static const unsigned char kimeramon_name[] = {
         0x0F, 0x32, 0x01, 0x01, 0x18, 0x30, 0x34, 0x2C, 0x39, 0x28, 0x34, 0x36, 0x35, 0x00
     };
+    static const unsigned char imperialdramon_pm_name[] = {
+        0x0F, 0x32, 0x01, 0x01, 0x16, 0x34, 0x37, 0x2C, 0x39, 0x30, 0x28, 0x33,
+        0x2B, 0x39, 0x28, 0x34, 0x36, 0x35, 0x01, 0x01, 0x1D, 0x1A, 0x00
+    };
     s32 i;
+    int has_kimeramon = 0;
+    int has_imperialdramon_pm = 0;
 
-    /* This is a PvP-only Windows debug partner. Do not alter an offline save. */
+    /* These are PvP-only Windows debug partners. Do not alter an offline save. */
     if (!multiplayer_started) return 0;
 
     /* The player's save has eight fixed partner records (three active and five held
@@ -1472,30 +1493,112 @@ int def_multiplayer_battle_debug_prepare_digilab(void) {
     for (i = 0; i < 8; i++) {
         if ((u32)gamestate_data.digimon[i].unk_000 == MULTIPLAYER_DEBUG_KIMERAMON_MARKER) {
             multiplayer_debug_kimeramon_party_index = i;
-            return 1;
+            has_kimeramon = 1;
+            break;
+        }
+    }
+    if (!has_kimeramon) {
+        for (i = 0; i < 8; i++) {
+            GamestateDigimon *dg = &gamestate_data.digimon[i];
+            if (dg->joined != 0) continue;
+
+            dg->unk_000 = (s32)MULTIPLAYER_DEBUG_KIMERAMON_MARKER;
+            dg->joined = i + 3;
+            dg->shown_form = 0;
+            memset(dg->record.name, 0, sizeof(dg->record.name));
+            memcpy(dg->record.name, kimeramon_name, sizeof(kimeramon_name));
+            dg->record.stats.values[0] = 50;
+            dg->record.stats.values[2] = 4200;
+            dg->record.stats.values[3] = 4200;
+            dg->record.stats.values[4] = 1200;
+            dg->record.stats.values[5] = 1200;
+            memset(dg->record.chosen_forms, 0, sizeof(dg->record.chosen_forms));
+            multiplayer_debug_kimeramon_party_index = i;
+            has_kimeramon = 1;
+            port_log("multiplayer debug: added Bk Kimeramon to Digi-Lab reserve using partner record=%d",
+                     i + 1);
+            break;
         }
     }
     for (i = 0; i < 8; i++) {
-        GamestateDigimon *dg = &gamestate_data.digimon[i];
-        if (dg->joined != 0) continue;
-
-        dg->unk_000 = (s32)MULTIPLAYER_DEBUG_KIMERAMON_MARKER;
-        dg->joined = i + 3;
-        dg->shown_form = 0;
-        memset(dg->record.name, 0, sizeof(dg->record.name));
-        memcpy(dg->record.name, name, sizeof(name));
-        dg->record.stats.values[0] = 50;
-        dg->record.stats.values[2] = 4200;
-        dg->record.stats.values[3] = 4200;
-        dg->record.stats.values[4] = 1200;
-        dg->record.stats.values[5] = 1200;
-        memset(dg->record.chosen_forms, 0, sizeof(dg->record.chosen_forms));
-        multiplayer_debug_kimeramon_party_index = i;
-        port_log("multiplayer debug: added Bk Kimeramon to Digi-Lab reserve using the first unjoined partner record=%d",
-                 i + 1);
-        return 1;
+        if ((u32)gamestate_data.digimon[i].unk_000 ==
+            MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_MARKER) {
+            multiplayer_debug_bk_imperialdramon_pm_party_index = i;
+            has_imperialdramon_pm = 1;
+            break;
+        }
     }
-    port_log("multiplayer debug: no unjoined partner slot available for Bk Kimeramon in Digi-Lab");
+    if (!has_imperialdramon_pm) {
+        for (i = 0; i < 8; i++) {
+            GamestateDigimon *dg = &gamestate_data.digimon[i];
+            if (dg->joined != 0) continue;
+
+            dg->unk_000 = (s32)MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_MARKER;
+            dg->joined = i + 3;
+            dg->shown_form = 0;
+            memset(dg->record.name, 0, sizeof(dg->record.name));
+            memcpy(dg->record.name, imperialdramon_pm_name, sizeof(imperialdramon_pm_name));
+            dg->record.stats.values[0] = 50;
+            dg->record.stats.values[2] = 4200;
+            dg->record.stats.values[3] = 4200;
+            dg->record.stats.values[4] = 1200;
+            dg->record.stats.values[5] = 1200;
+            memset(dg->record.chosen_forms, 0, sizeof(dg->record.chosen_forms));
+            multiplayer_debug_bk_imperialdramon_pm_party_index = i;
+            has_imperialdramon_pm = 1;
+            port_log("multiplayer debug: added Bk Imperialdramon PM to Digi-Lab reserve using partner record=%d",
+                     i + 1);
+            break;
+        }
+    }
+    if (!has_kimeramon) port_log("multiplayer debug: no unjoined partner slot available for Bk Kimeramon in Digi-Lab");
+    if (!has_imperialdramon_pm)
+        port_log("multiplayer debug: no unjoined partner slot available for Bk Imperialdramon PM in Digi-Lab");
+    return has_kimeramon || has_imperialdramon_pm;
+#elif defined(__ANDROID__)
+    static const unsigned char imperialdramon_pm_name[] = {
+        0x0F, 0x32, 0x01, 0x01, 0x16, 0x34, 0x37, 0x2C, 0x39, 0x30, 0x28, 0x33,
+        0x2B, 0x39, 0x28, 0x34, 0x36, 0x35, 0x01, 0x01, 0x1D, 0x1A, 0x00
+    };
+    s32 i;
+    int has_imperialdramon_pm = 0;
+
+    /* Android exposes only the Bk Imperialdramon PM PvP debug partner. */
+    if (!multiplayer_started) return 0;
+    for (i = 0; i < 8; i++) {
+        if ((u32)gamestate_data.digimon[i].unk_000 ==
+            MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_MARKER) {
+            multiplayer_debug_bk_imperialdramon_pm_party_index = i;
+            has_imperialdramon_pm = 1;
+            break;
+        }
+    }
+    if (!has_imperialdramon_pm) {
+        for (i = 0; i < 8; i++) {
+            GamestateDigimon *dg = &gamestate_data.digimon[i];
+            if (dg->joined != 0) continue;
+
+            dg->unk_000 = (s32)MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_MARKER;
+            dg->joined = i + 3;
+            dg->shown_form = 0;
+            memset(dg->record.name, 0, sizeof(dg->record.name));
+            memcpy(dg->record.name, imperialdramon_pm_name, sizeof(imperialdramon_pm_name));
+            dg->record.stats.values[0] = 50;
+            dg->record.stats.values[2] = 4200;
+            dg->record.stats.values[3] = 4200;
+            dg->record.stats.values[4] = 1200;
+            dg->record.stats.values[5] = 1200;
+            memset(dg->record.chosen_forms, 0, sizeof(dg->record.chosen_forms));
+            multiplayer_debug_bk_imperialdramon_pm_party_index = i;
+            has_imperialdramon_pm = 1;
+            port_log("multiplayer debug: added Bk Imperialdramon PM to Digi-Lab reserve using partner record=%d",
+                     i + 1);
+            break;
+        }
+    }
+    if (!has_imperialdramon_pm)
+        port_log("multiplayer debug: no unjoined partner slot available for Bk Imperialdramon PM in Digi-Lab");
+    return has_imperialdramon_pm;
 #endif
     return 0;
 }
@@ -1510,12 +1613,26 @@ static int multiplayer_debug_kimeramon_is_party_index(s32 party_index) {
 #endif
 }
 
+static int multiplayer_debug_bk_imperialdramon_pm_is_party_index(s32 party_index) {
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+    return party_index >= 0 && party_index < 8 &&
+        (u32)gamestate_data.digimon[party_index].unk_000 ==
+            MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_MARKER;
+#else
+    (void)party_index;
+    return 0;
+#endif
+}
+
 static int multiplayer_battle_capture_local_roster(Dw3MpBattleRoster *roster) {
     GamestateStats stats;
     s16 chosen_forms[4];
     s32 slot;
 #if defined(_WIN32)
     s32 debug_battle_slot = -1, debug_party_index = -1;
+#endif
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+    s32 debug_pm_battle_slot = -1, debug_pm_party_index = -1;
 #endif
 
     if (roster == NULL || gamestate_data.funcs.get_party_member == NULL ||
@@ -1527,6 +1644,12 @@ static int multiplayer_battle_capture_local_roster(Dw3MpBattleRoster *roster) {
     multiplayer_debug_kimeramon_battle_slot = -1;
     multiplayer_debug_kimeramon_name_id = -1;
     multiplayer_debug_kimeramon_camera_species = 0;
+#endif
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+    multiplayer_debug_bk_imperialdramon_pm_active = 0;
+    multiplayer_debug_bk_imperialdramon_pm_battle_slot = -1;
+    multiplayer_debug_bk_imperialdramon_pm_name_id = -1;
+    multiplayer_debug_bk_imperialdramon_pm_camera_species = 0;
 #endif
     roster->battle_id = multiplayer_battle_id;
     memcpy(roster->role, multiplayer_role_defender ? "defender" : "raider",
@@ -1547,6 +1670,12 @@ static int multiplayer_battle_capture_local_roster(Dw3MpBattleRoster *roster) {
 #if defined(_WIN32)
             debug_battle_slot = roster->count;
             debug_party_index = party_id;
+#endif
+        }
+        if (multiplayer_debug_bk_imperialdramon_pm_is_party_index(party_id)) {
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+            debug_pm_battle_slot = roster->count;
+            debug_pm_party_index = party_id;
 #endif
         }
         record = &records_digimon[party_id];
@@ -1638,6 +1767,59 @@ static int multiplayer_battle_capture_local_roster(Dw3MpBattleRoster *roster) {
         }
     }
 #endif
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+    if (debug_pm_battle_slot >= 0) {
+        FightstgEnemyRecord *records =
+            (FightstgEnemyRecord *)cdload_module.files.get_file(0x1CF);
+        FightstgEnemyRecord *imperialdramon_pm = NULL;
+        RecordsDigimon *pm_form = records_get_digimon_func(381);
+        s32 i;
+        if (records == NULL || pm_form == NULL) return 0;
+        for (i = 0; records[i].id != 0; i++) {
+            if (records[i].id == 382) {
+                imperialdramon_pm = &records[i];
+                break;
+            }
+        }
+        if (imperialdramon_pm == NULL) return 0;
+        {
+            Dw3MpBattleMember *debug_member = &roster->members[debug_pm_battle_slot];
+            RecordsDigimon *source_record = &records_digimon[debug_pm_party_index];
+            s32 stat;
+            /* Keep the partner's playable camera preset before changing its battle model, like Bk Kimeramon. */
+            multiplayer_debug_bk_imperialdramon_pm_camera_species = debug_member->species;
+            debug_member->species = 381;
+            debug_member->base_species = 381;
+            for (stat = 0; stat < 5; stat++)
+                debug_member->stats[stat] = imperialdramon_pm->stats[stat];
+            for (stat = 0; stat < DW3_MP_BATTLE_RESIST_COUNT; stat++)
+                debug_member->resists[stat] = imperialdramon_pm->resists[stat];
+            debug_member->techniques[0] = 0x66; /* Omega Blade becomes Chaos Blade in PvP. */
+            debug_member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] =
+                MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ROSTER_MARKER;
+
+            multiplayer_debug_bk_imperialdramon_pm_player_record = *source_record;
+            multiplayer_debug_bk_imperialdramon_pm_player_record.id = 381;
+            multiplayer_debug_bk_imperialdramon_pm_player_record.name_id = pm_form->name_id;
+            multiplayer_debug_bk_imperialdramon_pm_player_record.type = imperialdramon_pm->type;
+            for (stat = 0; stat < 5; stat++)
+                multiplayer_debug_bk_imperialdramon_pm_player_record.stats[stat] =
+                    imperialdramon_pm->stats[stat];
+            for (stat = 0; stat < 7; stat++)
+                multiplayer_debug_bk_imperialdramon_pm_player_record.resists[stat] =
+                    imperialdramon_pm->resists[stat];
+            multiplayer_debug_bk_imperialdramon_pm_player_record.techniques[0] = 0x66;
+            multiplayer_debug_bk_imperialdramon_pm_player_record.techniques[6] = 0x66;
+
+            multiplayer_debug_bk_imperialdramon_pm_active = 1;
+            multiplayer_debug_bk_imperialdramon_pm_battle_slot = debug_pm_battle_slot;
+            multiplayer_debug_bk_imperialdramon_pm_party_index = debug_pm_party_index;
+            multiplayer_debug_bk_imperialdramon_pm_name_id = pm_form->name_id;
+            port_log("multiplayer debug: loaded Bk Imperialdramon PM into player battle slot=%d; Digi-Lab partner record=%d",
+                     debug_pm_battle_slot + 1, debug_pm_party_index + 1);
+        }
+    }
+#endif
     return roster->count > 0;
 }
 
@@ -1719,6 +1901,11 @@ static void multiplayer_battle_cancel_setup(const char *reason) {
     multiplayer_debug_kimeramon_active = 0;
     multiplayer_debug_kimeramon_name_id = -1;
     multiplayer_debug_kimeramon_camera_species = 0;
+#endif
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+    multiplayer_debug_bk_imperialdramon_pm_active = 0;
+    multiplayer_debug_bk_imperialdramon_pm_name_id = -1;
+    multiplayer_debug_bk_imperialdramon_pm_camera_species = 0;
 #endif
     /* Do not immediately re-open the same contact if an unrelated field battle
      * interrupted setup while the two actors are still touching. */
@@ -2340,6 +2527,7 @@ static void multiplayer_field_disconnect_cleanup(const char *reason) {
     multiplayer_remote_rejoin_map = RAIDER_MAP_UNUSED;
     multiplayer_remote_rejoin_requested_map = RAIDER_MAP_UNUSED;
     multiplayer_remote_rejoin_pose_ready = 0;
+    multiplayer_field_peer_disconnect_cleanup_pending = 0;
     multiplayer_raider_visual_valid = 0;
     multiplayer_raider_visual_map = RAIDER_MAP_UNUSED;
     multiplayer_input_history_clear();
@@ -2749,6 +2937,10 @@ static void multiplayer_poll(void) {
             if (multiplayer_battle_active) {
                 int grace = control.has_grace_seconds ? control.grace_seconds : 60;
                 multiplayer_battle_peer_disconnected = 1;
+                /* FIGHTSTG has replaced FIELDSTG's heap. Forget proxy pointers now,
+                 * but defer stopping the pairing until the battle result returns us
+                 * to FIELDSTG so its Red Ghost cannot be spawned again. */
+                multiplayer_forget_field_proxy_after_battle_disconnect();
                 multiplayer_battle_grace_deadline_ms = SDL_GetTicks() + (Uint64)grace * 1000;
                 multiplayer_battle_suspended = 0;
                 multiplayer_battle_disconnect_deferred = 0;
@@ -2761,6 +2953,15 @@ static void multiplayer_poll(void) {
                 multiplayer_battle_suspended = 0;
                 multiplayer_battle_input_lock(1);
                 port_log("multiplayer: peer left during battle setup; aborting without a defeat");
+                continue;
+            }
+            if (multiplayer_battle_engine_active) {
+                /* The result/map transition still owns FIGHTSTG's heap even though
+                 * battle turns have ended. Do not run FIELDSTG cleanup here. */
+                multiplayer_battle_peer_disconnected = 1;
+                multiplayer_field_peer_disconnect_cleanup_pending = 1;
+                multiplayer_forget_field_proxy_after_battle_disconnect();
+                port_log("multiplayer: peer disconnected during battle result transition; deferring field cleanup until FIELDSTG resumes");
                 continue;
             }
             port_log("multiplayer: peer disconnected; ending session");
@@ -2812,6 +3013,19 @@ static void multiplayer_poll(void) {
                 if (multiplayer_started) dw3_mp_transport_stop();
                 multiplayer_started = 0;
                 multiplayer_boot_checked = 1;
+                continue;
+            }
+            if (multiplayer_battle_engine_active) {
+                /* A disconnect can race the committed result's map transition.
+                 * Preserve only a deferred field cleanup; the field heap is not
+                 * safe to inspect until FIELDSTG resumes. */
+                multiplayer_field_peer_disconnect_cleanup_pending = 1;
+                multiplayer_forget_field_proxy_after_battle_disconnect();
+                port_log("multiplayer: local transport disconnected during battle result transition; deferring field cleanup until FIELDSTG resumes");
+                if (multiplayer_started) dw3_mp_transport_stop();
+                multiplayer_started = 0;
+                multiplayer_boot_checked = 0;
+                multiplayer_retry_after_ms = SDL_GetTicks() + 2000;
                 continue;
             }
             port_log("multiplayer: local transport disconnected; ending field session");
@@ -2874,11 +3088,20 @@ static void multiplayer_poll(void) {
                 for (slot = 0; slot < control.battle_roster.count; slot++) {
                     const Dw3MpBattleMember *member = &control.battle_roster.members[slot];
                     int is_debug_kimeramon = member->species == 237 && member->base_species == 237 &&
-                        member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF;
+                        member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] ==
+                            MULTIPLAYER_DEBUG_KIMERAMON_ROSTER_MARKER;
+                    int is_debug_imperialdramon_pm = member->species == 381 && member->base_species == 381 &&
+                        member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] ==
+                            MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ROSTER_MARKER;
+                    int has_debug_marker =
+                        member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] ==
+                            MULTIPLAYER_DEBUG_KIMERAMON_ROSTER_MARKER ||
+                        member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] ==
+                            MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ROSTER_MARKER;
                     if (member->species == 0 ||
-                        (records_get_digimon_func(member->species) == NULL && !is_debug_kimeramon) ||
-                        (member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF &&
-                         !is_debug_kimeramon)) {
+                        (records_get_digimon_func(member->species) == NULL &&
+                         !is_debug_kimeramon && !is_debug_imperialdramon_pm) ||
+                        (has_debug_marker && !is_debug_kimeramon && !is_debug_imperialdramon_pm)) {
                         valid_roster = 0;
                         port_log("multiplayer: unsupported PvP roster slot=%u species=%d base=%d debug_marker=%d",
                                  slot, member->species, member->base_species,
@@ -4916,25 +5139,67 @@ void def_multiplayer_battle_apply_local_roster(void) {
                  multiplayer_debug_kimeramon_battle_slot + 1, multiplayer_debug_kimeramon_party_index + 1);
     }
 #endif
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+    if (multiplayer_battle_engine_active && multiplayer_debug_bk_imperialdramon_pm_active &&
+        multiplayer_debug_bk_imperialdramon_pm_battle_slot >= 0 &&
+        multiplayer_battle_local_roster.count >
+            (uint32_t)multiplayer_debug_bk_imperialdramon_pm_battle_slot) {
+        const Dw3MpBattleMember *source = &multiplayer_battle_local_roster.members[
+            multiplayer_debug_bk_imperialdramon_pm_battle_slot];
+        FightstgMember *target = &fightstg_battle.state.members[0][
+            multiplayer_debug_bk_imperialdramon_pm_battle_slot];
+        target->digimon = (s16)source->species;
+        target->base_digimon = (s16)source->base_species;
+        target->hp = target->max_hp = (s16)source->max_hp;
+        target->mp = target->max_mp = (s16)source->max_mp;
+        target->status = 0;
+        target->turns = 0;
+        target->power_up = 0;
+        target->blasted = 0;
+        target->boosted = 0;
+        target->modifiers[0] = target->modifiers[1] = target->modifiers[2] = target->modifiers[3] = 0;
+        target->item = -1;
+        port_log("multiplayer debug: loaded Bk Imperialdramon PM into player battle slot=%d; Digi-Lab partner record=%d",
+                 multiplayer_debug_bk_imperialdramon_pm_battle_slot + 1,
+                 multiplayer_debug_bk_imperialdramon_pm_party_index + 1);
+    }
+#endif
 }
 
 int def_multiplayer_battle_debug_player_stats(int side, int member, void *stats_out) {
-#if defined(_WIN32)
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
     FightstgStats *out = (FightstgStats *)stats_out;
     const Dw3MpBattleMember *source;
     int i;
-    if (!multiplayer_battle_engine_active || !multiplayer_debug_kimeramon_active ||
-        side != 0 || multiplayer_debug_kimeramon_battle_slot < 0 ||
-        multiplayer_debug_kimeramon_battle_slot >= (int)multiplayer_battle_local_roster.count ||
-        member != multiplayer_debug_kimeramon_battle_slot || out == NULL) return 0;
-    source = &multiplayer_battle_local_roster.members[multiplayer_debug_kimeramon_battle_slot];
-    out->level = (s16)source->level;
-    for (i = 0; i < 5; i++) out->stats[i] = (s16)source->stats[i];
-    for (i = 0; i < DW3_MP_BATTLE_RESIST_COUNT; i++) out->resists[i] = (s16)source->resists[i];
-    out->resists[11] = 0x7FFF; /* Debug Bk Kimeramon is immune to instant-KO effects. */
-    out->type = multiplayer_debug_kimeramon_player_record.type;
-    out->status = fightstg_battle.state.members[0][multiplayer_debug_kimeramon_battle_slot].status;
-    out->power_up = (u8)fightstg_battle.state.members[0][multiplayer_debug_kimeramon_battle_slot].power_up;
+    if (!multiplayer_battle_engine_active || side != 0 || out == NULL) return 0;
+#if defined(_WIN32)
+    if (multiplayer_debug_kimeramon_active && multiplayer_debug_kimeramon_battle_slot >= 0 &&
+        multiplayer_debug_kimeramon_battle_slot < (int)multiplayer_battle_local_roster.count &&
+        member == multiplayer_debug_kimeramon_battle_slot) {
+        source = &multiplayer_battle_local_roster.members[multiplayer_debug_kimeramon_battle_slot];
+        out->level = (s16)source->level;
+        for (i = 0; i < 5; i++) out->stats[i] = (s16)source->stats[i];
+        for (i = 0; i < DW3_MP_BATTLE_RESIST_COUNT; i++) out->resists[i] = (s16)source->resists[i];
+        out->resists[11] = 0x7FFF; /* Debug Bk Kimeramon is immune to instant-KO effects. */
+        out->type = multiplayer_debug_kimeramon_player_record.type;
+    } else
+#endif
+    if (multiplayer_debug_bk_imperialdramon_pm_active &&
+        multiplayer_debug_bk_imperialdramon_pm_battle_slot >= 0 &&
+        multiplayer_debug_bk_imperialdramon_pm_battle_slot <
+            (int)multiplayer_battle_local_roster.count &&
+        member == multiplayer_debug_bk_imperialdramon_pm_battle_slot) {
+        source = &multiplayer_battle_local_roster.members[
+            multiplayer_debug_bk_imperialdramon_pm_battle_slot];
+        out->level = (s16)source->level;
+        for (i = 0; i < 5; i++) out->stats[i] = (s16)source->stats[i];
+        for (i = 0; i < DW3_MP_BATTLE_RESIST_COUNT; i++) out->resists[i] = (s16)source->resists[i];
+        out->type = multiplayer_debug_bk_imperialdramon_pm_player_record.type;
+    } else {
+        return 0;
+    }
+    out->status = fightstg_battle.state.members[0][member].status;
+    out->power_up = (u8)fightstg_battle.state.members[0][member].power_up;
     return 1;
 #else
     (void)side;
@@ -4945,9 +5210,13 @@ int def_multiplayer_battle_debug_player_stats(int side, int member, void *stats_
 }
 
 RecordsDigimon *def_multiplayer_battle_debug_digimon_record(s32 id) {
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
 #if defined(_WIN32)
     if (multiplayer_battle_engine_active && multiplayer_debug_kimeramon_active && id == 237)
         return &multiplayer_debug_kimeramon_player_record;
+#endif
+    if (multiplayer_battle_engine_active && multiplayer_debug_bk_imperialdramon_pm_active && id == 381)
+        return &multiplayer_debug_bk_imperialdramon_pm_player_record;
 #else
     (void)id;
 #endif
@@ -4961,7 +5230,7 @@ void *def_multiplayer_battle_enemy_record(int id) {
     const Dw3MpBattleMember *member = NULL;
     RecordsDigimon *initial_form;
     RecordsDigimon *base_form;
-    int slot = -1, i, has_native, source_id, debug_kimeramon;
+    int slot = -1, i, has_native, source_id, debug_kimeramon, debug_imperialdramon_pm;
     if (!multiplayer_battle_engine_active || !multiplayer_battle_remote_roster_received || id <= 0) return NULL;
 
     /* During a form change the runtime enemy ID no longer equals the species
@@ -5004,8 +5273,12 @@ void *def_multiplayer_battle_enemy_record(int id) {
     for (i = 0; records[i].id != 0 && records[i].id != id; i++) { }
     has_native = records[i].id == id;
     debug_kimeramon = member->species == 237 && member->base_species == 237 &&
-        member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF;
-    source_id = (debug_kimeramon || !has_native) ? 382 : id;
+        member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] ==
+            MULTIPLAYER_DEBUG_KIMERAMON_ROSTER_MARKER;
+    debug_imperialdramon_pm = member->species == 381 && member->base_species == 381 &&
+        member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] ==
+            MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ROSTER_MARKER;
+    source_id = (debug_kimeramon || debug_imperialdramon_pm || !has_native) ? 382 : id;
     for (i = 0; records[i].id != 0 && records[i].id != source_id; i++) { }
     if (records[i].id == 0) return NULL;
 
@@ -5017,6 +5290,12 @@ void *def_multiplayer_battle_enemy_record(int id) {
          * name record on peers that have no player-side record for species 237. */
         for (i = 0; records[i].id != 0 && records[i].id != 237; i++) { }
         if (records[i].id == 237) custom[slot].name = records[i].name;
+    } else if (debug_imperialdramon_pm) {
+        RecordsDigimon *pm_form = records_get_digimon_func(381);
+        if (pm_form != NULL) {
+            custom[slot].name = pm_form->name_id;
+            custom[slot].type = pm_form->type;
+        }
     } else if (form != NULL && source_id != id) {
         custom[slot].name = form->name_id;
         custom[slot].type = form->type;
@@ -5041,9 +5320,19 @@ void *def_multiplayer_battle_enemy_record(int id) {
 }
 
 int def_multiplayer_battle_debug_is_party_member(int member) {
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+    return multiplayer_battle_engine_active &&
 #if defined(_WIN32)
-    return multiplayer_battle_engine_active && multiplayer_debug_kimeramon_active &&
-        multiplayer_debug_kimeramon_battle_slot >= 0 && member == multiplayer_debug_kimeramon_battle_slot;
+        ((multiplayer_debug_kimeramon_active && multiplayer_debug_kimeramon_battle_slot >= 0 &&
+          member == multiplayer_debug_kimeramon_battle_slot) ||
+         (multiplayer_debug_bk_imperialdramon_pm_active &&
+          multiplayer_debug_bk_imperialdramon_pm_battle_slot >= 0 &&
+          member == multiplayer_debug_bk_imperialdramon_pm_battle_slot));
+#else
+        (multiplayer_debug_bk_imperialdramon_pm_active &&
+         multiplayer_debug_bk_imperialdramon_pm_battle_slot >= 0 &&
+         member == multiplayer_debug_bk_imperialdramon_pm_battle_slot);
+#endif
 #else
     (void)member;
     return 0;
@@ -5058,7 +5347,7 @@ int def_multiplayer_battle_remote_equipment(int member, int slot) {
 }
 
 int def_multiplayer_battle_debug_technique(int member, int *technique) {
-#if defined(_WIN32)
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
     const Dw3MpBattleMember *source;
     if (!def_multiplayer_battle_debug_is_party_member(member) || technique == NULL ||
         member < 0 || member >= (int)multiplayer_battle_local_roster.count) return 0;
@@ -5073,9 +5362,9 @@ int def_multiplayer_battle_debug_technique(int member, int *technique) {
 #endif
 }
 
-/* Identify the temporary player Kimeramon from either exchanged battle roster.
+/* Identify a PvP-only debug partner from either exchanged battle roster.
  * `side` is 0 for this client's roster and 1 for its peer's roster. */
-int def_multiplayer_battle_debug_kimeramon_member(int side, int member) {
+static int multiplayer_battle_debug_member_kind(int side, int member) {
     const Dw3MpBattleRoster *roster;
     const Dw3MpBattleMember *source;
     if (!multiplayer_battle_engine_active || member < 0) return 0;
@@ -5088,44 +5377,73 @@ int def_multiplayer_battle_debug_kimeramon_member(int side, int member) {
         if (member >= (int)roster->count) return 0;
     }
     source = &roster->members[member];
-    return source->species == 237 && source->base_species == 237 &&
-        source->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF;
+    if (source->species == 237 && source->base_species == 237 &&
+        source->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] ==
+            MULTIPLAYER_DEBUG_KIMERAMON_ROSTER_MARKER) return 1;
+    if (source->species == 381 && source->base_species == 381 &&
+        source->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] ==
+            MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ROSTER_MARKER) return 2;
+    return 0;
+}
+
+int def_multiplayer_battle_debug_kimeramon_member(int side, int member) {
+    return multiplayer_battle_debug_member_kind(side, member) == 1;
+}
+
+int def_multiplayer_battle_debug_bk_imperialdramon_pm_member(int side, int member) {
+    return multiplayer_battle_debug_member_kind(side, member) == 2;
 }
 
 int def_multiplayer_battle_debug_beam_technique(int side, int member, int *technique) {
     const Dw3MpBattleRoster *roster;
     const Dw3MpBattleMember *source;
-    if (technique == NULL || !def_multiplayer_battle_debug_kimeramon_member(side, member)) return 0;
+    int kind = multiplayer_battle_debug_member_kind(side, member);
+    if (technique == NULL || kind == 0) return 0;
     roster = side == 0 ? &multiplayer_battle_local_roster : &multiplayer_battle_remote_roster;
     source = &roster->members[member];
+    if (kind == 2) {
+        *technique = 0x66; /* Chaos Blade replaces Omega Blade only for this PvP partner. */
+        return 1;
+    }
     if (source->techniques[0] <= 0 || source->techniques[0] >= 0x200) return 0;
     *technique = source->techniques[0];
     return 1;
 }
 
-int def_multiplayer_battle_debug_kimeramon_model(int model_slot, int species) {
+int def_multiplayer_battle_debug_black_model(int model_slot, int species) {
 #if defined(PC_PORT)
     int roster_slot;
-    const Dw3MpBattleMember *member;
     (void)species;
     if (!multiplayer_battle_engine_active || model_slot < 0) return 0;
     roster_slot = model_slot < 0x10 ? model_slot : model_slot - 0x10;
     if (roster_slot < 0 || roster_slot >= DW3_MP_BATTLE_PARTY_MAX) return 0;
     if (model_slot < 0x10) {
 #if defined(_WIN32)
-        if (!multiplayer_debug_kimeramon_active || roster_slot >= (int)multiplayer_battle_local_roster.count)
+        if (roster_slot >= (int)multiplayer_battle_local_roster.count)
             return 0;
-        member = &multiplayer_battle_local_roster.members[roster_slot];
+        return multiplayer_battle_debug_member_kind(0, roster_slot) != 0;
+#elif defined(__ANDROID__)
+        return def_multiplayer_battle_debug_bk_imperialdramon_pm_member(0, roster_slot);
 #else
         return 0;
 #endif
     } else {
-        if (!multiplayer_battle_remote_roster_received ||
-            roster_slot >= (int)multiplayer_battle_remote_roster.count) return 0;
-        member = &multiplayer_battle_remote_roster.members[roster_slot];
+        return multiplayer_battle_debug_member_kind(1, roster_slot) != 0;
     }
-    return member->species == 237 && member->base_species == 237 &&
-           member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF;
+#else
+    (void)model_slot;
+    (void)species;
+    return 0;
+#endif
+}
+
+int def_multiplayer_battle_debug_kimeramon_model(int model_slot, int species) {
+#if defined(PC_PORT)
+    int roster_slot;
+    (void)species;
+    if (!def_multiplayer_battle_debug_black_model(model_slot, species) || model_slot < 0) return 0;
+    roster_slot = model_slot < 0x10 ? model_slot : model_slot - 0x10;
+    return multiplayer_battle_debug_member_kind(model_slot < 0x10 ? 0 : 1, roster_slot) == 1;
 #else
     (void)model_slot;
     (void)species;
@@ -5146,10 +5464,28 @@ int def_multiplayer_battle_debug_kimeramon_camera_model(int model_slot, int spec
     return 0;
 }
 
+int def_multiplayer_battle_debug_camera_model(int model_slot, int species) {
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+    if (def_multiplayer_battle_debug_bk_imperialdramon_pm_member(0, model_slot))
+        return multiplayer_debug_bk_imperialdramon_pm_camera_species;
+#endif
+#if defined(_WIN32)
+    return def_multiplayer_battle_debug_kimeramon_camera_model(model_slot, species);
+#else
+    (void)model_slot;
+    (void)species;
+    return 0;
+#endif
+}
+
 const unsigned char *def_multiplayer_battle_debug_name(int file, int index) {
 #if defined(PC_PORT)
     static const unsigned char name[] = {
         0x0F, 0x32, 0x01, 0x01, 0x18, 0x30, 0x34, 0x2C, 0x39, 0x28, 0x34, 0x36, 0x35, 0x00
+    };
+    static const unsigned char bk_imperialdramon_pm_name[] = {
+        0x0F, 0x32, 0x01, 0x01, 0x16, 0x34, 0x37, 0x2C, 0x39, 0x30, 0x28, 0x33,
+        0x2B, 0x39, 0x28, 0x34, 0x36, 0x35, 0x01, 0x01, 0x1D, 0x1A, 0x00
     };
     int name_id = -1;
     int i;
@@ -5163,8 +5499,25 @@ const unsigned char *def_multiplayer_battle_debug_name(int file, int index) {
             0x0F, 0x2C, 0x28, 0x34, 0x01, 0x01, 0x28, 0x3C,
             0x3C, 0x28, 0x2A, 0x32, 0x00
         };
+        static const unsigned char chaos_blade[] = {
+            0x10, 0x2F, 0x28, 0x36, 0x3A, 0x01, 0x01, 0x0F,
+            0x33, 0x28, 0x2B, 0x2C, 0x00
+        };
         int side;
         int member;
+        /* Resolve the new move first so its label remains Chaos Blade if both
+         * debug partners happen to use the same underlying technique ID. */
+        for (side = 0; side < 2; side++) {
+            const Dw3MpBattleRoster *roster = side == 0 ? &multiplayer_battle_local_roster :
+                &multiplayer_battle_remote_roster;
+            if (side == 1 && !multiplayer_battle_remote_roster_received) continue;
+            for (member = 0; member < (int)roster->count; member++) {
+                int beam;
+                if (def_multiplayer_battle_debug_beam_technique(side, member, &beam) && beam == index &&
+                    def_multiplayer_battle_debug_bk_imperialdramon_pm_member(side, member))
+                    return file == 0xA2 ? chaos_blade : NULL;
+            }
+        }
         for (side = 0; side < 2; side++) {
             const Dw3MpBattleRoster *roster = side == 0 ? &multiplayer_battle_local_roster :
                 &multiplayer_battle_remote_roster;
@@ -5181,13 +5534,28 @@ const unsigned char *def_multiplayer_battle_debug_name(int file, int index) {
 #if defined(_WIN32)
     if (multiplayer_debug_kimeramon_active) name_id = multiplayer_debug_kimeramon_name_id;
 #endif
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+    if (multiplayer_debug_bk_imperialdramon_pm_active && index ==
+        multiplayer_debug_bk_imperialdramon_pm_name_id)
+        return bk_imperialdramon_pm_name;
+#endif
+    if (multiplayer_battle_remote_roster_received) {
+        RecordsDigimon *pm_form = records_get_digimon_func(381);
+        if (pm_form != NULL && index == pm_form->name_id) {
+            for (i = 0; i < (int)multiplayer_battle_remote_roster.count; i++) {
+                if (def_multiplayer_battle_debug_bk_imperialdramon_pm_member(1, i))
+                    return bk_imperialdramon_pm_name;
+            }
+        }
+    }
     if (name_id < 0 && multiplayer_battle_remote_roster_received) {
         int has_debug_kimeramon = 0;
         FightstgEnemyRecord *records = (FightstgEnemyRecord *)cdload_module.files.get_file(0x1CF);
         for (i = 0; i < (int)multiplayer_battle_remote_roster.count; i++) {
             const Dw3MpBattleMember *member = &multiplayer_battle_remote_roster.members[i];
             if (member->species == 237 && member->base_species == 237 &&
-                member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] == 0xBEEF) {
+                member->techniques[DW3_MP_BATTLE_TECHNIQUE_COUNT - 1] ==
+                    MULTIPLAYER_DEBUG_KIMERAMON_ROSTER_MARKER) {
                 has_debug_kimeramon = 1;
                 break;
             }
@@ -5516,6 +5884,11 @@ void def_multiplayer_battle_finish(void) {
     multiplayer_battle_wait_notice_state = -1;
     multiplayer_battle_turn_timer_active = 0;
     multiplayer_battle_turn_timer_last_displayed = -1;
+    if (multiplayer_battle_peer_disconnected) {
+        multiplayer_field_peer_disconnect_cleanup_pending = 1;
+        multiplayer_forget_field_proxy_after_battle_disconnect();
+        port_log("multiplayer: peer disconnect cleanup deferred until FIELDSTG resumes after battle");
+    }
     if (send_abort) {
         uint32_t sequence = multiplayer_battle_sequence + 1;
         if (sequence == 0) sequence = 1;
@@ -5587,6 +5960,11 @@ void def_multiplayer_battle_finish(void) {
     multiplayer_debug_kimeramon_active = 0;
     multiplayer_debug_kimeramon_name_id = -1;
     multiplayer_debug_kimeramon_camera_species = 0;
+#endif
+#if defined(MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED)
+    multiplayer_debug_bk_imperialdramon_pm_active = 0;
+    multiplayer_debug_bk_imperialdramon_pm_name_id = -1;
+    multiplayer_debug_bk_imperialdramon_pm_camera_species = 0;
 #endif
     if (should_close && send_abort) {
         /* Let the socket worker flush raid.battle.abort before closing this pairing. */
@@ -7261,6 +7639,13 @@ void def_player_raider_frame(void) {
     multiplayer_transition_loading_boost_update();
     if (gamestate_data.funcs.get_map == NULL) return;
     map = gamestate_data.funcs.get_map();
+    if (multiplayer_field_peer_disconnect_cleanup_pending) {
+        /* The field heap is live again. Remove any stale field actor, end the old
+         * pairing, then let a Raider complete its saved-origin return below. */
+        multiplayer_field_disconnect_cleanup("battle peer disconnect; FIELDSTG resumed");
+        multiplayer_raider_request_origin_return("peer disconnected during battle");
+        multiplayer_stop();
+    }
     if (multiplayer_raider_restore_origin(map)) return;
     /* L2 selects the multiplayer role only during normal field play. */
     if (PAD_PRESSED(8) && multiplayer_role_can_toggle() && !fieldstg_stage.menu_open &&

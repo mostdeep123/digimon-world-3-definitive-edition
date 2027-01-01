@@ -31,7 +31,7 @@ extern void port_log(const char *fmt, ...);
  * with 1 (fightstg_digivolve_update, then renamed 0). Ids from 0x10 up are the enemy's side. */
 #define RC_ENEMY_SLOT_ID 0x10
 #define RC_PARTY_SLOT_ID 1
-#define RC_PVP_KIMERAMON_SIDES 2
+#define RC_PVP_DEBUG_MODELS 6 /* up to three marked party models on each side */
 #define RC_MAX 256  /* colours of a CLUT: 16 (4-bit texels) or 256 (8-bit) */
 #define RC_PAGES 4  /* recoloured models' pages at once (fightstg_slots_vram's slots) */
 #define RC_CLUTS 32 /* CLUTs turned per page (a model names a few) */
@@ -49,7 +49,7 @@ static const void *rc_model; /* the enemy's model in a rare battle (compared onl
 static int rc_kind;          /* its kind */
 static const void *rc_party_model; /* the party's model in a Blast or Super Chosen form */
 static int rc_party_kind;          /* DEF_RECOLOR_DARK or DEF_RECOLOR_GOLD */
-static const void *rc_pvp_kimeramon_models[RC_PVP_KIMERAMON_SIDES]; /* one marked model per battle side */
+static const void *rc_pvp_debug_models[RC_PVP_DEBUG_MODELS];
 /* The recoloured models' VRAM pages since their texture loaded, and the CLUTs already turned in each (x | y << 16,
  * VRAM coordinates), so none is turned twice. */
 static struct {
@@ -67,10 +67,12 @@ static int rc_pool_used;
 void def_recolor_model_added(const void *model, int id, int model_id) {
     int kind;
 
-    if (def_multiplayer_battle_debug_kimeramon_model(id, model_id)) {
+    if (def_multiplayer_battle_debug_black_model(id, model_id)) {
         int side = id < RC_ENEMY_SLOT_ID ? 0 : 1;
-        rc_pvp_kimeramon_models[side] = model;
-        port_log("recolor: PvP Bk Kimeramon black slot=%d model=%d side=%d", id, model_id, side);
+        int roster_slot = side == 0 ? id : id - RC_ENEMY_SLOT_ID;
+        if (roster_slot >= 0 && roster_slot < 3)
+            rc_pvp_debug_models[side * 3 + roster_slot] = model;
+        port_log("recolor: PvP debug Digimon black slot=%d model=%d side=%d", id, model_id, side);
         return;
     }
     if (id == RC_PARTY_SLOT_ID || (id == 0 && def_finale_party_gold())) {
@@ -132,9 +134,9 @@ void def_recolor_model_added(const void *model, int id, int model_id) {
 void def_recolor_model_removed(const void *model) {
     int i;
 
-    for (i = 0; i < RC_PVP_KIMERAMON_SIDES; i++) {
-        if (model != NULL && model == rc_pvp_kimeramon_models[i]) {
-            rc_pvp_kimeramon_models[i] = NULL;
+    for (i = 0; i < RC_PVP_DEBUG_MODELS; i++) {
+        if (model != NULL && model == rc_pvp_debug_models[i]) {
+            rc_pvp_debug_models[i] = NULL;
         }
     }
 }
@@ -151,8 +153,8 @@ void def_recolor_set_model(const void *model, int kind, int degrees) {
 int def_recolor_of(const void *model) {
     int i;
 
-    for (i = 0; i < RC_PVP_KIMERAMON_SIDES; i++) {
-        if (model != NULL && model == rc_pvp_kimeramon_models[i]) {
+    for (i = 0; i < RC_PVP_DEBUG_MODELS; i++) {
+        if (model != NULL && model == rc_pvp_debug_models[i]) {
             return DEF_RECOLOR_BLACK;
         }
     }
@@ -370,7 +372,7 @@ void def_recolor_mesh_clut(int x, int y, int cx, int cy, int tp) {
     if ((tp & 3) > 1) { /* direct-colour textures have no CLUT; report them for Kimeramon diagnosis */
         if (rc_pages[i].kind == DEF_RECOLOR_BLACK && !rc_pages[i].direct_logged) {
             rc_pages[i].direct_logged = 1;
-            port_log("recolor: PvP Bk Kimeramon direct-colour texture page x=%d y=%d mode=%d needs pixel recolor",
+            port_log("recolor: PvP debug black model uses a direct-colour texture page x=%d y=%d mode=%d",
                      x, y, tp & 3);
         }
         return;
@@ -436,7 +438,7 @@ void def_recolor_savestate(struct PortState *s) {
     PORT_STATE_VAR(s, rc_kind);
     PORT_STATE_VAR(s, rc_party_model);
     PORT_STATE_VAR(s, rc_party_kind);
-    PORT_STATE_VAR(s, rc_pvp_kimeramon_models);
+    PORT_STATE_VAR(s, rc_pvp_debug_models);
     PORT_STATE_VAR(s, rc_pages);
     PORT_STATE_VAR(s, rc_persona_deg);
     PORT_STATE_VAR(s, rc_stage_model);

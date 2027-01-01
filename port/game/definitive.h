@@ -1081,9 +1081,12 @@ int def_multiplayer_battle_contact_map(void);
 int def_multiplayer_battle_debug_is_party_member(int member);
 int def_multiplayer_battle_debug_technique(int member, int *technique);
 int def_multiplayer_battle_debug_kimeramon_member(int side, int member);
+int def_multiplayer_battle_debug_bk_imperialdramon_pm_member(int side, int member);
 int def_multiplayer_battle_debug_beam_technique(int side, int member, int *technique);
+int def_multiplayer_battle_debug_black_model(int model_slot, int species);
 int def_multiplayer_battle_debug_kimeramon_model(int model_slot, int species);
 int def_multiplayer_battle_debug_kimeramon_camera_model(int model_slot, int species);
+int def_multiplayer_battle_debug_camera_model(int model_slot, int species);
 int def_multiplayer_battle_return_raider_to_origin(void);
 void def_multiplayer_battle_finish(void);
 /* The battle's escape asks first (definitive_flee_ask.c): on (not in a replay script), one frame of the question (0

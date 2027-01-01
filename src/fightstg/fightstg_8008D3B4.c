@@ -2920,11 +2920,11 @@ FightstgCameraSetting *fightstg_camera_get_preset(FightstgCamera *obj, s32 slot,
 #ifdef PC_PORT
         if (!(slot & 0xF0)) {
         static s32 debug_kimeramon_camera_logged_model = -1;
-            s32 camera_model = def_multiplayer_battle_debug_kimeramon_camera_model(slot, id);
+            s32 camera_model = def_multiplayer_battle_debug_camera_model(slot, id);
             if (camera_model > 0) {
             if (debug_kimeramon_camera_logged_model != camera_model) {
                 debug_kimeramon_camera_logged_model = camera_model;
-                port_log("multiplayer debug: using original playable camera for Bk Kimeramon model=%d camera_model=%d",
+                port_log("multiplayer debug: using playable camera model=%d camera_model=%d",
                          id, camera_model);
             }
                 id = camera_model;
@@ -9738,7 +9738,13 @@ void fightstg_tech_menu_update(FightstgTechMenu *obj, FightstgTechMenuData *data
         form = m->digimon;
         rec = &records_digimon[id];
 #ifdef PC_PORT
-        if (def_multiplayer_battle_debug_technique(fightstg_battle.state.current[0], &obj->techniques[1])) {
+        if (def_multiplayer_battle_debug_bk_imperialdramon_pm_member(0,
+                fightstg_battle.state.current[0])) {
+            /* The PvP debug partner uses Omega Blade's battle animation and ID,
+             * but presents it as Chaos Blade. */
+            obj->techniques[0] = 0x66 | 0x8000;
+            obj->count = 1;
+        } else if (def_multiplayer_battle_debug_technique(fightstg_battle.state.current[0], &obj->techniques[1])) {
             /* Mega Heal uses its normal shared battle technique record (ID 185).
              * Kimeramon's signature animation is relabeled Kimera Beam. */
             obj->techniques[0] = 185 | 0x8000;
