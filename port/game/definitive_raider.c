@@ -168,6 +168,8 @@ static int multiplayer_battle_hold_hp_display;
 static int multiplayer_battle_hp_bar_sync_pending;
 static int multiplayer_battle_commit_waiting_local_hp_bar;
 static int multiplayer_battle_local_hp_bar_applied;
+static int multiplayer_battle_commit_hp_bar_applied;
+static Uint64 multiplayer_battle_commit_hp_bar_deadline_ms;
 static int multiplayer_battle_defender_override_commit;
 static int multiplayer_battle_passive_waiting_commit;
 static uint32_t multiplayer_battle_passive_completed[2][DW3_MP_BATTLE_PARTY_MAX][2];
@@ -186,6 +188,15 @@ static int32_t multiplayer_battle_hp_baseline[2][DW3_MP_BATTLE_PARTY_MAX];
 static int32_t multiplayer_battle_hp_baseline_current[2];
 static uint32_t multiplayer_battle_hp_baseline_turn;
 static int multiplayer_battle_hp_baseline_valid;
+/* Aggregate effective damage produced by the local turn owner's resolved attack.
+ * Keep this separate from HP deltas: auto-heal and other passives can change the
+ * final HP without changing the attack's actual damage output. */
+static int32_t multiplayer_battle_action_damage_total;
+static int32_t multiplayer_battle_action_damage_role;
+static int32_t multiplayer_battle_action_damage_member;
+static uint32_t multiplayer_battle_action_damage_turn;
+static int multiplayer_battle_action_damage_valid;
+static int multiplayer_battle_action_damage_ambiguous;
 static void multiplayer_battle_ack_hp_baseline(const Dw3MpBattleCommit *commit);
 static int multiplayer_battle_commit_snapshot_equal(const Dw3MpBattleCommit *left,
                                                        const Dw3MpBattleCommit *right) {
@@ -953,10 +964,28 @@ int def_multiplayer_battle_consume_hp_bar_sync(void) {
     multiplayer_battle_hp_bar_sync_pending = 0;
     if (pending && multiplayer_battle_commit_waiting_local_hp_bar)
         multiplayer_battle_local_hp_bar_applied = 1;
-    if (pending && multiplayer_battle_pending_commit_ack)
-        port_log("multiplayer: authoritative HP bar target applied before commit ACK turn=%u",
-                 multiplayer_battle_pending_commit_ack_turn_id);
     return pending;
+}
+
+void def_multiplayer_battle_hp_bars_updated(int member0, int hp0, int moving0,
+                                            int member1, int hp1, int moving1) {
+    int screen_member[2] = {member0, member1};
+    int screen_hp[2] = {hp0, hp1};
+    int screen_moving[2] = {moving0, moving1};
+    int role;
+    if (!multiplayer_battle_pending_commit_ack || multiplayer_battle_commit_hp_bar_applied) return;
+    for (role = 0; role < 2; role++) {
+        int screen_side = multiplayer_role_defender ? role : 1 - role;
+        if (screen_member[screen_side] != multiplayer_battle_last_applied_commit.current[role] ||
+            screen_hp[screen_side] != multiplayer_battle_last_applied_commit.remaining_hp[role] ||
+            screen_moving[screen_side]) return;
+    }
+    multiplayer_battle_commit_hp_bar_applied = 1;
+    multiplayer_battle_commit_hp_bar_deadline_ms = 0;
+    port_log("multiplayer: HUD finished authoritative HP bar lerps before commit ACK turn=%u remainingHp(defender)=%d remainingHp(raider)=%d",
+             multiplayer_battle_pending_commit_ack_turn_id,
+             multiplayer_battle_last_applied_commit.remaining_hp[0],
+             multiplayer_battle_last_applied_commit.remaining_hp[1]);
 }
 
 /* A knockout on either side must be allowed to finish its message, forced
@@ -1243,6 +1272,8 @@ static void multiplayer_battle_handshake_reset(void) {
     multiplayer_battle_hp_bar_sync_pending = 0;
     multiplayer_battle_commit_waiting_local_hp_bar = 0;
     multiplayer_battle_local_hp_bar_applied = 0;
+    multiplayer_battle_commit_hp_bar_applied = 0;
+    multiplayer_battle_commit_hp_bar_deadline_ms = 0;
     multiplayer_battle_defender_override_commit = 0;
     multiplayer_battle_passive_waiting_commit = 0;
     memset(multiplayer_battle_passive_completed, 0, sizeof(multiplayer_battle_passive_completed));
@@ -1270,6 +1301,12 @@ static void multiplayer_battle_handshake_reset(void) {
     memset(multiplayer_battle_hp_baseline_current, 0, sizeof(multiplayer_battle_hp_baseline_current));
     multiplayer_battle_hp_baseline_turn = 0;
     multiplayer_battle_hp_baseline_valid = 0;
+    multiplayer_battle_action_damage_total = 0;
+    multiplayer_battle_action_damage_role = -1;
+    multiplayer_battle_action_damage_member = -1;
+    multiplayer_battle_action_damage_turn = 0;
+    multiplayer_battle_action_damage_valid = 0;
+    multiplayer_battle_action_damage_ambiguous = 0;
     multiplayer_battle_pending_ko_message_mask = 0;
     multiplayer_battle_outgoing_ko_event_mask = 0;
     multiplayer_battle_outgoing_ko_turn_id = 0;
@@ -2638,6 +2675,9 @@ static void multiplayer_poll(void) {
                 multiplayer_battle_pending_commit_ack_turn_id = multiplayer_battle_last_commit_ack_turn_id;
                 multiplayer_battle_pending_commit_ack = 1;
                 multiplayer_battle_pending_ko_message_mask = 0;
+                multiplayer_battle_hp_bar_sync_pending = 1;
+                multiplayer_battle_commit_hp_bar_applied = 0;
+                multiplayer_battle_commit_hp_bar_deadline_ms = 0;
                 multiplayer_battle_commit_transfer_deadline_ms = 0;
                 multiplayer_battle_commit_retry_ms = 0;
                 port_log("multiplayer: re-queueing last applied commit ACK after resume turn=%u",
@@ -2980,6 +3020,9 @@ static void multiplayer_poll(void) {
                             multiplayer_battle_pending_commit_ack_turn_id = control.battle_commit.turn_id;
                             multiplayer_battle_pending_commit_ack = 1;
                             multiplayer_battle_pending_ko_message_mask = 0;
+                            multiplayer_battle_hp_bar_sync_pending = 1;
+                            multiplayer_battle_commit_hp_bar_applied = 0;
+                            multiplayer_battle_commit_hp_bar_deadline_ms = 0;
                             multiplayer_battle_commit_transfer_deadline_ms = 0;
                             multiplayer_battle_commit_retry_ms = 0;
                         }
@@ -3400,6 +3443,47 @@ static void multiplayer_battle_capture_hp_baseline(uint32_t turn_id) {
     }
     multiplayer_battle_hp_baseline_turn = turn_id;
     multiplayer_battle_hp_baseline_valid = 1;
+    multiplayer_battle_action_damage_total = 0;
+    multiplayer_battle_action_damage_role = -1;
+    multiplayer_battle_action_damage_member = -1;
+    multiplayer_battle_action_damage_turn = turn_id;
+    multiplayer_battle_action_damage_valid = 0;
+    multiplayer_battle_action_damage_ambiguous = 0;
+}
+
+/* Called at the point the battle engine actually subtracts an attack's damage.
+ * A multi-hit technique reaches this with its combined damage, once, so the
+ * relay carries one authoritative total for the entire move. */
+void def_multiplayer_battle_record_action_damage(int32_t attacker_side, int32_t damage) {
+    int attacker_screen_side = (attacker_side >> 4) & 1;
+    int target_role;
+    int target_member;
+
+    if (!multiplayer_battle_engine_active || !multiplayer_battle_active || damage <= 0 ||
+        multiplayer_battle_action_damage_ambiguous ||
+        attacker_screen_side != 0 ||
+        multiplayer_battle_turn_owner_defender != multiplayer_role_defender ||
+        multiplayer_battle_action_damage_turn != multiplayer_battle_turn_id) return;
+
+    target_role = multiplayer_role_defender ? 1 : 0;
+    target_member = fightstg_battle.state.current[1];
+    if (target_member < 0 || target_member >= DW3_MP_BATTLE_PARTY_MAX) return;
+
+    if (multiplayer_battle_action_damage_valid &&
+        (multiplayer_battle_action_damage_role != target_role ||
+         multiplayer_battle_action_damage_member != target_member)) {
+        /* This compact field represents one active target. Keep the full HP
+         * snapshot authoritative for effects that spread across party members. */
+        multiplayer_battle_action_damage_valid = 0;
+        multiplayer_battle_action_damage_ambiguous = 1;
+        return;
+    }
+    multiplayer_battle_action_damage_role = target_role;
+    multiplayer_battle_action_damage_member = target_member;
+    multiplayer_battle_action_damage_total += damage;
+    if (multiplayer_battle_action_damage_total > 9999)
+        multiplayer_battle_action_damage_total = 9999;
+    multiplayer_battle_action_damage_valid = 1;
 }
 
 static void multiplayer_battle_ack_hp_baseline(const Dw3MpBattleCommit *commit) {
@@ -3412,6 +3496,11 @@ static void multiplayer_battle_ack_hp_baseline(const Dw3MpBattleCommit *commit) 
     }
     multiplayer_battle_hp_baseline_turn = commit->turn_id;
     multiplayer_battle_hp_baseline_valid = 1;
+    multiplayer_battle_action_damage_total = 0;
+    multiplayer_battle_action_damage_role = -1;
+    multiplayer_battle_action_damage_member = -1;
+    multiplayer_battle_action_damage_valid = 0;
+    multiplayer_battle_action_damage_ambiguous = 0;
 }
 
 static int multiplayer_battle_send_commit(void) {
@@ -3498,10 +3587,19 @@ static int multiplayer_battle_send_commit(void) {
         if (target_member < 0 || target_member >= DW3_MP_BATTLE_PARTY_MAX) target_member = 0;
         before_hp = multiplayer_battle_hp_baseline[target_role][target_member];
         after_hp = commit->members[target_role][target_member].hp;
-        commit->damage_total = before_hp > after_hp ? before_hp - after_hp : 0;
-        if (commit->damage_total > 9999) commit->damage_total = 9999;
-        commit->damage_role = target_role;
-        commit->damage_member = target_member;
+        if (multiplayer_battle_action_damage_valid &&
+            multiplayer_battle_action_damage_turn == multiplayer_battle_turn_id) {
+            commit->damage_total = multiplayer_battle_action_damage_total;
+            commit->damage_role = multiplayer_battle_action_damage_role;
+            commit->damage_member = multiplayer_battle_action_damage_member;
+        } else {
+            /* Fallback for instant-death and nonstandard effects that do not
+             * pass through a normal damage subtraction. */
+            commit->damage_total = before_hp > after_hp ? before_hp - after_hp : 0;
+            if (commit->damage_total > 9999) commit->damage_total = 9999;
+            commit->damage_role = target_role;
+            commit->damage_member = target_member;
+        }
     }
     if (!already_waiting_for_ack) {
         int peer_role = multiplayer_role_defender ? 1 : 0;
@@ -3728,6 +3826,25 @@ static void multiplayer_battle_apply_commit(void) {
             const Dw3MpBattleRuntimeMember *source = &multiplayer_battle_commit.members[role][slot];
             FightstgMember *target = &fightstg_battle.state.members[screen_side][slot];
             u8 previous_status = target->status;
+            int authoritative_hp = source->hp;
+            if (multiplayer_battle_commit.damage_total > 0 &&
+                multiplayer_battle_commit.damage_role == role &&
+                multiplayer_battle_commit.damage_member == slot &&
+                multiplayer_battle_hp_baseline_valid &&
+                multiplayer_battle_hp_baseline_turn == multiplayer_battle_commit.turn_id) {
+                int calculated_hp = multiplayer_battle_hp_baseline[role][slot] -
+                    multiplayer_battle_commit.damage_total;
+                if (calculated_hp < 0) calculated_hp = 0;
+                if (calculated_hp > source->max_hp) calculated_hp = source->max_hp;
+                if (calculated_hp == source->hp) {
+                    authoritative_hp = calculated_hp;
+                    port_log("multiplayer: applied owner's aggregate action damage role=%d member=%d damage=%d hp=%d",
+                             role, slot, multiplayer_battle_commit.damage_total, authoritative_hp);
+                } else {
+                    port_log("multiplayer: aggregate damage role=%d member=%d amount=%d plus other HP effects; applying owner's final HP=%d",
+                             role, slot, multiplayer_battle_commit.damage_total, source->hp);
+                }
+            }
             if (multiplayer_battle_commit.hp_deltas_present &&
                 multiplayer_battle_last_applied_commit_valid) {
                 int hp_delta = multiplayer_battle_commit.hp_delta[role][slot];
@@ -3745,9 +3862,11 @@ static void multiplayer_battle_apply_commit(void) {
             }
             target->digimon = (s16)source->species;
             target->base_digimon = (s16)source->base_species;
-            target->hp = (s16)(multiplayer_battle_commit.remaining_hp_present &&
-                slot == multiplayer_battle_commit.current[role]
-                    ? multiplayer_battle_commit.remaining_hp[role] : source->hp);
+            /* The validated snapshot's remainingHp equals this value for the
+             * active member. Prefer the owner's aggregate-damage calculation
+             * when it matches that snapshot; otherwise authoritative_hp already
+             * contains the owner's final value after heals/passives. */
+            target->hp = (s16)authoritative_hp;
             target->max_hp = (s16)source->max_hp;
             target->mp = (s16)source->mp;
             target->max_mp = (s16)source->max_mp;
@@ -3806,6 +3925,8 @@ static void multiplayer_battle_apply_commit(void) {
     multiplayer_battle_last_applied_commit_valid = 1;
     multiplayer_battle_pending_commit_ack_turn_id = multiplayer_battle_commit.turn_id;
     multiplayer_battle_pending_commit_ack = 1;
+    multiplayer_battle_commit_hp_bar_applied = 0;
+    multiplayer_battle_commit_hp_bar_deadline_ms = 0;
     multiplayer_battle_pending_commit = 0;
     multiplayer_battle_hold_hp_display = 0;
     multiplayer_battle_hp_bar_sync_pending = 1;
@@ -4040,6 +4161,8 @@ int def_multiplayer_battle_before_event(int next_event_type, int next_event_side
         multiplayer_battle_commit_retry_ms = 0;
         multiplayer_battle_hold_hp_display = 0;
         multiplayer_battle_hp_bar_sync_pending = 0;
+        multiplayer_battle_commit_hp_bar_applied = 0;
+        multiplayer_battle_commit_hp_bar_deadline_ms = 0;
     }
     if (multiplayer_battle_pending_commit_ack) {
         int event_side = (next_event_side >> 4) & 1;
@@ -4047,6 +4170,11 @@ int def_multiplayer_battle_before_event(int next_event_type, int next_event_side
                 DW3_MP_BATTLE_PARTY_MAX &&
             (multiplayer_battle_pending_ko_message_mask & (1 << event_side)) != 0 &&
             next_event_member == fightstg_battle.state.current[event_side]) {
+            if (!multiplayer_battle_commit_hp_bar_applied) {
+                port_log("multiplayer: holding KO presentation until authoritative HP bar reaches zero side=%d member=%d turn=%u",
+                         event_side, next_event_member, multiplayer_battle_pending_commit_ack_turn_id);
+                return 0;
+            }
             port_log("multiplayer: allowing authoritative KO message before commit ACK side=%d member=%d",
                      event_side, next_event_member);
             return 1;
@@ -4930,12 +5058,28 @@ int def_multiplayer_battle_frame(void) {
         now_ms >= multiplayer_battle_commit_retry_ms)
         (void)multiplayer_battle_send_commit();
 
-    /* The applied runtime snapshot is authoritative. Let the HUD animate its HP
-     * bar independently; a missed presentation callback must not hold the network
-     * turn forever. Lethal commits still wait for the KO message barrier above. */
+    /* The snapshot is authoritative. Hold the turn and KO presentation until the
+     * receiving HUD finishes the HP lerp, so two consecutive actions cannot blend
+     * into one visual update and a KO cannot precede its bar reaching zero. */
+    if (multiplayer_battle_pending_commit_ack && !multiplayer_battle_commit_hp_bar_applied) {
+        if (multiplayer_battle_commit_hp_bar_deadline_ms == 0) {
+            multiplayer_battle_commit_hp_bar_deadline_ms = now_ms + 5000;
+        } else if (now_ms >= multiplayer_battle_commit_hp_bar_deadline_ms) {
+            /* A hidden/stalled HUD must not leave both peers in PLEASE WAIT
+             * forever. Release the network barrier after a bounded grace; normal
+             * play reaches this callback as soon as the authoritative bar ends. */
+            multiplayer_battle_commit_hp_bar_applied = 1;
+            multiplayer_battle_commit_hp_bar_deadline_ms = 0;
+            port_log("multiplayer: HUD HP lerp timed out; releasing commit ACK with authoritative HP target retained turn=%u remainingHp(defender)=%d remainingHp(raider)=%d",
+                     multiplayer_battle_pending_commit_ack_turn_id,
+                     multiplayer_battle_last_applied_commit.remaining_hp[0],
+                     multiplayer_battle_last_applied_commit.remaining_hp[1]);
+        }
+    }
     if (multiplayer_battle_pending_commit_ack)
         multiplayer_battle_validate_ko_ack_barrier();
-    if (multiplayer_battle_pending_commit_ack && multiplayer_battle_pending_ko_message_mask == 0) {
+    if (multiplayer_battle_pending_commit_ack && multiplayer_battle_pending_ko_message_mask == 0 &&
+        multiplayer_battle_commit_hp_bar_applied) {
         if (multiplayer_battle_commit_transfer_deadline_ms == 0) {
             multiplayer_battle_commit_transfer_deadline_ms = now_ms + 60000;
             port_log("multiplayer: started 60-second commit ACK delivery deadline turn=%u",
@@ -4956,6 +5100,8 @@ int def_multiplayer_battle_frame(void) {
                 port_log("multiplayer: sent commit ACK turn=%u", multiplayer_battle_pending_commit_ack_turn_id);
                 multiplayer_battle_pending_commit_ack = 0;
                 multiplayer_battle_pending_commit_ack_turn_id = 0;
+                multiplayer_battle_commit_hp_bar_applied = 0;
+                multiplayer_battle_commit_hp_bar_deadline_ms = 0;
                 multiplayer_battle_commit_transfer_deadline_ms = 0;
                 multiplayer_battle_commit_retry_ms = 0;
             }
@@ -5168,6 +5314,8 @@ void def_multiplayer_battle_finish(void) {
     multiplayer_battle_last_applied_commit_valid = 0;
     multiplayer_battle_pending_commit_ack = 0;
     multiplayer_battle_pending_commit_ack_turn_id = 0;
+    multiplayer_battle_commit_hp_bar_applied = 0;
+    multiplayer_battle_commit_hp_bar_deadline_ms = 0;
     multiplayer_battle_disconnect_deferred = 0;
     multiplayer_battle_pending_outgoing_turn = 0;
     multiplayer_battle_result_pending = 0;

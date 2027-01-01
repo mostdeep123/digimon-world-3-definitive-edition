@@ -29,10 +29,16 @@
 static s32 fightstg_events_order_key(const FightstgEvent *event);
 extern int def_multiplayer_battle_hold_hp_display(void);
 extern int def_multiplayer_battle_consume_hp_bar_sync(void);
+extern void def_multiplayer_battle_hp_bars_updated(int member0, int hp0, int moving0,
+                                                   int member1, int hp1, int moving1);
+extern void def_multiplayer_battle_record_action_damage(int32_t attacker_side, int32_t damage);
+#define FIGHTSTG_RECORD_MP_DAMAGE(side, damage) def_multiplayer_battle_record_action_damage((side), (damage))
 /* Keep PvP on the P4 menu on Windows and Android even if its optional launcher toggle is off. */
 static s32 fightstg_p4_battle_menu_enabled(void) {
     return port_mod_battle_menu != 0 || def_multiplayer_battle_is_pvp();
 }
+#else
+#define FIGHTSTG_RECORD_MP_DAMAGE(side, damage) ((void)0)
 #endif
 
 /* The pad the technique and item menus read: the PS1's own, and on the host also the confirm press that battle_menu's
@@ -1491,6 +1497,7 @@ void fightstg_counter_update(FightstgCounter *obj, FightstgMessage **data) {
 
                     target = obj->side == 0;
                     victim = &fightstg_battle.state.members[target][fightstg_battle.state.current[target]];
+                    FIGHTSTG_RECORD_MP_DAMAGE(obj->side, obj->damage);
                     victim->hp -= obj->damage;
                     if (victim->hp <= 0) {
                         victim->hp = 0;
@@ -1690,6 +1697,7 @@ void fightstg_tech_update(FightstgTech *obj, FightstgMessage **data) {
                     if (obj->damage != 0) {
                         FightstgMember *member = &fightstg_battle.state.members[side][fightstg_battle.state.current[side]];
 
+                        FIGHTSTG_RECORD_MP_DAMAGE(obj->side, obj->damage);
                         member->hp -= obj->damage;
                         if (member->hp <= 0) {
                             member->hp = 0;
@@ -5312,12 +5320,17 @@ void fightstg_hud_update(FightstgHud *obj, FightstgHudData *data) {
         }
         hold_hp_display = def_multiplayer_battle_is_pvp() && def_multiplayer_battle_hold_hp_display();
         if (!hold_hp_display)
-#endif
-        {
             fightstg_hud_update_hp(obj, data);
-            fightstg_hud_move_bar(&obj->bars[0]);
-            fightstg_hud_move_bar(&obj->bars[1]);
-        }
+        fightstg_hud_move_bar(&obj->bars[0]);
+        fightstg_hud_move_bar(&obj->bars[1]);
+        def_multiplayer_battle_hp_bars_updated(obj->bars[0].member, obj->bars[0].hp,
+                                               obj->bars[0].moving, obj->bars[1].member,
+                                               obj->bars[1].hp, obj->bars[1].moving);
+#else
+        fightstg_hud_update_hp(obj, data);
+        fightstg_hud_move_bar(&obj->bars[0]);
+        fightstg_hud_move_bar(&obj->bars[1]);
+#endif
 #ifdef PC_PORT
         fightstg_p4_scene_tick(obj, data);
         if (fightstg_p4_hide_hud()) {

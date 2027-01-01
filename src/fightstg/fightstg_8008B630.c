@@ -13,6 +13,10 @@
 
 #ifdef PC_PORT
 extern int def_multiplayer_battle_is_pvp(void);
+extern void def_multiplayer_battle_record_action_damage(int32_t attacker_side, int32_t damage);
+#define FIGHTSTG_RECORD_MP_DAMAGE(side, damage) def_multiplayer_battle_record_action_damage((side), (damage))
+#else
+#define FIGHTSTG_RECORD_MP_DAMAGE(side, damage) ((void)0)
 #endif
 
 extern s32 fightstg_script_saved_idle_anim;
@@ -913,6 +917,7 @@ void fightstg_attack_update(FightstgAttack *obj, FightstgMessage **data) {
             if (obj->damage != 0) {
                 other = obj->side == 0;
                 victim = &fightstg_battle.state.members[other][fightstg_battle.state.current[other]];
+                FIGHTSTG_RECORD_MP_DAMAGE(obj->side, obj->damage);
                 victim->hp -= obj->damage;
                 if (victim->hp <= 0) {
                     victim->hp = 0;
