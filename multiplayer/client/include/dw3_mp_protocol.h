@@ -109,6 +109,8 @@ typedef struct Dw3MpBattleRuntimeMember {
 typedef struct Dw3MpBattleCommit {
     uint32_t battle_id;
     uint32_t sequence;
+    /* Stable for one runtime snapshot, including transport retries. */
+    uint32_t commit_id;
     uint32_t turn_id;
     char role[DW3_MP_ROLE_MAX];
     int32_t current[2];
@@ -143,6 +145,7 @@ typedef struct Dw3MpControl {
     Dw3MpBattleMessageKind battle_kind;
     uint32_t battle_id;
     uint32_t sequence;
+    uint32_t commit_id;
     uint32_t turn_id;
     int32_t turn_seconds_remaining;
     int has_turn_timer;
@@ -222,8 +225,8 @@ int dw3_mp_battle_command_frame(uint32_t battle_id, uint32_t sequence, uint32_t 
                                 int32_t arg, int32_t arg2, int32_t team_tech,
                                 char *out, size_t out_size);
 int dw3_mp_battle_commit_frame(const Dw3MpBattleCommit *commit, char *out, size_t out_size);
-int dw3_mp_battle_commit_ack_frame(uint32_t battle_id, uint32_t sequence, uint32_t turn_id,
-                                  const char *role, char *out, size_t out_size);
+int dw3_mp_battle_commit_ack_frame(uint32_t battle_id, uint32_t sequence, uint32_t commit_id,
+                                  uint32_t turn_id, const char *role, char *out, size_t out_size);
 int dw3_mp_battle_ko_ack_frame(uint32_t battle_id, uint32_t sequence, uint32_t turn_id,
                                const char *role, int32_t member, char *out, size_t out_size);
 int dw3_mp_battle_result_frame(uint32_t battle_id, uint32_t sequence, const char *winner_role,

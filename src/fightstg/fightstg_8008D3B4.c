@@ -5275,7 +5275,10 @@ void fightstg_hud_update(FightstgHud *obj, FightstgHudData *data) {
         break;
     case OBJECT_STATE_RUN:
 #ifdef PC_PORT
-        if (def_multiplayer_battle_is_pvp() && def_multiplayer_battle_consume_hp_bar_sync()) {
+        {
+            int hp_bar_sync_mode = def_multiplayer_battle_is_pvp() ?
+                def_multiplayer_battle_consume_hp_bar_sync() : 0;
+            if (hp_bar_sync_mode != 0) {
             for (i = 0; i < 2; i++) {
                 s32 member = fightstg_battle.state.current[i];
                 FightstgMember *active;
@@ -5285,7 +5288,7 @@ void fightstg_hud_update(FightstgHud *obj, FightstgHudData *data) {
                 hp = active->hp;
                 if (hp < 0) hp = 0;
                 if (hp > active->max_hp) hp = active->max_hp;
-                if (obj->bars[i].member != member) {
+                if (hp_bar_sync_mode == 2 || obj->bars[i].member != member) {
                     /* A replacement is a different combatant: show its committed HP
                      * directly instead of animating the previous Digimon's bar into it. */
                     obj->bars[i].member = member;
@@ -5317,6 +5320,7 @@ void fightstg_hud_update(FightstgHud *obj, FightstgHudData *data) {
                 }
             }
             obj->update_time = 0;
+            }
         }
         hold_hp_display = def_multiplayer_battle_is_pvp() && def_multiplayer_battle_hold_hp_display();
         if (!hold_hp_display)
