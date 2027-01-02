@@ -131,9 +131,14 @@ static int home_step(void) {
     return home_n > 9 ? 29 : home_n > 8 ? 34 : home_n > 7 ? 38 : 44;
 }
 
-/* The GAME screen's rows; PortMaster omits the server URL and disc rows. */
+/* The GAME screen's rows. Windows embeds its multiplayer endpoint in the game client. */
+#ifdef _WIN32
+enum { GAME_RAIDER_ROW = 7, GAME_DISC_ROW = 8 };
+static int game_n(void) { return GAME_DISC_ROW + 1; }
+#else
 enum { GAME_RAIDER_ROW = 7, GAME_MP_SERVER_ROW = 8, GAME_DISC_ROW = 9 };
 static int game_n(void) { return is_portmaster ? GAME_MP_SERVER_ROW : GAME_DISC_ROW + 1; }
+#endif
 static int game_step(void) { return is_portmaster ? 27 : 24; }
 
 static int home_index(int id) {
@@ -560,18 +565,28 @@ static void draw_video(void) {
 static void draw_game(void) {
     header("DIGIMON WORLD 3", "GAME");
     const char *disc_lbl = "BROWSE...";
+#ifndef _WIN32
     const char *server_value = cfg_mp_server_edit_value(&c);
     const char *server_label = cfg_mp_server_editing() ? "EDITING" : c.mp_server[0] ? "SET" : "EMPTY";
+#endif
     if (disc_path[0]) {
         const char *b = path_last_sep(disc_path);
         disc_lbl = b ? b + 1 : disc_path;
     }
+#ifdef _WIN32
+    const char *v[GAME_DISC_ROW + 1] = {lang_label[c.lang < 0 || c.lang > 6 ? 0 : c.lang], ff_label[c.ff], load_label[c.load],
+                        c.skip ? "ON" : "OFF", c.battles ? "ON" : "OFF", c.battles ? (c.hit ? "ON" : "OFF") : "-",
+                        bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext], c.raider ? "ON" : "OFF", disc_lbl};
+    const char *lab[GAME_DISC_ROW + 1] = {"LANGUAGE", "FAST-FORWARD", "FAST LOAD", "SKIP DIALOGUES", "SKIP BATTLE ANIMS",
+                          "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "DISC IMAGE"};
+#else
     const char *v[GAME_DISC_ROW + 1] = {lang_label[c.lang < 0 || c.lang > 6 ? 0 : c.lang], ff_label[c.ff], load_label[c.load],
                         c.skip ? "ON" : "OFF", c.battles ? "ON" : "OFF", c.battles ? (c.hit ? "ON" : "OFF") : "-",
                         bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext], c.raider ? "ON" : "OFF",
                         server_label, disc_lbl};
     const char *lab[GAME_DISC_ROW + 1] = {"LANGUAGE", "FAST-FORWARD", "FAST LOAD", "SKIP DIALOGUES", "SKIP BATTLE ANIMS",
                           "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "SERVER URL", "DISC IMAGE"};
+#endif
     int n = game_n(), st = game_step();
     int gy = (int)(cur_y >= 0 && cur_screen == S_GAME ? cur_y : row_target_y(S_GAME, sel));
     draw_focus(40, gy, W - 80, st < 30 ? 28 : 34, 8, 0);
@@ -579,6 +594,16 @@ static void draw_game(void) {
         int on = (i == GAME_DISC_ROW) ? (disc_path[0] != 0) : (strcmp(v[i], "OFF") && strcmp(v[i], "-"));
         row(90 + i * st, lab[i], v[i], i == sel, 0, on, 0);
     }
+#ifdef _WIN32
+    static const char *desc[GAME_DISC_ROW + 1] = {"Game text language (English, Portuguese BR, French, German, Italian, Spanish).",
+        NULL, /* the fast-forward row: its chord, below */
+        "Reads the game's files faster. Movies keep normal speed. OFF, 2X, 4X, 8X or INSTANT.",
+        "Dialogue boxes close on their own.",
+        "Battle moves play without their animation.", "Keep the hit flinch while animations are skipped.",
+        "SKIP: battle text hidden. ASYNC: queued in the HUD without pausing.",
+        "Ghost invasion. Spawns randomly when ON.",
+        "Pick or change your .cue / .bin disc file."};
+#else
     static const char *desc[GAME_DISC_ROW + 1] = {"Game text language (English, Portuguese BR, French, German, Italian, Spanish).",
         NULL, /* the fast-forward row: its chord, below */
         "Reads the game's files faster. Movies keep normal speed. OFF, 2X, 4X, 8X or INSTANT.",
@@ -588,6 +613,7 @@ static void draw_game(void) {
         "Ghost invasion. Spawns randomly when ON.",
         "Enter the WebSocket server address. Supports ws:// and wss://.",
         "Pick or change your .cue / .bin disc file."};
+#endif
     /* The chord that turns fast-forward on and off in the game (cfg.c writes it as the runtime's toggle binding), in the
      * player's buttons and glyphs; the PC's TAB toggles it too. */
     char ff_desc[160], ffb[48];
@@ -599,13 +625,17 @@ static void draw_game(void) {
         snprintf(ff_desc, sizeof(ff_desc), TR(is_pc ? "The speed. In the game, %s or TAB turns it on and off."
                                                     : "The speed. In the game, %s turns it on and off."), ffb);
     rect(40, 346, W - 80, 1, C_EDGE, 256);
+#ifndef _WIN32
     if (sel == GAME_MP_SERVER_ROW) {
         text(44, 358, cfg_mp_server_editing() ?
              (cfg_mp_server_edit_error() == 1 ? "URL must start with ws:// or wss://. ENTER saves; ESC cancels." :
               cfg_mp_server_edit_error() == 2 ? "Could not save settings. Check folder permissions and retry." :
                                                  "TYPE URL, ENTER TO SAVE, ESC TO CANCEL") : desc[sel], 15, C_NOTE);
         text(44, 382, server_value[0] ? server_value : "(empty: server required)", 14, C_CYAN);
-    } else text(44, 358, sel == 1 ? ff_desc : desc[sel], 16, C_NOTE);
+    } else
+#endif
+    text(44, 358, sel == 1 ? ff_desc : desc[sel], 16, C_NOTE);
+#ifndef _WIN32
     if (cfg_mp_server_editing()) {
         rect(0, 0, W, H, C_BG0, 224);
         rrect(54, 142, W - 108, 196, 12, C_PANEL, 256);
@@ -619,6 +649,7 @@ static void draw_game(void) {
                                                 "ENTER saves    ESC cancels    empty clears server", 13,
              cfg_mp_server_edit_error() ? C_RED : C_NOTE);
     }
+#endif
     foot_std("CHANGE");
 }
 
@@ -2023,7 +2054,9 @@ static void start_game(void) {
      * so Android, Windows, and future ports share the same saved toggle. */
     setenv("DW3_RAIDER_TEST", c.raider ? "1" : "0", 1);
     setenv("DW3_MP_ROLE", "defender", 1);
+#ifndef _WIN32
     setenv("DW3_MP_SERVER", c.mp_server, 1);
+#endif
     if (getenv("DW3_NOEXEC")) { /* test hook: the loading screen without a game */
         launch_pid = -2;
     } else {
@@ -2364,7 +2397,9 @@ static void on_press(int code) {
             case 5: if (c.battles) c.hit = !c.hit; break;
             case 6: c.btext = c.btext == 2 ? 1 : 2; break; /* SKIP <-> ASYNC: the original boxes are gone */
             case GAME_RAIDER_ROW: c.raider = !c.raider; break;
+#ifndef _WIN32
             case GAME_MP_SERVER_ROW: cfg_mp_server_edit_begin(&c); break;
+#endif
             case GAME_DISC_ROW:
                 if (ok) {
                     browse_start_dir(b_dir, sizeof(b_dir));
@@ -3980,10 +4015,12 @@ int main(int argc, char **argv) {
          * keyboard's do not: Enter or Z confirms and X, Esc or Backspace goes back, as the footer says. */
         if (ev.key && !capture && ev.code == K_SOUTH) ev.code = btn_ok();
         else if (ev.key && !capture && ev.code == K_EAST) ev.code = btn_back();
+#ifndef _WIN32
         if (r > 0 && cfg_mp_server_editing()) {
             cfg_mp_server_edit_event(&c, ev.code, ev.text);
             continue;
         }
+#endif
         if (r > 0 && ev.code) {
             if (ev.down) on_press(ev.code);
             else if (capture && screen == S_CONTROLS && sel == A_COUNT + 1 && cap_n == 1 && ev.code == cap_btns[0]) {

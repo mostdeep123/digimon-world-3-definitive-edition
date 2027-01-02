@@ -26,8 +26,8 @@
 #define MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_MARKER 0x42495031 /* "BIP1" */
 #define MULTIPLAYER_DEBUG_KIMERAMON_ROSTER_MARKER 0xBEEF
 #define MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ROSTER_MARKER 0xBEF0
-#if defined(__ANDROID__) && defined(__aarch64__)
-#define DW3_ANDROID_ARM64_MP_SERVER "ws://38.47.176.12:7443/ws/raid"
+#if defined(__ANDROID__) || defined(_WIN32)
+#define DW3_EMBEDDED_MP_SERVER_URL "ws://38.47.176.12:7443/ws/raid"
 #endif
 #if defined(_WIN32) || defined(__ANDROID__)
 #define MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED
@@ -2692,13 +2692,13 @@ static void multiplayer_boot(void) {
     if (multiplayer_boot_checked || multiplayer_raider_origin_return_pending) return;
     if (SDL_GetTicks() < multiplayer_retry_after_ms) return;
     multiplayer_boot_checked = 1;
-#if defined(__ANDROID__) && defined(__aarch64__)
-    /* The ARM64 debug APK uses its baked-in VPS address; other builds keep the launcher setting. */
-    url = DW3_ANDROID_ARM64_MP_SERVER;
+#if defined(__ANDROID__) || defined(_WIN32)
+    /* Android and Windows clients use the configured VPS directly; their launchers do not supply a URL. */
+    url = DW3_EMBEDDED_MP_SERVER_URL;
 #else
     url = getenv("DW3_MP_SERVER");
 #endif
-    /* The launcher starts each game as Defender. L1 changes this in-memory role;
+    /* The launcher starts each game as Defender. L2 changes this in-memory role;
      * do not reread DW3_MP_ROLE here because Windows SDL and the game's CRT can
      * expose different environment copies after a runtime environment update. */
     role = multiplayer_role_defender ? "defender" : "raider";
@@ -2754,17 +2754,36 @@ static void multiplayer_role_notice_show(s32 map) {
     player_raider_role_notice_active = player_raider_notice != NULL;
 }
 
+static int multiplayer_role_has_unaccepted_offer(void) {
+    return !multiplayer_role_defender && multiplayer_matched && multiplayer_join_offer_pending &&
+        !multiplayer_join_accepted && !multiplayer_battle_setup && !multiplayer_battle_active &&
+        !multiplayer_battle_engine_active && !player_raider_session &&
+        !multiplayer_raider_origin_return_pending;
+}
+
 static int multiplayer_role_can_toggle(void) {
-    return !multiplayer_matched && !multiplayer_join_offer_pending && !multiplayer_join_accepted &&
-        !player_raider_session && !multiplayer_battle_setup && !multiplayer_battle_engine_active &&
-        !multiplayer_raider_origin_valid && !multiplayer_raider_origin_return_pending;
+    return multiplayer_role_has_unaccepted_offer() ||
+        (!multiplayer_matched && !multiplayer_join_offer_pending && !multiplayer_join_accepted &&
+         !player_raider_session && !multiplayer_battle_setup && !multiplayer_battle_engine_active &&
+         !multiplayer_raider_origin_valid && !multiplayer_raider_origin_return_pending);
 }
 
 static void multiplayer_role_toggle(s32 map) {
+    int cancel_unaccepted_offer = multiplayer_role_has_unaccepted_offer();
     if (multiplayer_role_can_toggle()) {
         int defender = !multiplayer_role_defender;
         const char *role = defender ? "defender" : "raider";
         if (multiplayer_started) multiplayer_stop();
+        if (cancel_unaccepted_offer) {
+            /* MATCH_READY arrives before the Raider accepts with A. It captures a provisional origin,
+             * which must not survive canceling the offer and returning to Defender role. */
+            multiplayer_raider_origin_map = RAIDER_MAP_UNUSED;
+            multiplayer_raider_origin_valid = 0;
+            multiplayer_raider_origin_return_pending = 0;
+            multiplayer_raider_origin_return_requested = 0;
+            multiplayer_raider_return_as_defender = 0;
+            port_log("multiplayer: Raider canceled an unaccepted target offer with L2");
+        }
         multiplayer_role_defender = defender;
         multiplayer_role_known = 1;
         multiplayer_boot_checked = 0;
@@ -2772,7 +2791,7 @@ static void multiplayer_role_toggle(s32 map) {
         port_log("multiplayer: switched field role to %s", role);
         multiplayer_boot();
     } else {
-        port_log("multiplayer: role switch ignored while pairing or a match is active");
+        port_log("multiplayer: role switch ignored while joining or an active match is in progress");
     }
     multiplayer_role_notice_show(map);
 }

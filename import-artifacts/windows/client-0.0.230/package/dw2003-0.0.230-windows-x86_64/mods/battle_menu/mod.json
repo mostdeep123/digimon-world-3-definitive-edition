@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "id": "battle_menu",
+  "name": "Battle menu",
+  "version": "0.1",
+  "kind": "builtin",
+  "requires_port": 1,
+  "description": "The battle's command menu (Fight, Tech, Digivolve, Tag, Item, Run) without the list and its cursor: each action has its own button and is drawn where that button is on the pad. The buttons are chosen by their place on your pad, so the menu follows your button mapping and shows your own button names. The submenus (techniques, items, Digivolve, Tag) are unchanged.",
+  "options": [
+    { "id": "fight", "name": "Fight", "description": "The button for Fight.",
+      "type": "enum", "default": "south", "applies": "live",
+      "values": [
+        { "id": "south", "label": "Bottom button" }, { "id": "west", "label": "Left button" },
+        { "id": "north", "label": "Top button" }, { "id": "east", "label": "Right button" },
+        { "id": "l1", "label": "L1" }, { "id": "r1", "label": "R1" },
+        { "id": "l2", "label": "L2" }, { "id": "r2", "label": "R2" }
+      ] },
+    { "id": "tech", "name": "Tech", "description": "The button for Tech.",
+      "type": "enum", "default": "r1", "applies": "live",
+      "values": [
+        { "id": "south", "label": "Bottom button" }, { "id": "west", "label": "Left button" },
+        { "id": "north", "label": "Top button" }, { "id": "east", "label": "Right button" },
+        { "id": "l1", "label": "L1" }, { "id": "r1", "label": "R1" },
+        { "id": "l2", "label": "L2" }, { "id": "r2", "label": "R2" }
+      ] },
+    { "id": "digivolve", "name": "Digivolve", "description": "The button for Digivolve (DV).",
+      "type": "enum", "default": "north", "applies": "live",
+      "values": [
+        { "id": "south", "label": "Bottom button" }, { "id": "west", "label": "Left button" },
+        { "id": "north", "label": "Top button" }, { "id": "east", "label": "Right button" },
+        { "id": "l1", "label": "L1" }, { "id": "r1", "label": "R1" },
+        { "id": "l2", "label": "L2" }, { "id": "r2", "label": "R2" }
+      ] },
+    { "id": "tag", "name": "Tag", "description": "The button for Tag (switching the member).",
+      "type": "enum", "default": "east", "applies": "live",
+      "values": [
+        { "id": "south", "label": "Bottom button" }, { "id": "west", "label": "Left button" },
+        { "id": "north", "label": "Top button" }, { "id": "east", "label": "Right button" },
+        { "id": "l1", "label": "L1" }, { "id": "r1", "label": "R1" },
+        { "id": "l2", "label": "L2" }, { "id": "r2", "label": "R2" }
+      ] },
+    { "id": "item", "name": "Item", "description": "The button for Item.",
+      "type": "enum", "default": "l1", "applies": "live",
+      "values": [
+        { "id": "south", "label": "Bottom button" }, { "id": "west", "label": "Left button" },
+        { "id": "north", "label": "Top button" }, { "id": "east", "label": "Right button" },
+        { "id": "l1", "label": "L1" }, { "id": "r1", "label": "R1" },
+        { "id": "l2", "label": "L2" }, { "id": "r2", "label": "R2" }
+      ] },
+    { "id": "run", "name": "Run", "description": "The button for Run. A shoulder button keeps it from being pressed by accident.",
+      "type": "enum", "default": "west", "applies": "live",
+      "values": [
+        { "id": "south", "label": "Bottom button" }, { "id": "west", "label": "Left button" },
+        { "id": "north", "label": "Top button" }, { "id": "east", "label": "Right button" },
+        { "id": "l1", "label": "L1" }, { "id": "r1", "label": "R1" },
+        { "id": "l2", "label": "L2" }, { "id": "r2", "label": "R2" }
+      ] },
+    { "id": "remember_cursor", "name": "Remember the cursor",
+      "description": "The technique and item menus open on what that Digimon used last, and the command menu keeps its cursor between turns.",
+      "type": "bool", "default": true, "applies": "live" },
+    { "id": "buffer_input", "name": "Buffer the next command",
+      "description": "A button pressed just before the command menu opens (the last moments of the animation) is given to it as it opens, so a quick R1 then X picks the same technique before you see the menu: the command menu and the technique or item menu are not drawn at all, the action starts at once. A refused press just leaves the menu open.",
+      "type": "enum", "default": "short", "applies": "live",
+      "values": [
+        { "id": "off", "label": "Off" }, { "id": "short", "label": "Short (1.0 s)" }, { "id": "long", "label": "Long (1.5 s)" }
+      ] },
+    { "id": "inspect", "name": "Inspect", "description": "The button for Inspect (the enemy's weaknesses; spends no turn).",
+      "type": "enum", "default": "l2", "applies": "live",
+      "values": [
+        { "id": "south", "label": "Bottom button" }, { "id": "west", "label": "Left button" },
+        { "id": "north", "label": "Top button" }, { "id": "east", "label": "Right button" },
+        { "id": "l1", "label": "L1" }, { "id": "r1", "label": "R1" },
+        { "id": "l2", "label": "L2" }, { "id": "r2", "label": "R2" }
+      ] },
+    { "id": "blast", "name": "Blast", "description": "The button for Blast (sets off the Blast Gauge once it is full; spends the turn).",
+      "type": "enum", "default": "r2", "applies": "live",
+      "values": [
+        { "id": "south", "label": "Bottom button" }, { "id": "west", "label": "Left button" },
+        { "id": "north", "label": "Top button" }, { "id": "east", "label": "Right button" },
+        { "id": "l1", "label": "L1" }, { "id": "r1", "label": "R1" },
+        { "id": "l2", "label": "L2" }, { "id": "r2", "label": "R2" }
+      ] }
+  ]
+}

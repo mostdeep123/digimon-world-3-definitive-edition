@@ -51,7 +51,7 @@ enum { HI_PLAY, HI_GAME, HI_VIDEO, HI_HUD, HI_CONTROLS, HI_SAVES, HI_DEBUG, HI_R
 #define HOME_ROW_Y 74
 #define HOME_ROW_STEP 43
 enum { GAME_LANG, GAME_FF, GAME_LOAD, GAME_SKIP, GAME_BATTLES, GAME_HIT, GAME_BTEXT, GAME_RAIDER,
-       GAME_MP_SERVER, GAME_TOUCHPAD, GAME_DISC, GAME_N };
+       GAME_TOUCHPAD, GAME_DISC, GAME_N };
 #define GAME_ROW_STEP 26
 enum { VIDEO_WIDESCREEN, VIDEO_SCALING, VIDEO_HZ, VIDEO_RENDERER, VIDEO_FILTER, VIDEO_RESOLUTION, VIDEO_SUBPIXEL, VIDEO_FMV_CROP, VIDEO_N };
 #define CTRL_ROW_STEP 26 /* glyphs, eight buttons, TURBO, WIND DASH and CANDY: the last clears the footer */
@@ -631,7 +631,6 @@ static void start_game(int sync) {
     }
     setenv("DW3_RAIDER_TEST", c.raider ? "1" : "0", 1);
     setenv("DW3_MP_ROLE", "defender", 1);
-    setenv("DW3_MP_SERVER", c.mp_server, 1);
     launch_t0 = plat_now_ms();
     launch_prev_ms = launch_t0;
     launch_pct = 0;
@@ -778,11 +777,9 @@ static void draw_game(void) {
         if (strlen(n) > 26) snprintf(disc_short, sizeof(disc_short), "%.23s...", n);
         else snprintf(disc_short, sizeof(disc_short), "%s", n);
     }
-    const char *server_value = cfg_mp_server_edit_value(&c);
-    const char *server_label = cfg_mp_server_editing() ? "EDITING" : c.mp_server[0] ? "SET" : "EMPTY";
     const char *lab[GAME_N] = {
         "LANGUAGE", "FAST-FORWARD", "FAST LOAD", "SKIP DIALOGUES", "SKIP BATTLE ANIMS",
-        "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "SERVER URL", "FLOATING PAD", "DISC IMAGE"
+        "   HIT REACTION", "BATTLE TEXT", "AI RAIDER", "FLOATING PAD", "DISC IMAGE"
     };
     const char *val[GAME_N] = {
         lang_label[c.lang < 0 || c.lang > 6 ? 0 : c.lang],
@@ -793,7 +790,6 @@ static void draw_game(void) {
         c.battles ? (c.hit ? "ON" : "OFF") : "-",
         bt_label[c.btext < 0 || c.btext > 2 ? 1 : c.btext],
         c.raider ? "ON" : "OFF",
-        server_label,
         c.touch_pad ? "ON" : "OFF",
         disc_short
     };
@@ -806,7 +802,6 @@ static void draw_game(void) {
         "Keep the hit flinch while animations are skipped.",
         "SKIP: battle text hidden. ASYNC: queued in the HUD without pausing.",
         "Ghost invasion. Spawns randomly when ON.",
-        "Tap to enter the WebSocket server address (ws:// or wss://).",
         "On-screen floating touch controls during gameplay.",
         "Pick or change your .cue / .bin disc file."
     };
@@ -817,29 +812,7 @@ static void draw_game(void) {
         int arrows = (i != GAME_DISC);
         row_touch(76 + i * GAME_ROW_STEP, GAME_ROW_STEP, lab[i], val[i], i == sel, 0, on, 0, arrows);
     }
-    text(36, 400, cfg_mp_server_editing() ?
-         (cfg_mp_server_edit_error() == 1 ? "URL must start with ws:// or wss://" :
-          cfg_mp_server_edit_error() == 2 ? "Could not save settings; check storage and retry" :
-                                             "TYPE URL; DONE SAVES; BACK CANCELS") :
-         S(desc[sel < GAME_N ? sel : 0]), 13, C_NOTE);
-    if (sel == GAME_MP_SERVER) {
-        char server_line[96];
-        snprintf(server_line, sizeof(server_line), "%.80s", server_value[0] ? server_value : "(empty: server required)");
-        text(36, 416, server_line, 12, C_CYAN);
-    }
-    if (cfg_mp_server_editing()) {
-        rect(0, 0, W, H, C_BG0, 224);
-        rrect(48, 116, W - 96, 210, 14, C_PANEL, 256);
-        rrect_line(48, 116, W - 96, 210, 14, C_CYAN);
-        text(76, 137, "MULTIPLAYER SERVER", 20, C_TEXT);
-        text(76, 174, "Type the complete WebSocket address", 14, C_NOTE);
-        rrect(76, 204, W - 152, 44, 7, C_BG0, 256);
-        text(90, 216, server_value[0] ? server_value : "type URL here", 14, C_CYAN);
-        text(76, 271, cfg_mp_server_edit_error() == 1 ? "URL must start with ws:// or wss://" :
-             cfg_mp_server_edit_error() == 2 ? "Could not save settings; check storage." :
-                                                "DONE saves    BACK cancels    empty clears server", 12,
-             cfg_mp_server_edit_error() ? C_RED : C_NOTE);
-    }
+    text(36, 400, S(desc[sel < GAME_N ? sel : 0]), 13, C_NOTE);
     footer_touch(1, 1, "CHANGE");
 }
 
@@ -1362,10 +1335,6 @@ static void draw(void) {
 }
 
 static void activate_game_row(int row, int dir) {
-    if (row == GAME_MP_SERVER) {
-        cfg_mp_server_edit_begin(&c);
-        return;
-    }
     switch (row) {
     case GAME_LANG: c.lang = (c.lang + dir + 7) % 7; break;
     case GAME_FF: c.ff = (c.ff + dir + 5) % 5; break;
@@ -2012,10 +1981,6 @@ static void on_touch(int code, int x, int y) {
 /* Android's Back: the same step back as the BACK pill or a modal's cancel. On the home screen it does nothing, so a
  * stray edge swipe never leaves the app. */
 static void on_back(void) {
-    if (cfg_mp_server_editing()) {
-        cfg_mp_server_edit_event(&c, K_TEXT_CANCEL, NULL);
-        return;
-    }
     if (capture) { capture = 0; return; }
     switch (screen) {
     case S_SPLASH: case S_HOME: case S_LOADING: return;
@@ -2235,10 +2200,6 @@ int dw3_android_launcher_run(int kind, const char *script, int *out_touch_pad, i
         if (rc < 0) {
             android_cancelled = (kind != PLAT_NULL);
             break;
-        }
-        if (rc > 0 && cfg_mp_server_editing()) {
-            cfg_mp_server_edit_event(&c, ev.code, ev.text);
-            continue;
         }
         if (rc > 0 && ev.code) {
             if (ev.code == K_TOUCH_DOWN || ev.code == K_TOUCH_MOVE || ev.code == K_TOUCH_UP) {

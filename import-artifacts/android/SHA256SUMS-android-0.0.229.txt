@@ -1,0 +1,2 @@
+563002e0b31ac52ad521b14a0ebcfaef3dd836d363e2abd2b312b8bd42379378  dw2003-0.0.229-android-armeabi-v7a.apk
+92cf5f205f7d48928d20372a78757a1b16dc63b3a3a71b7cccc9ca8a7090ccce  dw2003-0.0.229-android-arm64-v8a.apk
