@@ -26,6 +26,9 @@
 #define MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_MARKER 0x42495031 /* "BIP1" */
 #define MULTIPLAYER_DEBUG_KIMERAMON_ROSTER_MARKER 0xBEEF
 #define MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ROSTER_MARKER 0xBEF0
+#if defined(__ANDROID__) && defined(__aarch64__)
+#define DW3_ANDROID_ARM64_MP_SERVER "ws://38.47.176.12:7443/ws/raid"
+#endif
 #if defined(_WIN32) || defined(__ANDROID__)
 #define MULTIPLAYER_DEBUG_BK_IMPERIALDRAMON_PM_ENABLED
 #endif
@@ -107,6 +110,8 @@ static int multiplayer_battle_active;
 static int multiplayer_battle_suspended;
 static int multiplayer_battle_peer_disconnected;
 static int multiplayer_field_peer_disconnect_cleanup_pending;
+static int multiplayer_defender_safe_cancel_pending;
+static int multiplayer_defender_safe_requeue_blocked;
 static int multiplayer_battle_disconnect_deferred;
 static int multiplayer_battle_abort_pending;
 static int multiplayer_battle_disconnect_expired;
@@ -2665,12 +2670,34 @@ static void multiplayer_use_local_raider_avatar(FieldstgActor *actor, s32 map) {
     actor->control = multiplayer_local_raider_control;
 }
 
+static int multiplayer_defender_in_hunt_cancel_state(void) {
+    s32 map;
+    FieldstgActor *player;
+    if (!multiplayer_role_known || !multiplayer_role_defender || gamestate_data.funcs.get_map == NULL) return 0;
+    map = gamestate_data.funcs.get_map();
+    if (port_inn_save_screen(map) != 0) return 1;
+    player = (FieldstgActor *)heap_objects.find(5, -1, 0);
+    return player != NULL && player->base.key1 == 0x147;
+}
+
 static void multiplayer_boot(void) {
     const char *url, *role;
+    if (multiplayer_defender_safe_cancel_pending) return;
+    if (multiplayer_defender_safe_requeue_blocked && multiplayer_role_defender) {
+        if (fieldstg_stage.event_running || fieldstg_stage.battle_starting || fieldstg_stage.actor_busy ||
+            multiplayer_defender_in_hunt_cancel_state()) return;
+        multiplayer_defender_safe_requeue_blocked = 0;
+        port_log("multiplayer: Defender left Inn/Submarimon; matchmaking is available again");
+    }
     if (multiplayer_boot_checked || multiplayer_raider_origin_return_pending) return;
     if (SDL_GetTicks() < multiplayer_retry_after_ms) return;
     multiplayer_boot_checked = 1;
+#if defined(__ANDROID__) && defined(__aarch64__)
+    /* The ARM64 debug APK uses its baked-in VPS address; other builds keep the launcher setting. */
+    url = DW3_ANDROID_ARM64_MP_SERVER;
+#else
     url = getenv("DW3_MP_SERVER");
+#endif
     /* The launcher starts each game as Defender. L1 changes this in-memory role;
      * do not reread DW3_MP_ROLE here because Windows SDL and the game's CRT can
      * expose different environment copies after a runtime environment update. */
@@ -6734,6 +6761,8 @@ void def_raider_reset(void) {
     player_raider_session = 0;
     player_raider_pad_dir = 0;
     player_raider_input_ticks = 0;
+    multiplayer_defender_safe_cancel_pending = 0;
+    multiplayer_defender_safe_requeue_blocked = 0;
     multiplayer_raider_origin_map = RAIDER_MAP_UNUSED;
     multiplayer_raider_origin_valid = 0;
     multiplayer_raider_origin_return_pending = 0;
@@ -6861,6 +6890,17 @@ static void raider_suppress_for_player_raider(s32 map) {
  * heap teardown. */
 void def_raider_submarimon_warp(void) {
     int had_raider = raider.active || raider.actor != NULL || ai_raider_notice != NULL;
+
+    if (multiplayer_role_known && multiplayer_role_defender && multiplayer_matched &&
+        !multiplayer_battle_engine_active && !multiplayer_battle_setup &&
+        !multiplayer_battle_result_route_pending && !multiplayer_battle_close_pending) {
+        /* The warp callback runs while FIELDSTG still owns actors that the transition is about to replace.
+         * End the field pairing now so the Raider returns home, but defer proxy cleanup until a stable field frame. */
+        multiplayer_defender_safe_cancel_pending = 1;
+        multiplayer_defender_safe_requeue_blocked = 1;
+        port_log("multiplayer: Defender boarded Submarimon; ending Player Raider hunt");
+        multiplayer_stop();
+    }
 
     raider.actor = NULL;
     ai_raider_notice = NULL;
@@ -7639,6 +7679,14 @@ void def_player_raider_frame(void) {
     multiplayer_transition_loading_boost_update();
     if (gamestate_data.funcs.get_map == NULL) return;
     map = gamestate_data.funcs.get_map();
+    if (multiplayer_defender_safe_cancel_pending && !fieldstg_stage.event_running &&
+        !fieldstg_stage.battle_starting && !fieldstg_stage.actor_busy) {
+        /* The Submarimon warp has finished replacing its field heap. Clear any surviving proxy without
+         * touching an actor pointer from the previous map. */
+        multiplayer_field_disconnect_cleanup("Defender Submarimon hunt cancellation");
+        multiplayer_defender_safe_cancel_pending = 0;
+        port_log("multiplayer: cleared Raider ghost after Submarimon hunt cancellation");
+    }
     if (multiplayer_field_peer_disconnect_cleanup_pending) {
         /* The field heap is live again. Remove any stale field actor, end the old
          * pairing, then let a Raider complete its saved-origin return below. */
@@ -7738,6 +7786,21 @@ void def_player_raider_frame(void) {
     if (!multiplayer_role_defender && multiplayer_matched && player_raider_session &&
         !multiplayer_raider_origin_valid)
         multiplayer_raider_capture_origin(map);
+    if (multiplayer_role_defender && multiplayer_matched && !multiplayer_battle_engine_active &&
+        !multiplayer_battle_setup && !multiplayer_battle_result_route_pending &&
+        !multiplayer_battle_close_pending &&
+        (port_inn_save_screen(map) != 0 || player->base.key1 == 0x147)) {
+        const char *reason = port_inn_save_screen(map) != 0
+            ? "Defender entered Inn; canceling Player Raider hunt"
+            : "Defender boarded Submarimon; canceling Player Raider hunt";
+        /* This is a field-only end: disconnecting the Defender causes the existing server/client
+         * peer-disconnect path to return the Raider to its saved origin. */
+        multiplayer_defender_safe_requeue_blocked = 1;
+        multiplayer_field_disconnect_cleanup(reason);
+        multiplayer_stop();
+        port_log("multiplayer: hunt canceled; Raider peer will return to origin");
+        return;
+    }
     if (multiplayer_role_defender &&
         (raider_velvet_blocked(map) || port_inn_save_screen(map) != 0 || player->base.key1 == 0x147)) {
         if (multiplayer_matched &&
